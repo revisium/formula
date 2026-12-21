@@ -1,13 +1,10 @@
 import type { NonterminalNode, TerminalNode, IterationNode } from 'ohm-js';
 import { grammar } from '../grammar';
+import { readOwn } from '../core/own-property';
 import type { ASTNode } from '../core/types';
 import type { FormulaFeature } from '../../types';
 
 type OhmNode = NonterminalNode | TerminalNode | IterationNode;
-
-function isSafePropertyName(name: string): boolean {
-  return name !== '__proto__';
-}
 
 function childrenToAST(children: OhmNode[]): ASTNode[] {
   return children
@@ -588,14 +585,36 @@ const BUILTINS: Record<string, (...args: unknown[]) => unknown> = {
   if: (cond, ifTrue, ifFalse) => (cond ? ifTrue : ifFalse),
 };
 
-function getByPath(obj: unknown, path: string): unknown {
-  const parts = path.split('.');
-  let current = obj;
-  for (const part of parts) {
-    if (current === null || current === undefined) return undefined;
-    current = (current as Record<string, unknown>)[part];
+function findBuiltin(
+  callee: ASTNode,
+): ((...args: unknown[]) => unknown) | undefined {
+  if (callee.type !== 'Identifier') {
+    return undefined;
   }
-  return current;
+
+  const name = callee.name.toLowerCase();
+  return Object.hasOwn(BUILTINS, name) ? BUILTINS[name] : undefined;
+}
+
+function getByPath(obj: unknown, path: string): unknown {
+  return path.split('.').reduce(readOwn, obj);
+}
+
+function readProperty(target: unknown, name: string): unknown {
+  if (Array.isArray(target)) {
+    return target.map((item) => readOwn(item, name));
+  }
+
+  return readOwn(target, name);
+}
+
+function readIndex(target: unknown, index: unknown): unknown {
+  if (typeof index !== 'string' && (index as number) < 0) {
+    const length = readOwn(target, 'length') as number;
+    return readOwn(target, length + (index as number));
+  }
+
+  return readOwn(target, index);
 }
 
 semantics.addOperation<unknown>('eval(ctx)', {
@@ -716,56 +735,24 @@ semantics.addOperation<unknown>('eval(ctx)', {
 
   Postfix_call(callee, _lp, args, _rp) {
     const calleeAST = callee.toAST() as ASTNode;
-
-    const getArgValues = (): unknown[] => {
-      const argsNode = args.children[0];
-      if (!argsNode) {
-        return [];
-      }
-      return argsNode.eval(this.args.ctx) as unknown[];
-    };
-
-    if (calleeAST.type === 'Identifier') {
-      const fnName = calleeAST.name.toLowerCase();
-      const builtinFn = BUILTINS[fnName];
-      if (builtinFn) {
-        return builtinFn(...getArgValues());
-      }
+    const builtin = findBuiltin(calleeAST);
+    if (!builtin) {
+      const calleeName =
+        calleeAST.type === 'Identifier' ? calleeAST.name : 'expression';
+      throw new Error(`'${calleeName}' is not a function`);
     }
 
-    const fn = callee.eval(this.args.ctx);
-    if (typeof fn === 'function') {
-      return fn(...getArgValues());
-    }
-
-    const calleeName =
-      calleeAST.type === 'Identifier' ? calleeAST.name : 'expression';
-    throw new Error(`'${calleeName}' is not a function`);
+    const argsNode = args.children[0];
+    const argValues = argsNode
+      ? (argsNode.eval(this.args.ctx) as unknown[])
+      : [];
+    return builtin(...argValues);
   },
   Postfix_property(obj, _dot, prop) {
-    const objVal = obj.eval(this.args.ctx);
-    const propName = prop.sourceString;
-    if (Array.isArray(objVal)) {
-      return objVal.map(
-        (item) => (item as Record<string, unknown>)?.[propName],
-      );
-    }
-    return (objVal as Record<string, unknown>)?.[propName];
+    return readProperty(obj.eval(this.args.ctx), prop.sourceString);
   },
   Postfix_index(obj, _lb, index, _rb) {
-    const objVal = obj.eval(this.args.ctx);
-    const idx = index.eval(this.args.ctx);
-    if (typeof idx === 'string') {
-      if (!isSafePropertyName(idx)) {
-        return undefined;
-      }
-      return (objVal as Record<string, unknown>)?.[idx];
-    }
-    const numIdx = idx as number;
-    if (numIdx < 0) {
-      return (objVal as unknown[])?.[(objVal as unknown[]).length + numIdx];
-    }
-    return (objVal as unknown[])?.[numIdx];
+    return readIndex(obj.eval(this.args.ctx), index.eval(this.args.ctx));
   },
   Postfix_wildcard(obj, _lb, _star, _rb) {
     const objVal = obj.eval(this.args.ctx);
@@ -793,11 +780,7 @@ semantics.addOperation<unknown>('eval(ctx)', {
     return expr.eval(this.args.ctx);
   },
   Primary_bracketedField(_lb, str, _rb) {
-    const fieldName = str.eval(this.args.ctx) as string;
-    if (!isSafePropertyName(fieldName)) {
-      return undefined;
-    }
-    return this.args.ctx[fieldName];
+    return readOwn(this.args.ctx, str.eval(this.args.ctx));
   },
   Primary(e) {
     return e.eval(this.args.ctx);
@@ -826,43 +809,44 @@ semantics.addOperation<unknown>('eval(ctx)', {
   },
 
   identifier(_start, _rest) {
-    const name = this.sourceString;
-    return this.args.ctx[name];
+    return readOwn(this.args.ctx, this.sourceString);
   },
 
   rootPath(_slash, _path) {
+    const ctx = this.args.ctx as Record<string, unknown>;
     const fullPath = this.sourceString;
-    if (fullPath in this.args.ctx) {
-      return this.args.ctx[fullPath];
+    if (Object.hasOwn(ctx, fullPath)) {
+      return readOwn(ctx, fullPath);
     }
     const parts = fullPath.slice(1).split('.');
     const firstPart = parts[0];
     if (!firstPart) return undefined;
     const rootKey = '/' + firstPart;
-    let value = this.args.ctx[rootKey];
+    let value = readOwn(ctx, rootKey);
     for (let i = 1; i < parts.length; i++) {
       if (value === null || value === undefined) return undefined;
       const part = parts[i];
       if (!part) continue;
-      value = (value as Record<string, unknown>)[part];
+      value = readOwn(value, part);
     }
     return value;
   },
 
   relativePath(_dotSlashes, _parts) {
+    const ctx = this.args.ctx as Record<string, unknown>;
     const fullPath = this.sourceString;
-    if (fullPath in this.args.ctx) {
-      return this.args.ctx[fullPath];
+    if (Object.hasOwn(ctx, fullPath)) {
+      return readOwn(ctx, fullPath);
     }
     const path = fullPath.replace(/^(\.\.\/)+/, '');
-    return getByPath(this.args.ctx, path);
+    return getByPath(ctx, path);
   },
 
   contextToken_at(_at, _path) {
-    return this.args.ctx[this.sourceString];
+    return readOwn(this.args.ctx, this.sourceString);
   },
   contextToken_hash(_hash, _path) {
-    return this.args.ctx[this.sourceString];
+    return readOwn(this.args.ctx, this.sourceString);
   },
 
   _nonterminal(...children) {

@@ -1,4 +1,5 @@
 import type { ASTNode } from './types';
+import { readOwn } from './own-property';
 import { parseFormula } from './parser';
 
 function collectDependencyPath(node: ASTNode): string | null {
@@ -69,9 +70,9 @@ function findMatch(
 ): string | null {
   const fullPath = collectDependencyPath(node);
   if (fullPath !== null) {
-    const value = replacements[fullPath];
+    const value = readOwn(replacements, fullPath);
     if (value !== undefined) {
-      return value;
+      return value as string;
     }
   }
   return null;

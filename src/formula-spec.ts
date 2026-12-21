@@ -52,6 +52,7 @@ export interface FormulaSpec {
     description: string;
     code: string;
   }[];
+  evaluationRules: string[];
   schemaUsage: {
     structure: string;
     fieldTypes: string[];
@@ -1056,6 +1057,13 @@ evaluateWithContext('if(#first, 0, value - @prev.value)', {
 })
 // 5`,
     },
+  ],
+
+  evaluationRules: [
+    'Only built-in functions can be called; functions found in the data are never invoked',
+    'Only own properties of the data are readable; inherited properties and any key named `__proto__` evaluate to undefined',
+    'Expressions longer than 10000 characters (MAX_EXPRESSION_LENGTH) are rejected',
+    'Expressions nested too deeply are rejected with the error "Expression is too deeply nested"',
   ],
 
   schemaUsage: {

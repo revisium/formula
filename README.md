@@ -120,6 +120,7 @@ evaluateWithContext('price * (1 - ../discount)', {
 | `inferFormulaType` | Infer return type of expression |
 | `serializeAst` | Serialize AST back to expression string (inverse of `parseFormula`) |
 | `replaceDependencies` | Replace dependency paths in AST (returns new AST) |
+| `MAX_EXPRESSION_LENGTH` | Maximum accepted expression length |
 
 ### Expression API
 
@@ -146,6 +147,15 @@ evaluateWithContext('price * (1 - ../discount)', {
 | `arr[-1]` | Last element | `items[-1]` |
 | `/field` | Absolute path (from root) | `/taxRate`, `/config.tax` |
 | `../field` | Relative path (parent scope) | `../discount`, `../settings.multiplier` |
+
+## Safety and Limits
+
+- Only built-in functions can be called. Functions found in the data are never invoked.
+- Only own properties of the data are readable. Inherited properties and any key named `__proto__` evaluate to `undefined`.
+- Expressions longer than `MAX_EXPRESSION_LENGTH` (10000 characters) are rejected.
+- Expressions nested too deeply are rejected with `Expression is too deeply nested`.
+
+`validateSyntax` and `validateFormulaSyntax` report both limits as `{ isValid: false, error }`; the other functions throw an `Error`.
 
 ## Version Detection
 
