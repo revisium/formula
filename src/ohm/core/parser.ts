@@ -1,5 +1,13 @@
+import type { MatchResult } from 'ohm-js';
 import { grammar } from '../grammar';
 import { semantics } from '../semantics';
+import {
+  TOO_DEEP_MESSAGE,
+  findLengthError,
+  isStackExhaustion,
+  rejectDeepNesting,
+} from './limits';
+import { readOwn } from './own-property';
 import type { ASTNode } from './types';
 import type {
   ArrayContext,
@@ -25,18 +33,31 @@ export interface ParseResult {
   minVersion: FormulaMinorVersion;
 }
 
-export function parseFormula(expression: string): ParseResult {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    throw new Error('Empty expression');
+function findInputError(expression: string): string | null {
+  const lengthError = findLengthError(expression);
+  if (lengthError !== null) {
+    return lengthError;
   }
 
-  const matchResult = grammar.match(trimmed);
+  return expression.trim() ? null : 'Empty expression';
+}
+
+function matchExpression(expression: string): MatchResult {
+  const inputError = findInputError(expression);
+  if (inputError !== null) {
+    throw new Error(inputError);
+  }
+
+  const matchResult = grammar.match(expression.trim());
   if (matchResult.failed()) {
     throw new Error(matchResult.message ?? 'Parse error');
   }
 
-  const adapter = semantics(matchResult);
+  return matchResult;
+}
+
+function analyzeExpression(expression: string): ParseResult {
+  const adapter = semantics(matchExpression(expression));
   const ast = adapter.toAST() as ASTNode;
   const dependencies = [...new Set(adapter.dependencies() as string[])];
   const allFeatures = adapter.features() as FormulaFeature[];
@@ -46,15 +67,21 @@ export function parseFormula(expression: string): ParseResult {
   return { ast, dependencies, features, minVersion };
 }
 
-export function validateSyntax(
-  expression: string,
-): { isValid: true } | { isValid: false; error: string; position?: number } {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    return { isValid: false, error: 'Empty expression' };
+export function parseFormula(expression: string): ParseResult {
+  return rejectDeepNesting(() => analyzeExpression(expression));
+}
+
+type SyntaxCheck =
+  | { isValid: true }
+  | { isValid: false; error: string; position?: number };
+
+function checkSyntax(expression: string): SyntaxCheck {
+  const inputError = findInputError(expression);
+  if (inputError !== null) {
+    return { isValid: false, error: inputError };
   }
 
-  const matchResult = grammar.match(trimmed);
+  const matchResult = grammar.match(expression.trim());
   if (matchResult.failed()) {
     const pos = matchResult.getRightmostFailurePosition?.();
     return {
@@ -67,28 +94,42 @@ export function validateSyntax(
   return { isValid: true };
 }
 
+export function validateSyntax(
+  expression: string,
+): { isValid: true } | { isValid: false; error: string; position?: number } {
+  try {
+    return checkSyntax(expression);
+  } catch (error) {
+    if (isStackExhaustion(error)) {
+      return { isValid: false, error: TOO_DEEP_MESSAGE };
+    }
+    throw error;
+  }
+}
+
+function createEvaluationContext(
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  const context = Object.create(null) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== 'function') {
+      context[key] = value;
+    }
+  }
+
+  return context;
+}
+
 export function evaluate(
   expression: string,
   context: Record<string, unknown>,
 ): unknown {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    throw new Error('Empty expression');
-  }
-
-  const matchResult = grammar.match(trimmed);
-  if (matchResult.failed()) {
-    throw new Error(matchResult.message ?? 'Parse error');
-  }
-
-  const safeContext: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(context)) {
-    if (typeof value !== 'function') {
-      safeContext[key] = value;
-    }
-  }
-
-  return semantics(matchResult).eval(safeContext);
+  return rejectDeepNesting(
+    () =>
+      semantics(matchExpression(expression)).eval(
+        createEvaluationContext(context),
+      ) as unknown,
+  );
 }
 
 export interface EvaluateContextOptions {
@@ -143,13 +184,13 @@ function getValueByPath(data: Record<string, unknown>, path: string): unknown {
     if (bracketMatch?.[1] && bracketMatch[2]) {
       const fieldName = bracketMatch[1];
       const index = Number.parseInt(bracketMatch[2], 10);
-      const arr = (current as Record<string, unknown>)[fieldName];
+      const arr = readOwn(current, fieldName);
       if (!Array.isArray(arr)) {
         return undefined;
       }
-      current = arr[index];
+      current = readOwn(arr, index);
     } else {
-      current = (current as Record<string, unknown>)[segment];
+      current = readOwn(current, segment);
     }
   }
 
@@ -288,12 +329,12 @@ function buildPathReferences(
       const fieldPath = dep.slice(1);
       const rootField = extractRootField(fieldPath);
       const contextKey = '/' + rootField;
-      if (!(contextKey in refs)) {
+      if (!Object.hasOwn(refs, contextKey)) {
         refs[contextKey] = getValueByPath(rootData, rootField);
       }
     } else if (dep.startsWith('../')) {
       const contextKey = extractRelativeBase(dep);
-      if (!(contextKey in refs)) {
+      if (!Object.hasOwn(refs, contextKey)) {
         refs[contextKey] = resolveRelativePath(
           rootData,
           currentPath,
@@ -311,13 +352,7 @@ export function evaluateWithContext(
   options: EvaluateContextOptions,
 ): unknown {
   const { rootData, itemData, currentPath, arrayContext } = options;
-  const trimmed = expression.trim();
-
-  if (!trimmed) {
-    throw new Error('Empty expression');
-  }
-
-  const parsed = parseFormula(trimmed);
+  const parsed = parseFormula(expression);
   const pathRefs = buildPathReferences(
     rootData,
     parsed.dependencies,
@@ -332,7 +367,7 @@ export function evaluateWithContext(
     ...arrayTokens,
   };
 
-  return evaluate(trimmed, context);
+  return evaluate(expression, context);
 }
 
 export type InferredType = 'number' | 'boolean' | 'string' | 'unknown';
@@ -388,7 +423,7 @@ const BOOLEAN_FUNCTIONS = new Set([
 
 function getFieldType(path: string, fieldTypes: FieldTypes): InferredType {
   const rootField = path.split('.')[0]?.split('[')[0] || path;
-  const schemaType = fieldTypes[rootField];
+  const schemaType = readOwn(fieldTypes, rootField);
   if (schemaType === 'number') return 'number';
   if (schemaType === 'string') return 'string';
   if (schemaType === 'boolean') return 'boolean';

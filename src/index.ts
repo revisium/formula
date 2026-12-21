@@ -21,6 +21,7 @@ export {
   inferFormulaType,
   serializeAst,
   replaceDependencies,
+  MAX_EXPRESSION_LENGTH,
 } from './ohm';
 export type {
   ASTNode,
