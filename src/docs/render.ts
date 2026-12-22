@@ -1,4 +1,5 @@
 import { defaultLimits, formulaFunctions } from '../core';
+import { LONGEST_MESSAGE, MOST_PROBLEMS } from '../syntax';
 import type {
   ExampleSpec,
   FormulaSpec,
@@ -123,10 +124,11 @@ function functionsOf(group: FunctionGroup): FunctionSpec[] {
 export function renderSpecModule(): string {
   return `// ${GENERATED}
 import type { FormulaSpec } from './docs/formula-spec-type';
+import { frozen } from './syntax/frozen';
 
 export type * from './docs/formula-spec-type';
 
-export const formulaSpec: FormulaSpec = ${JSON.stringify(buildSpec(), null, 2)};
+export const formulaSpec = frozen<FormulaSpec>(${JSON.stringify(buildSpec(), null, 2)});
 `;
 }
 
@@ -147,6 +149,8 @@ export function renderReadme(template: string): string {
         )
         .join('\n'),
     limits: renderLimits,
+    mostProblems: () => String(MOST_PROBLEMS),
+    longestMessage: () => LONGEST_MESSAGE.toLocaleString('en-US'),
   };
   return template.replaceAll(/\{\{(\w+)\}\}/g, (_, name: string) => {
     const part = parts[name];
@@ -258,7 +262,10 @@ const LIMITS: Readonly<Record<keyof typeof defaultLimits, string>> = {
     'Parentheses, brackets, calls, placeholders and prefix operators inside one another',
   treeNodes: 'Parts of a formula',
   stringLength: 'Characters of any text produced',
-  work: 'Steps of one check or evaluation, about one for a value read',
+  work: 'Steps of one check, evaluation or rename, about one for a value read',
+  fieldSegments:
+    'Steps of a place given as `field`, or in the `moves` of `rename`',
+  moves: 'Places moved by one `rename`',
 };
 
 function renderLimits(): string {

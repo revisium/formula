@@ -1,4 +1,5 @@
 import type { Span } from './ast';
+import { isShowable, messageText, shorten } from './visible';
 
 const PROBLEMS = {
   syntax: 'This is not a formula',
@@ -60,7 +61,15 @@ export interface FailureDetails {
 /** A fragment, and the operator in it that the offset should point at. */
 export type Place = Span & { readonly at?: number };
 
-const LONGEST_FRAGMENT = 80;
+/** The text to write in place of a whole expression, and what else to say of it. */
+export interface Suggestion {
+  readonly text: string;
+  readonly whole: Span;
+  readonly note: string;
+}
+
+/** How many problems one refusal tells of. */
+export const MOST_PROBLEMS = 100;
 
 const failures = new WeakSet<object>();
 
@@ -69,7 +78,7 @@ export class Failure extends Error {
   /** The expression as it may have been meant: a guess, shown only by `suggest`. */
   instead: string | undefined;
   private place: Place | undefined;
-  private suggestion: { text: string; whole: Span; note: string } | undefined;
+  private suggestion: Suggestion | undefined;
 
   constructor(
     readonly reason: Reason,
@@ -97,27 +106,41 @@ export class Failure extends Error {
     this.place ??= place;
   }
 
+  /** For a failure in another text than the source its author sees. */
+  forgetPlace(): void {
+    this.place = { start: 0, end: 0 };
+  }
+
   /** What to write for a whole expression, the failed one or one around it. */
   suggest(text: string, whole: Span, note = ''): void {
     this.suggestion = { text, whole, note };
   }
 
-  describe<Known>(source: unknown): Problem<Known> {
+  get suggested(): Suggestion | undefined {
+    return this.suggestion;
+  }
+
+  withdrawSuggestion(): void {
+    this.suggestion = undefined;
+  }
+
+  describe<Known>(given: unknown): Problem<Known> {
+    const source = typeof given === 'string' ? given : '';
     const { start = 0, end = 0, at = start } = this.place ?? {};
-    const fragment = shorten(String(source).slice(start, end));
+    const fragment = shorten(source.slice(start, end));
     const quoted = fragment && `: \`${fragment}\``;
     const { origin } = this.details;
-    const hint = this.hintAfter(fragment, String(source));
+    const hint = this.hintAfter(fragment, source);
     return {
       reason: this.reason as Known,
-      message: this.message + quoted + (hint ? `; ${hint}` : ''),
+      message: messageText(this.message + quoted + (hint ? `; ${hint}` : '')),
       offset: at,
       ...(origin !== undefined && { origin }),
     };
   }
 
   private hintAfter(fragment: string, source: string): string | undefined {
-    if (!this.suggestion) {
+    if (!this.suggestion || !isShowable(this.suggestion.text)) {
       return this.details.hint;
     }
     const { text, whole, note } = this.suggestion;
@@ -125,12 +148,6 @@ export class Failure extends Error {
     const place = replaced === fragment ? '' : `instead of \`${replaced}\` `;
     return `${place}write \`${text}\`${note}`;
   }
-}
-
-export function shorten(fragment: string): string {
-  return fragment.length > LONGEST_FRAGMENT
-    ? `${fragment.slice(0, LONGEST_FRAGMENT)}…`
-    : fragment;
 }
 
 /** Turns anything thrown, by this library or by the data of the caller, into a failure. */

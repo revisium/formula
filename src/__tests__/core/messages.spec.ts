@@ -6,6 +6,7 @@ import {
   jsonValues,
   parse,
   rename,
+  run,
   type FieldDescription,
   type Problem,
 } from '../../core';
@@ -221,5 +222,99 @@ describe('a message of a text that is no formula', () => {
     const [first] = parsed.ok ? [] : parsed.problems;
 
     expect(`${first?.offset}: ${first?.message}`).toBe(message);
+  });
+});
+
+describe('a message is safe to log and bounded', () => {
+  const messagesOf = (outcome: {
+    ok: boolean;
+    message?: string;
+    problems?: readonly Problem[];
+  }) =>
+    outcome.problems?.map(({ message }) => message) ?? [outcome.message ?? ''];
+  const change = (from: string) => ({ field: 'y', moves: [{ from, to: 'b' }] });
+  const red = '\u001b[31m';
+
+  it.each<[string, () => Parameters<typeof messagesOf>[0], string]>([
+    ['bidi', () => run('`\u202egnp`', {}), '`\\u{202e}gnp`'],
+    ['C1', () => run('`\u009b31m`', {}), '`\\u{9b}31m`'],
+    ['ESC', () => run('a \u001b', { a: 1 }), '`\\u{1b}`'],
+    ['NUL', () => run('\0', {}), '`\\u{0}`'],
+    ['a zero width', () => run('`a\u200b`', {}), '`a\\u{200b}`'],
+    ['a line separator', () => run('`a\u2028`', {}), '`a\\u{2028}`'],
+    ['line breaks', () => run('b\n.c', { b: 1 }), '`b\\n.c`'],
+    ['half a pair', () => run('a', {}, { field: '\ud83d' }), '\\u{d83d}'],
+    [
+      'a field',
+      () => run('a', { a: 1 }, { field: `${red}\nFAKE` }),
+      '\\u{1b}[31m\\nFAKE',
+    ],
+    ['a move', () => rename(treeOf('a'), change(red)), '\\u{1b}[31m'],
+    [
+      'an option',
+      () => run('1', {}, { limits: { [red]: 1 } as object }),
+      '\\u{1b}[31m',
+    ],
+    ['markup, as it is', () => run('`<b>`', {}), '`<b>`'],
+  ])('should show %s', (_name, refused, shown) => {
+    const [message = ''] = messagesOf(refused());
+
+    expect(message).toContain(shown);
+    expect(message).not.toMatch(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u);
+  });
+
+  it('should not cut a character in half', () => {
+    const [message = ''] = messagesOf(run(`\`${'a'.repeat(78)}😀b\``, {}));
+
+    expect(message).toBe(`There is no such field: \`\`${'a'.repeat(78)}…\``);
+  });
+
+  const LONGEST = 1_000;
+  const types = fieldTypes({
+    n: 'number',
+    s: 'text',
+    ['x'.repeat(4_900)]: ['integer'],
+    ['y'.repeat(4_900)]: ['integer'],
+  });
+
+  it.each([
+    ['two ways to order', `(${'1e20+'.repeat(1_990)}1)^2^2`],
+    ['a suggestion', `substring(s, n${'+n'.repeat(4_900)})`],
+    ['two lists', `sum(${'x'.repeat(4_900)}[*]+${'y'.repeat(4_900)}[*])`],
+    ['no fields', `${'x'.repeat(4_900)}.b`],
+    ['an unknown function', `${'z'.repeat(9_000)}()`],
+    ['invisible characters', `\`${'\u202e'.repeat(9_000)}\``],
+  ])('should be short for %s', (_name, source) => {
+    const [message = ''] = messagesOf(compile(source, types));
+
+    expect(message).not.toBe('');
+    expect(message.length).toBeLessThanOrEqual(LONGEST);
+  });
+
+  it('should be short for a place and for a limit', () => {
+    const long = 'z'.repeat(9_000);
+    const limits = { [long]: 1 } as object;
+
+    expect(messagesOf(run('1', {}, { limits }))[0]?.length).toBeLessThan(200);
+    expect(
+      messagesOf(run('a', {}, { field: `${long} +` }))[0]?.length,
+    ).toBeLessThan(200);
+  });
+
+  it('should suggest nothing that cannot be copied from the message', () => {
+    const unseen = fieldTypes({ 'a\u202e': 'text' });
+
+    expect(messagesOf(compile('`a\u202e` + "!"', unseen))).toEqual([
+      'Expected a number, this is text: ``a\\u{202e}``; text is joined in a template: `"{a}{b}"`',
+    ]);
+  });
+
+  it('should come with the first hundred problems of the text', () => {
+    const outcome = compile(`max(${'z(),'.repeat(2_490)}1)`, types);
+    const offsets = outcome.ok
+      ? []
+      : outcome.problems.map((each) => each.offset);
+
+    expect(offsets).toEqual(Array.from({ length: 100 }, (_, i) => 4 + 4 * i));
   });
 });

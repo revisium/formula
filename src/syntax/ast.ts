@@ -119,6 +119,34 @@ export function partsOf(node: Node): readonly Node[] {
   }
 }
 
+/** The same formula with other paths in the place of its own. */
+export function withPaths(node: Node, change: (path: Path) => Path): Node {
+  const changed = (part: Node) => withPaths(part, change);
+  switch (node.type) {
+    case 'Literal':
+      return node;
+    case 'Template': {
+      const parts = node.parts.map((part) =>
+        typeof part === 'string' ? part : changed(part),
+      );
+      return { ...node, parts };
+    }
+    case 'Unary':
+      return { ...node, operand: changed(node.operand) };
+    case 'Chain': {
+      const rest = node.rest.map((link) => ({
+        ...link,
+        operand: changed(link.operand),
+      }));
+      return { ...node, first: changed(node.first), rest };
+    }
+    case 'Call':
+      return { ...node, args: node.args.map(changed) };
+    case 'Path':
+      return change(node);
+  }
+}
+
 /** What is written in brackets to count from the end; a computed index never does. */
 export const FROM_END = /^-[ \t\n\r]*[1-9]\d*$/;
 

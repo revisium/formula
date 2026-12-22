@@ -1,5 +1,6 @@
 import type { Node } from './ast';
 import { syntaxFailure, type Scanner } from './scanner';
+import { escapeOf } from './visible';
 
 /** Control characters come before the space: none of them is plain. */
 const PLAIN: Readonly<Record<string, RegExp>> = {
@@ -14,9 +15,6 @@ const CONTROLS: Readonly<Record<string, string>> = {
   t: '\t',
   r: '\r',
 };
-const CONTROL_NAMES = new Map(
-  Object.entries(CONTROLS).map(([name, character]) => [character, name]),
-);
 
 export function isQuote(character: string): boolean {
   return Object.hasOwn(PLAIN, character);
@@ -114,12 +112,7 @@ function readEscape(scanner: Scanner, at: number): string {
 
 /** Writes plain text so that it can stand between quotes. */
 export function escaped(text: string): string {
-  return text.replaceAll(/["\\{}]|[^ -\uffff]/g, (character) => {
-    if (character >= ' ') {
-      return `\\${character}`;
-    }
-    const code = character.charCodeAt(0).toString(16);
-    const name = CONTROL_NAMES.get(character) ?? `u{${code}}`;
-    return `\\${name}`;
-  });
+  return text.replaceAll(/["\\{}]|[^ -\uffff]/g, (character) =>
+    character >= ' ' ? `\\${character}` : escapeOf(character),
+  );
 }

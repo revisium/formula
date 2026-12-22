@@ -1,4 +1,5 @@
 import { Failure, invalidInput } from './failure';
+import { shorten } from './visible';
 
 export interface FormulaLimits {
   /** Characters of source text. */
@@ -10,6 +11,10 @@ export interface FormulaLimits {
   readonly stringLength: number;
   /** Steps: a node computed, an item read, 16 characters built; slow ones count more. */
   readonly work: number;
+  /** Steps of the place a formula is at, and of a place given to `rename`. */
+  readonly fieldSegments: number;
+  /** Places moved by one `rename`. */
+  readonly moves: number;
 }
 
 export interface LimitOptions {
@@ -22,17 +27,24 @@ export const defaultLimits: FormulaLimits = Object.freeze({
   treeNodes: 5_000,
   stringLength: 1_000_000,
   work: 1_000_000,
+  fieldSegments: 64,
+  moves: 10_000,
 });
 
 /** Nesting is parsed by recursion, so it is bounded for any caller. */
 const DEEPEST_NESTING = 200;
 
+/** A copy that is read once: a getter of the caller may answer in another way the next time. */
 export function limitsOf(options: LimitOptions = {}): FormulaLimits {
-  const { limits = {} } = objectOf(options);
-  for (const [name, value] of Object.entries(objectOf(limits))) {
+  const { limits } = objectOf(options);
+  if (limits === undefined) {
+    return defaultLimits;
+  }
+  const given = { ...objectOf(limits) };
+  for (const [name, value] of Object.entries(given)) {
     requireLimit(name, value);
   }
-  return { ...defaultLimits, ...limits };
+  return { ...defaultLimits, ...given };
 }
 
 function objectOf<Value>(value: Value | null): Value {
@@ -46,7 +58,7 @@ function objectOf<Value>(value: Value | null): Value {
 
 function requireLimit(name: string, value: number): void {
   if (!Object.hasOwn(defaultLimits, name)) {
-    throw invalidInput(`There is no limit \`${name}\``);
+    throw invalidInput(`There is no limit \`${shorten(name)}\``);
   }
   const highest =
     name === 'nestingDepth' ? DEEPEST_NESTING : Number.MAX_SAFE_INTEGER;
@@ -73,7 +85,10 @@ export const SLOW_OPERATION = 10;
 const CHARACTERS_READ_IN_STEP = 64;
 const CHARACTERS_BUILT_IN_STEP = 16;
 
-/** What one check or one evaluation may still do. */
+/** Takes the work done, in steps, and throws when there is more of it than allowed. */
+export type Spend = (steps: number) => void;
+
+/** What one check, evaluation or rename may still do. */
 export class Budget {
   private remaining: number;
 

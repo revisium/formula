@@ -21,5 +21,4 @@ export const LOOSEST = 1;
 export const NOT = 3;
 export const COMPARISON = 4;
 export const NEGATION = 7;
-export const POWER = 8;
 export const VALUE = 9;

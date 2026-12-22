@@ -10,6 +10,7 @@ import {
   type WrittenStep,
 } from './ast';
 import { Failure } from './failure';
+import { frozen } from './frozen';
 import { limitFailure, type FormulaLimits } from './limits';
 import {
   readQuotedName,
@@ -21,6 +22,7 @@ import { printNode } from './print';
 import { Scanner, syntaxFailure } from './scanner';
 import { isQuote, readTemplate } from './text-literal';
 import { COMPARISON, LOOSEST, NEGATION, NOT, TIGHTNESS } from './tightness';
+import { isShowable } from './visible';
 
 const NUMBER = /(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const CONTEXT_WORDS = /@[A-Za-z]*(?:[ \t\n\r]*\.[ \t\n\r]*@[A-Za-z]*)*/y;
@@ -32,6 +34,7 @@ const AROUND = new Map<string, (outer: number) => Origin>([
   ['@count', (outer) => ({ kind: 'position', outer, word: 'count' })],
   ['@key', (outer) => ({ kind: 'position', outer, word: 'key' })],
 ]);
+const OWN: Origin = Object.freeze({ kind: 'own' });
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 const LITERALS: ReadonlyMap<string, boolean | null> = new Map([
@@ -242,7 +245,7 @@ class Parser {
     if (words === undefined) {
       throw this.scanner.unexpected('a value');
     }
-    const origin = this.origin(words.split(/\s*\.\s*/), start);
+    const origin = frozen(this.origin(words.split(/\s*\.\s*/), start));
     return this.node(start, { type: 'Path', origin, steps: this.steps() });
   }
 
@@ -250,7 +253,7 @@ class Parser {
     const end = this.scanner.lastTokenEnd;
     const first: WrittenStep = { kind: 'field', name, start, end };
     const steps = [first, ...this.steps()];
-    return this.node(start, { type: 'Path', origin: { kind: 'own' }, steps });
+    return this.node(start, { type: 'Path', origin: OWN, steps });
   }
 
   private origin(words: readonly string[], start: number): Origin {
@@ -379,9 +382,10 @@ function raised(first: Node, exponent: ChainLink): Chain {
 }
 
 function ambiguous(start: number, one: Node, other: Node): Failure {
-  return syntaxFailure(
-    'The order of `^` must be shown',
-    start,
-    `write \`${printNode(one)}\` or \`${printNode(other)}\``,
-  );
+  const [way, otherWay] = [printNode(one), printNode(other)];
+  const hint =
+    isShowable(way) && isShowable(otherWay)
+      ? `write \`${way}\` or \`${otherWay}\``
+      : 'put the operation that comes first in parentheses';
+  return syntaxFailure('The order of `^` must be shown', start, hint);
 }

@@ -2,7 +2,7 @@ import { FROM_END } from './ast';
 import type { Literal, Node, Origin, WrittenStep, PathStep } from './ast';
 import { nameText } from './names';
 import { escaped } from './text-literal';
-import { LOOSEST, NEGATION, NOT, POWER, TIGHTNESS, VALUE } from './tightness';
+import { LOOSEST, NEGATION, NOT, TIGHTNESS, VALUE } from './tightness';
 
 /** Writes a formula in one canonical way: read again, it is the same formula. */
 export function printNode(node: Node): string {
@@ -13,15 +13,13 @@ export function printNode(node: Node): string {
       return templateText(node.parts);
     case 'Unary':
       return node.op === 'not'
-        ? `not ${inside(node.operand, NOT)}`
-        : `-${signed(node.operand)}`;
+        ? `not ${printInPlace(node.operand, node)}`
+        : `-${printInPlace(node.operand, node)}`;
     case 'Chain': {
-      const own = tightnessOf(node);
       const links = node.rest.map(
-        ({ op, operand }) =>
-          ` ${op} ${own === POWER ? signed(operand) : inside(operand, own + 1)}`,
+        ({ op, operand }) => ` ${op} ${printInPlace(operand, node)}`,
       );
-      return inside(node.first, own + 1) + links.join('');
+      return printInPlace(node.first, node) + links.join('');
     }
     case 'Call':
       return `${node.name}(${node.args.map(printNode).join(', ')})`;
@@ -30,15 +28,33 @@ export function printNode(node: Node): string {
   }
 }
 
-/** After a minus or `^` another minus needs no parentheses. */
-function signed(operand: Node): string {
-  const isNegation = operand.type === 'Unary' && operand.op === '-';
-  return inside(operand, isNegation ? NEGATION : VALUE);
+/** Writes a part of an operation, or what stands there instead of it, in parentheses if needed. */
+export function printInPlace(
+  node: Node,
+  parent: Node | undefined,
+  replaced = node,
+): string {
+  const text = printNode(node);
+  const isLoose = tightnessOf(node) < tightnessWanted(node, parent, replaced);
+  return isLoose ? `(${text})` : text;
 }
 
-function inside(node: Node, expected: number): string {
-  const text = printNode(node);
-  return tightnessOf(node) < expected ? `(${text})` : text;
+/** After a minus or `^` another minus needs no parentheses. */
+function tightnessWanted(
+  node: Node,
+  parent: Node | undefined,
+  replaced: Node,
+): number {
+  if (parent?.type !== 'Unary' && parent?.type !== 'Chain') {
+    return LOOSEST;
+  }
+  const own = tightnessOf(parent);
+  if (own < NEGATION) {
+    return parent.type === 'Unary' ? own : own + 1;
+  }
+  const isBase = parent.type === 'Chain' && replaced === parent.first;
+  const isNegation = node.type === 'Unary' && node.op === '-';
+  return isNegation && !isBase ? NEGATION : VALUE;
 }
 
 function tightnessOf(node: Node): number {
