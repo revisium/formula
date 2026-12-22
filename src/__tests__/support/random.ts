@@ -15,3 +15,8 @@ export function createRandom(seed: number): Random {
 export function pickFrom<T>(random: Random, items: readonly T[]): T {
   return items[Math.floor(random() * items.length)] as T;
 }
+
+/** From zero to one below the limit. */
+export function randomInteger(random: Random, limit: number): number {
+  return Math.floor(random() * limit);
+}

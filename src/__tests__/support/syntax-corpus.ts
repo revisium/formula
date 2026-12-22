@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { formulaSpec } from '../../formula-spec';
-import { createRandom, pickFrom, type Random } from './random';
+import { createRandom, pickFrom, type Random, randomInteger } from './random';
 
 const TESTS_DIRECTORY = fileURLToPath(new URL('..', import.meta.url));
 
@@ -68,6 +68,9 @@ const IDENTIFIERS = [
   '𝒳y',
   '𐐀',
 ];
+
+/** Names of fields for formulas made of `generateExpressions`, and two that need brackets. */
+export const FIELD_NAMES = [...IDENTIFIERS, 'unit-price', 'a b'];
 
 const RARE_IDENTIFIERS = ['true', 'false', 'null', '1a', 'e\u0301', '٣', 'Ⅷ'];
 
@@ -331,9 +334,6 @@ const TOKEN_ALPHABET = [
 ];
 
 type TextShape = (length: number, random: Random) => string;
-
-const randomInteger = (random: Random, limit: number): number =>
-  Math.floor(random() * limit);
 
 const charactersBelow =
   (limit: number): TextShape =>
