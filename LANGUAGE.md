@@ -1327,3 +1327,18 @@ and `find` are scalar functions. Section 5.2 `substring`: "negative from the end
 "below 0 is clipped to 0; the count is optional". A8: `right` is no longer cut. Section 5.3:
 `first(l)` → `l[0]` holds for a plain list; `first` now exists as the null-skipping aggregate.
 Section 7 and A9 examples: none changes value (every `[-1]` there is a literal).
+
+### Amendment 4 — rulings after the security audit
+
+Input: `next-inputs/audit-v1/AUDIT-V1.md`. The syntax, the kinds and the functions do not change.
+
+1. **Limits** (6.4): two more, `fieldSegments` 64 (steps of a place given as `field` or in `moves`) and
+   `moves` 10,000 (places moved by one `rename`). `work` covers `rename` too. The keys of a dictionary
+   cost 10 each time they are listed, for `@count` as for `[*]`; `@count` lists them once in an
+   evaluation. The place of the formula costs its number of steps once for each origin read.
+2. **Suggestions** (A3.4, point 1): the text shown also has to compile where it is put, with
+   parentheses where the operators around it need them; otherwise only the form is named.
+3. **Unknown function** (A3.4, point 6): a name that differs by one letter is only asked about — "did
+   you mean `min`?" — because `sin(x, 1)` is not `min(x, 1)`. A corrected call is written only for the
+   fixed table and for a name in another case.
+4. **Messages** are plain text of a bounded length with unseen characters shown as escapes.

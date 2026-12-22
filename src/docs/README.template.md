@@ -37,16 +37,17 @@ const totals = rows.map((rootData) => formula.evaluate(jsonValues({ rootData }))
 ```
 
 `compile` once, `evaluate` for every row. Nothing is thrown: an outcome is `{ ok: true, value }` or
-`{ ok: false, reason, message, offset }`, and `compile` gives a list of `problems`.
+`{ ok: false, reason, message, offset }`, and `compile` gives a list of `problems`. What is given out is
+frozen or a copy.
 
 | Function | What it does |
 | --- | --- |
 | `compile(source, types, options?)` | Reads and checks a formula, for any number of rows |
 | `run(source, data, options?)` | Computes a formula over plain data in one call, with the types taken from the data |
-| `parse(source)`, `check(tree, types)` | The two stages `compile` consists of |
-| `fieldTypes(fields, field?)`, `jsonValues({ rootData, field? })` | Types and values from plain data; any object with `typeOf` or `read` will do instead. `field` tells where the formula is: `orders[0].total` |
+| `parse(source, options?)`, `check(tree, types, options?)` | The two stages `compile` consists of |
+| `fieldTypes(fields, field?, options?)`, `jsonValues({ rootData, field?, limits? })` | Types and values from plain data; any object with `typeOf` or `read` will do instead. `field` tells where the formula is: `orders[0].total` |
 | `failedRead(origin?)` | Stands in the data for a value that is itself an error: the formula fails with `upstream` |
-| `dependencies(tree, field?)` | What a formula reads: origin, steps, path, place in the text |
+| `dependencies(tree, field?, options?)` | What a formula reads: origin, steps, path, place in the text |
 | `pathText(steps)` | The text of a path |
 | `rename(tree, { field, moves }, options?)` | The formula after fields were renamed or moved; the rest of its text stays |
 | `print(tree)` | The formula in the canonical form |
@@ -74,8 +75,14 @@ Every example is computed over this row:
 {{limits}}
 
 Any of them is changed by a call: `run(source, data, { limits: { work: 10_000 } })`. A formula over a
-limit is refused with the reason `limit`. A dictionary is listed by the runtime before its keys are
-counted, so the size of a row is for the caller to bound.
+limit is refused with the reason `limit`. Every call keeps its own limits: a tree parsed with a higher
+one needs it again in `check`, `dependencies` and `rename`.
+
+- A refusal tells of the first {{mostProblems}} problems, a message has at most {{longestMessage}} characters.
+- `rename` refuses a result longer than `sourceLength`. `print` has no limit: its text may be longer than
+  the source, in proportion to it.
+- `stringLength` is about texts a formula builds; a text of the row or a literal given back as it is is
+  not measured.
 
 ## Security
 
@@ -83,7 +90,24 @@ counted, so the size of a row is for the caller to bound.
 - Only the functions of the table can be called, never a function found in a row.
 - Only own enumerable fields of plain objects are read, never `__proto__` or anything inherited.
 - The row is never changed, and no message holds a value of it.
-- Length, nesting and work are bounded, so no formula hangs or exhausts the stack.
+- Length, nesting and work are bounded, so a formula of any text ends: `work` stops it after a time
+  proportional to that limit, however large the row is, with one exception. The runtime lists all the
+  keys of a dictionary at once, before they can be charged: that takes a time proportional to the number
+  of keys, a third of a second for a million, once for each evaluation or walk that is then refused.
+
+For the caller to bound and to know:
+
+- The number of keys in one dictionary of a row, and the size of a dependency graph: the time of the
+  graph functions is proportional to its nodes and edges.
+- The number of evaluations: the limits are for one call, so formulas times rows multiply the time.
+- A message is plain text. Control, invisible and direction-changing characters are shown in it as
+  escapes such as `\u{202e}`; HTML and markdown are not escaped, so do it for the place it is shown in.
+- Names are compared character by character: `` `рrice` `` with a Cyrillic letter is another field that
+  looks the same. An editor may warn of names in backticks with mixed alphabets.
+- A type or value source of your own is trusted. A type of the kind `object`, `list` or `dictionary` has
+  to have `field` or `item`: without them a formula could give the object itself as its value.
+- With almost no call stack left, any call may throw the `RangeError` of the runtime. `print` throws for a
+  tree that did not come from `parse` or `rename`.
 
 ## The same result everywhere
 

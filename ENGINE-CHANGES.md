@@ -15,7 +15,7 @@ Read from `plugins/formulas/src/formulas.ts`; nothing here was run against the e
 | read `steps` `key`, `index`, `each` | `field`; `entry` with `at` (`null` when computed); `each`, for dictionaries too |
 | read `text`, `at`; `placeOf(tree, at)` | `start` and `end` of the read; `offset` of a problem |
 | `TypeSource.read(read, use, facts)` | `typeOf(origin, facts)`: the start only; the type found answers the steps by `field(name)`, `item()` |
-| `ValueSource.read`, `items`, `reference`, `position` | `read(origin)`; the steps are followed in the plain data given |
+| `ValueSource.read`, `items`, `reference`, `position` | `read(origin, spend?)`, asked once for each origin in an evaluation; the steps are followed in the plain data given |
 | `parseFormula`, `replaceDependencies`, `serializeAst` | `parse`, `rename`, `print` |
 
 | Reason before | Now |

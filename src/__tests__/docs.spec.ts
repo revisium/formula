@@ -117,6 +117,15 @@ describe('the specification as data', () => {
     expect(JSON.parse(JSON.stringify(formulaSpec))).toEqual(formulaSpec);
   });
 
+  it('should not be changed by one reader for another', () => {
+    const isFrozenThrough = (value: unknown): boolean =>
+      typeof value !== 'object' ||
+      value === null ||
+      (Object.isFrozen(value) && Object.values(value).every(isFrozenThrough));
+
+    expect(isFrozenThrough(formulaSpec)).toBe(true);
+  });
+
   it('should tell how each function is called', () => {
     const signatures = Object.values(formulaSpec.functions)
       .flat()
