@@ -2,12 +2,21 @@ export const MAX_EXPRESSION_LENGTH = 10000;
 
 export const TOO_DEEP_MESSAGE = 'Expression is too deeply nested';
 
-export function findLengthError(expression: string): string | null {
+function findLengthError(expression: string): string | null {
   if (expression.length <= MAX_EXPRESSION_LENGTH) {
     return null;
   }
 
   return `Expression exceeds the maximum length of ${MAX_EXPRESSION_LENGTH} characters`;
+}
+
+export function findInputError(expression: string): string | null {
+  const lengthError = findLengthError(expression);
+  if (lengthError !== null) {
+    return lengthError;
+  }
+
+  return expression.trim() ? null : 'Empty expression';
 }
 
 // Engines disagree on the error class (V8 and JavaScriptCore throw RangeError,
