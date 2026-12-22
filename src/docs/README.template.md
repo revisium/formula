@@ -126,7 +126,8 @@ The library bounds each call, by [limits](./docs/integration.md#limits) you can 
 - a formula to {{limit sourceLength}} characters, {{limit nestingDepth}} levels of nesting and {{limit treeNodes}} parts;
 - a text it builds to {{limit stringLength}} characters;
 - a check, an evaluation or a rename to {{limit work}} steps of work, with one exception below;
-- a row to {{limit rowFormulas}} formulas, {{limit rowValues}} values and {{limit rowWork}} steps of work in all.
+- a row to {{limit rowFormulas}} formulas of {{limit rowSourceLength}} characters together, {{limit rowValues}} values and
+  {{limit rowWork}} steps of work in all.
 
 It calls only its own functions, reads only own fields of plain objects, never changes the row, and puts
 no value of the row into a message.

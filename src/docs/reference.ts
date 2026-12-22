@@ -101,6 +101,8 @@ export const limitMeanings: Readonly<Record<keyof FormulaLimits, string>> = {
     'Steps of a place given as `field`, or in the `moves` of `rename`',
   moves: 'Places moved by one `rename`',
   rowFormulas: 'Formulas given to one `compileRow`',
+  rowSourceLength:
+    'Characters of all the formulas given to one `compileRow`, with their places',
   rowValues: 'Values computed in one row',
   rowWork:
     'Steps of all the formulas of a row together, in one `compileRow` or one evaluation of the row',
@@ -119,7 +121,14 @@ export const limitsOfCalls = {
   jsonValues: ['fieldSegments'],
   dependencies: [...ofFormula, 'fieldSegments'],
   rename: [...ofFormula, 'work', 'fieldSegments', 'moves'],
-  compileRow: [...ofFormula, 'work', 'fieldSegments', 'rowFormulas', 'rowWork'],
+  compileRow: [
+    ...ofFormula,
+    'work',
+    'fieldSegments',
+    'rowFormulas',
+    'rowSourceLength',
+    'rowWork',
+  ],
   'document.evaluate': ['stringLength', 'work', 'rowValues', 'rowWork'],
 } satisfies Record<string, readonly (keyof FormulaLimits)[]>;
 

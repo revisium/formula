@@ -5,7 +5,7 @@ import { isPlainObject, keysOf, type PlainObject } from '../base/plain-data';
 import type { ErrorReason, Problem } from '../base/reasons';
 import type { PathStep } from '../syntax/ast';
 import type { ValueKind } from '../values/kinds';
-import { stepText } from '../syntax/print';
+import { pathText } from '../syntax/print';
 import { failedRead } from '../evaluation/value-source';
 import { sortedKeysOf } from '../evaluation/walk';
 import { valuesAround } from '../context/json-values';
@@ -47,12 +47,14 @@ export function evaluateRow(
   }
 }
 
+/** A failure takes as long as so many steps of an evaluation: the runtime keeps where it was. */
+const STEPS_OF_FAILURE = 150;
+
 type Container = Record<string | number, unknown>;
 
 /** A place in the row: what it is in, and under which name, index or key. */
 interface Slot {
   readonly steps: Steps;
-  readonly place: string;
   readonly container: Container;
   readonly key: string | number;
 }
@@ -73,7 +75,7 @@ class RowEvaluation {
     row: PlainObject,
     private readonly budget: Budget,
   ) {
-    this.root = { steps: [], place: '', container: { row }, key: 'row' };
+    this.root = { steps: [], container: { row }, key: 'row' };
   }
 
   evaluate(plan: Plan): RowOutcome {
@@ -145,11 +147,9 @@ class RowEvaluation {
   }
 
   private slotOf(around: Slot, container: Container, step: KnownStep): Slot {
-    const place = (around.place + stepText(step)).replace(/^\./, '');
-    this.budget.spend(SLOW_OPERATION);
-    this.budget.spendOnCharacters(place.length);
+    this.budget.spend(SLOW_OPERATION + around.steps.length);
     const key = step.kind === 'field' ? step.name : step.at;
-    return { steps: [...around.steps, step], place, container, key };
+    return { steps: [...around.steps, step], container, key };
   }
 
   /** What is there, as a copy to write to, when it is of the declared kind. */
@@ -197,7 +197,10 @@ class RowEvaluation {
 
   /** Whoever reads the value fails too, with the cause where it all began. */
   private fail(slot: Slot, error: EvaluationError): void {
-    const { place, container, key } = slot;
+    const { steps, container, key } = slot;
+    const place = pathText(steps);
+    this.budget.spend(STEPS_OF_FAILURE);
+    this.budget.spendOnCharacters(place.length);
     const { reason, message, offset, cause } = error;
     const isPassedOn = cause !== undefined;
     container[key] = failedRead(isPassedOn ? cause : { place, reason });

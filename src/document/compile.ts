@@ -196,13 +196,23 @@ function inOrder(
     throw invalidInput('The formulas must be a map from places to texts');
   }
   const given: [string, string][] = [];
+  let characters = 0;
   for (const entry of sources.entries()) {
     if (given.length === limits.rowFormulas) {
       throw limitFailure('rowFormulas', limits);
     }
+    characters += lengthOf(entry[0]) + lengthOf(entry[1]);
+    if (characters > limits.rowSourceLength) {
+      throw limitFailure('rowSourceLength', limits);
+    }
     given.push(entry);
   }
   return given.sort(([one], [other]) => (one < other ? -1 : 1));
+}
+
+/** Nothing is known yet of what is given: it may be no text. */
+function lengthOf(text: unknown): number {
+  return typeof text === 'string' ? text.length : 0;
 }
 
 function placeInSchema(given: string, limits: FormulaLimits): Steps {

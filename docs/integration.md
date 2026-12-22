@@ -881,6 +881,8 @@ interface FormulaLimits {
   readonly moves: number;
   /** Formulas given to one `compileRow`. */
   readonly rowFormulas: number;
+  /** Characters of all those formulas together, with their places. */
+  readonly rowSourceLength: number;
   /** Values computed in one row. */
   readonly rowValues: number;
   /** Steps of all the formulas of a row together, in one check or evaluation. */
@@ -911,8 +913,9 @@ formulaSpec.functions.numbers[0]?.signature; // => 'round(x) or round(x, digits)
 | `fieldSegments` | 64 | Steps of a place given as `field`, or in the `moves` of `rename` |
 | `moves` | 10,000 | Places moved by one `rename` |
 | `rowFormulas` | 1,000 | Formulas given to one `compileRow` |
-| `rowValues` | 100,000 | Values computed in one row |
-| `rowWork` | 10,000,000 | Steps of all the formulas of a row together, in one `compileRow` or one evaluation of the row |
+| `rowSourceLength` | 100,000 | Characters of all the formulas given to one `compileRow`, with their places |
+| `rowValues` | 50,000 | Values computed in one row |
+| `rowWork` | 3,000,000 | Steps of all the formulas of a row together, in one `compileRow` or one evaluation of the row |
 
 Pass `limits` with the ones to change; the others keep their defaults. A limit is a whole number from 1,
 `nestingDepth` at most 200; anything else is `invalid-input`. What is over a limit is refused with the reason
@@ -938,7 +941,7 @@ A call keeps only the limits it needs:
 | `jsonValues` | `fieldSegments` |
 | `dependencies` | `sourceLength`, `nestingDepth`, `treeNodes`, `fieldSegments` |
 | `rename` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `moves` |
-| `compileRow` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `rowFormulas`, `rowWork` |
+| `compileRow` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `rowFormulas`, `rowSourceLength`, `rowWork` |
 | `document.evaluate` | `stringLength`, `work`, `rowValues`, `rowWork` |
 
 `print`, `pathText` and `orderOf` have no limits.
@@ -991,9 +994,13 @@ An operation that does not depend on the item is computed once for all of them. 
 and `includes` do not reach costs nothing. A check takes 1 step for each part of the formula, more when it looks for a suggestion. `run` pays for the
 types, the check and the evaluation from one budget.
 
-`rowWork` counts the same steps for a whole row. An evaluation of a row adds 10 steps for each value computed and for each
-object, list and item on the way to it, 10 for each key and 1 for each item of what is copied. `compileRow` counts a
-step of a check as 30, for the text is read too.
+`rowWork` counts the same steps for a whole row. An evaluation of a row adds 10 steps for each value computed; 10 for
+each object, list and item on the way to it, and 1 for each step from the row to there; 10 for each key and 1 for each
+item of what is copied; 150 for each value that fails. `compileRow` counts a step of a check as 30, for the text is read
+too.
+
+With the default limits the longest call of `compileRow` and of `document.evaluate` found so far takes about 0.2 seconds
+on a desktop.
 
 ## What the caller must do
 

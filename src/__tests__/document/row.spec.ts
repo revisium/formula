@@ -774,6 +774,19 @@ describe('arguments of any kind', () => {
     });
   });
 
+  it('should tell of a row that is none without a place', () => {
+    expect(documentOf(NUMBERS, { a: 'n' }).evaluate([] as never)).toEqual({
+      row: null,
+      failures: [
+        {
+          reason: 'invalid-input',
+          message: 'The row must be a plain object',
+          offset: 0,
+        },
+      ],
+    });
+  });
+
   it.each(junk)('should not make `evaluate` throw: %#', (given) => {
     const { evaluate } = documentOf(ITEMS, { 'items[*].v': 'n' });
     const isObject = Object.is(given, junk[4]);
@@ -810,6 +823,15 @@ describe('the limits of a row', () => {
     expect(compiled(sources, { rowFormulas: 1 })).toEqual(['undefined: limit']);
   });
 
+  it('should bound the characters of all the formulas and their places', () => {
+    const sources = { a: 'n', b: 'a + 1' };
+
+    expect(compiled(sources, { rowSourceLength: 8 })).toEqual([]);
+    expect(compiled(sources, { rowSourceLength: 7 })).toEqual([
+      'undefined: limit',
+    ]);
+  });
+
   it('should bound the number of values', () => {
     expect(errorsOf(evaluate({ rowValues: 4 }))).toEqual([]);
     expect(evaluate({ rowValues: 3 })).toEqual({
@@ -840,23 +862,29 @@ describe('the limits of a row', () => {
     ['the row', {}, { a: 1, b: 2 }, 20],
     ['a value: its place, itself and the formula', { total: '1.0' }, {}, 20],
     [
-      'items and what they hold',
+      'items and what they hold, deeper ones more',
       { 'items[*].v': '1.0' },
       { items: items(1) },
-      61,
+      64,
     ],
     [
       'no item twice',
       { 'items[*].v': '1.0', 'items[*].w': '1.0' },
       { items: items(1) },
-      101,
+      107,
     ],
-    ['long keys', { 'd[*]': '1.0' }, { d: { [LONG]: 0 } }, 80],
+    ['a failure', { total: '1 / 0' }, {}, 173],
+    [
+      'a failure with a long place',
+      { 'd[*]': '1 / 0' },
+      { d: { [LONG]: 0 } },
+      234,
+    ],
   ])('should charge an evaluation for %s', (_name, sources, row, rowWork) => {
     const fields = { ...ITEMS, d: { '[*]': 'number' } } as const;
     const { evaluate: within } = documentOf(fields, sources);
 
-    expect(errorsOf(within(row, { limits: { rowWork } }))).toEqual([]);
+    expect(within(row, { limits: { rowWork } }).row).not.toBeNull();
     expect(within(row, { limits: { rowWork: rowWork - 1 } })).toMatchObject({
       row: null,
       failures: [
@@ -895,7 +923,7 @@ describe('the limits of a row', () => {
 
 describe('the time of a row', () => {
   /** Far above what is measured: tests share the machine. */
-  const SLOW_MS = 3_000;
+  const SLOW_MS = 1_500;
   const COUNT = 1_000;
   const names = Array.from({ length: COUNT }, (_, index) => `f${index}`);
   const typesOf = (type: FieldDescription) =>
@@ -914,9 +942,15 @@ describe('the time of a row', () => {
   it.each<[string, (index: number) => string, number]>([
     ['a chain', (index) => (index ? `f${index - 1}` : '1.0'), 0],
     ['one circle', (index) => `f${(index + 1) % COUNT}`, 100],
-    ['unknown fields', () => Array(COUNT).fill('zz').join('+'), 100],
-    ['texts that are no formulas', () => '1+'.repeat(4_999), 100],
+    ['unknown fields', () => Array(COUNT).fill('zz').join('+'), 1],
+    ['short unknown fields', () => 'zz + zz', 100],
+    ['texts that are no formulas', () => '1+'.repeat(4_999), 1],
     ['the longest formulas', () => Array(2_400).fill('1.0').join('+'), 1],
+    [
+      'reads of all before',
+      (index) => ['1.0', ...names.slice(0, index)].join('+'),
+      1,
+    ],
   ])('should be bounded for a thousand of %s', (_name, sourceAt, count) => {
     const problems = endingInTime(() =>
       problemsIn(typesOf('number'), sourcesOf(sourceAt)),
@@ -937,11 +971,58 @@ describe('the time of a row', () => {
     ]);
   });
 
+  /** One that is read further than it should be fails at once: a test never hangs. */
+  function endless(most: number): unknown[] {
+    let read = 0;
+    return new Proxy(new Array<unknown>(4e9), {
+      get: (list, key) => {
+        read++;
+        if (read > most) {
+          throw new Error('Read too far');
+        }
+        return Reflect.get(list, key) as unknown;
+      },
+    });
+  }
+
   it('should be bounded for a list longer than its items', () => {
     const { evaluate } = documentOf(ITEMS, { 'items[*].v': '1.0' });
 
+    expect(errorsOf(evaluate({ items: endless(100) }))).toEqual([
+      'undefined: limit',
+    ]);
+  });
+
+  it.each<[string, number, Sources]>([
+    ['values', 50_000, { 'items[*].v': 'n + 1' }],
+    ['failures', 10_000, { 'items[*].v': 'n / 0' }],
+  ])('should leave room for many %s', (_name, count, sources) => {
+    const { evaluate } = documentOf(ITEMS, sources);
+    const row = { items: Array.from({ length: count }, () => ({ n: 1 })) };
+
+    expect(endingInTime(() => evaluate(row)).row).not.toBeNull();
+  });
+
+  it('should be bounded for failures of every item', () => {
+    const { evaluate } = documentOf(ITEMS, { 'items[*].v': 'n / 0' });
+    const row = { items: Array.from({ length: 49_000 }, () => ({ n: 1 })) };
+
+    expect(errorsOf(endingInTime(() => evaluate(row)))).toEqual([
+      'undefined: limit',
+    ]);
+  });
+
+  it('should leave room for a large schema', () => {
+    const large = names.slice(0, 300).map((name, index) => {
+      const [one, other] = [`f${index - 1}`, `f${index - 2}`];
+      const source = `round(coalesce(${one}, 0) * ${other} / 100, 2) + if(${one} > 10, f0, 0)`;
+      return [name, index > 1 ? source : '1.0'];
+    });
+
     expect(
-      errorsOf(endingInTime(() => evaluate({ items: new Array(4e9) }))),
-    ).toEqual(['undefined: limit']);
+      endingInTime(() =>
+        problemsIn(typesOf('number'), Object.fromEntries(large) as Sources),
+      ),
+    ).toEqual([]);
   });
 });

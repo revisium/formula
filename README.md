@@ -134,7 +134,8 @@ The library bounds each call, by [limits](./docs/integration.md#limits) you can 
 - a formula to 10,000 characters, 64 levels of nesting and 5,000 parts;
 - a text it builds to 1,000,000 characters;
 - a check, an evaluation or a rename to 1,000,000 steps of work, with one exception below;
-- a row to 1,000 formulas, 100,000 values and 10,000,000 steps of work in all.
+- a row to 1,000 formulas of 100,000 characters together, 50,000 values and
+  3,000,000 steps of work in all.
 
 It calls only its own functions, reads only own fields of plain objects, never changes the row, and puts
 no value of the row into a message.
