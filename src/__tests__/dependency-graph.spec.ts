@@ -186,3 +186,29 @@ describe('getTopologicalOrder', () => {
     expect(getIndex('tax')).toBeLessThan(getIndex('total'));
   });
 });
+
+describe('a long chain', () => {
+  const LENGTH = 100_000;
+  const chain = (last: string[]) =>
+    buildDependencyGraph({
+      ...Object.fromEntries(
+        Array.from({ length: LENGTH }, (_, i) => [`f${i}`, [`f${i + 1}`]]),
+      ),
+      [`f${LENGTH}`]: last,
+    });
+
+  it('should be ordered from its end', () => {
+    const { success, order } = getTopologicalOrder(chain([]));
+
+    expect(success).toBe(true);
+    expect(order).toHaveLength(LENGTH + 1);
+    expect([order[0], order.at(-1)]).toEqual([`f${LENGTH}`, 'f0']);
+  });
+
+  it('should be told from a long cycle', () => {
+    expect(detectCircularDependencies(chain([])).hasCircular).toBe(false);
+    expect(detectCircularDependencies(chain(['f0'])).cycle).toHaveLength(
+      LENGTH + 2,
+    );
+  });
+});

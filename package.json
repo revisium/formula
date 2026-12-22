@@ -20,45 +20,32 @@
   "exports": {
     ".": {
       "import": {
-        "types": "./dist/index.d.ts",
+        "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
       },
       "require": {
-        "types": "./dist/index.d.ts",
+        "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
-      }
-    },
-    "./editor": {
-      "import": {
-        "types": "./dist/editor/index.d.ts",
-        "default": "./dist/editor/index.mjs"
-      },
-      "require": {
-        "types": "./dist/editor/index.d.ts",
-        "default": "./dist/editor/index.cjs"
       }
     },
     "./spec": {
       "import": {
-        "types": "./dist/formula-spec.d.ts",
+        "types": "./dist/formula-spec.d.mts",
         "default": "./dist/formula-spec.mjs"
       },
       "require": {
-        "types": "./dist/formula-spec.d.ts",
+        "types": "./dist/formula-spec.d.cts",
         "default": "./dist/formula-spec.cjs"
       }
     }
   },
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/index.d.cts",
   "typesVersions": {
     "*": {
-      "editor": [
-        "./dist/editor/index.d.ts"
-      ],
       "spec": [
-        "./dist/formula-spec.d.ts"
+        "./dist/formula-spec.d.cts"
       ]
     }
   },
@@ -67,8 +54,7 @@
   ],
   "scripts": {
     "generate:spec": "tsx scripts/generate-spec-md.ts",
-    "build": "tsdown && pnpm run build:dts",
-    "build:dts": "tsc --emitDeclarationOnly --outDir dist --declaration --declarationMap",
+    "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
     "test:watch": "NODE_OPTIONS=--experimental-vm-modules jest --watch",
@@ -105,5 +91,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "sideEffects": false
 }

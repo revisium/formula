@@ -49,16 +49,19 @@ export interface BracketedIdentifier {
 
 export interface RootPath {
   type: 'RootPath';
-  path: string;
+  name: string;
 }
 
 export interface RelativePath {
   type: 'RelativePath';
-  path: string;
+  /** How many `../` stand before the name. */
+  levels: number;
+  name: string;
 }
 
 export interface ContextToken {
   type: 'ContextToken';
+  /** As written, with `@` or `#`. */
   name: string;
 }
 

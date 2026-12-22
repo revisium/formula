@@ -16,12 +16,9 @@ export function placeOf(node: ASTNode): Place | undefined {
     case 'BracketedIdentifier':
       return { origin: 'current', name: node.name };
     case 'RootPath':
-      return { origin: 'root', name: node.path.slice('/'.length) };
-    case 'RelativePath': {
-      const nameStart = node.path.lastIndexOf('/') + 1;
-      const levels = nameStart / '../'.length;
-      return { origin: 'parent', levels, name: node.path.slice(nameStart) };
-    }
+      return { origin: 'root', name: node.name };
+    case 'RelativePath':
+      return { origin: 'parent', levels: node.levels, name: node.name };
     case 'ContextToken':
       return contextPlaceOf(node.name);
     default:
@@ -35,9 +32,9 @@ export function keyOf(place: Place): string {
     case 'context':
       return `${place.token} ${place.level}`;
     case 'parent':
-      return `parent ${place.levels} ${place.name}`;
+      return `parent ${place.levels} ${place.name.length}:${place.name}`;
     default:
-      return `${place.origin} ${place.name}`;
+      return `${place.origin} ${place.name.length}:${place.name}`;
   }
 }
 

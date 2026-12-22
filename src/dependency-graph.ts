@@ -29,7 +29,7 @@ export interface TopologicalOrderResult {
  * // graph.edges.get('total') = Set(['price', 'tax'])
  */
 export function buildDependencyGraph(
-  dependencies: Record<string, string[]>,
+  dependencies: Readonly<Record<string, readonly string[]>>,
 ): DependencyGraph {
   const nodes = new Set<string>();
   const edges = new Map<string, Set<string>>();
@@ -60,49 +60,41 @@ export function detectCircularDependencies(
   graph: DependencyGraph,
 ): CircularDependencyResult {
   const visited = new Set<string>();
-  const recursionStack = new Set<string>();
-  const path: string[] = [];
-
   for (const node of graph.nodes) {
-    if (!visited.has(node)) {
-      const cycle = dfsVisit(node, graph, visited, recursionStack, path);
-      if (cycle) {
-        return { hasCircular: true, cycle };
-      }
+    const cycle = visited.has(node) ? null : cycleFrom(node, graph, visited);
+    if (cycle) {
+      return { hasCircular: true, cycle };
     }
   }
-
   return { hasCircular: false, cycle: null };
 }
 
-function dfsVisit(
-  node: string,
-  graph: DependencyGraph,
+/** Goes depth first over a path of its own, so that a long chain needs no deep call stack. */
+function cycleFrom(
+  start: string,
+  { edges }: DependencyGraph,
   visited: Set<string>,
-  recursionStack: Set<string>,
-  path: string[],
 ): string[] | null {
-  visited.add(node);
-  recursionStack.add(node);
-  path.push(node);
+  const path = new Map<string, Iterator<string>>();
+  const nodes: string[] = [];
+  const enter = (node: string) => {
+    visited.add(node);
+    nodes.push(node);
+    path.set(node, (edges.get(node) ?? new Set<string>()).values());
+  };
+  enter(start);
 
-  const deps = graph.edges.get(node);
-  if (deps) {
-    for (const dep of deps) {
-      if (!visited.has(dep)) {
-        const cycle = dfsVisit(dep, graph, visited, recursionStack, path);
-        if (cycle) {
-          return cycle;
-        }
-      } else if (recursionStack.has(dep)) {
-        const cycleStart = path.indexOf(dep);
-        return [...path.slice(cycleStart), dep];
-      }
+  for (let node = nodes.at(-1); node !== undefined; node = nodes.at(-1)) {
+    const next = path.get(node)?.next();
+    if (!next || next.done) {
+      path.delete(node);
+      nodes.pop();
+    } else if (path.has(next.value)) {
+      return [...nodes.slice(nodes.indexOf(next.value)), next.value];
+    } else if (!visited.has(next.value)) {
+      enter(next.value);
     }
   }
-
-  path.pop();
-  recursionStack.delete(node);
   return null;
 }
 

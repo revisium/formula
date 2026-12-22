@@ -1,26 +1,15 @@
 import { isDeepStrictEqual } from 'node:util';
-import { collectDependencies } from '../../ohm/core/ast-dependencies';
-import { collectFeatures } from '../../ohm/core/ast-features';
-import type { ASTNode } from '../../ohm/core/types';
-import { FormulaSyntaxError, parseSyntax } from '../../syntax';
+import { FormulaSyntaxError, parseSyntax, type ASTNode } from '../../syntax';
 import { grammar } from './reference-syntax/grammar';
 import { semantics } from './reference-syntax/semantics';
 
-interface Analysis {
-  readonly ast: ASTNode;
-  readonly dependencies: readonly string[];
-  readonly features: readonly string[];
-}
-
 interface ReferenceAdapter {
   toAST(): ASTNode;
-  dependencies(): string[];
-  features(): string[];
 }
 
 const REJECTED = null;
 
-type Verdict = Analysis | typeof REJECTED;
+type Verdict = ASTNode | typeof REJECTED;
 
 export interface SyntaxComparison {
   accepted: number;
@@ -44,22 +33,12 @@ function analyzeWithReference(expression: string): Verdict {
   if (match.failed()) {
     return REJECTED;
   }
-  const adapter = semantics(match) as ReferenceAdapter;
-  return {
-    ast: adapter.toAST(),
-    dependencies: [...new Set(adapter.dependencies())],
-    features: [...new Set(adapter.features())],
-  };
+  return (semantics(match) as ReferenceAdapter).toAST();
 }
 
 function analyze(expression: string): Verdict {
   try {
-    const { ast, quotedNameSources } = parseSyntax(expression);
-    return {
-      ast,
-      dependencies: collectDependencies(ast, quotedNameSources),
-      features: collectFeatures(ast),
-    };
+    return parseSyntax(expression).ast;
   } catch (error) {
     if (error instanceof FormulaSyntaxError) {
       return REJECTED;
@@ -83,7 +62,7 @@ function isDictionaryExtension(expression: string, actual: Verdict): boolean {
   if (actual === REJECTED) {
     return false;
   }
-  const kinds = nodeKindsOf(actual.ast, new Set());
+  const kinds = nodeKindsOf(actual, new Set());
   if (!kinds.has('DictionaryValuesExpression')) {
     return false;
   }
@@ -92,7 +71,7 @@ function isDictionaryExtension(expression: string, actual: Verdict): boolean {
   return (
     expected !== REJECTED &&
     isDeepStrictEqual(analyze(asWildcard), expected) &&
-    nodeKindsOf(expected.ast, new Set()).has('WildcardExpression')
+    nodeKindsOf(expected, new Set()).has('WildcardExpression')
   );
 }
 
@@ -113,7 +92,7 @@ function isWronglyRejectedPower(expression: string): boolean {
 function isPowerExtension(expression: string, actual: Verdict): boolean {
   if (
     actual === REJECTED ||
-    !nodeKindsOf(actual.ast, new Set()).has('BinaryOp ^')
+    !nodeKindsOf(actual, new Set()).has('BinaryOp ^')
   ) {
     return false;
   }
@@ -148,7 +127,7 @@ export function compareSyntaxWithReference(
         comparison.rejected++;
       } else {
         comparison.accepted++;
-        nodeKindsOf(expected.ast, comparison.acceptedNodeKinds);
+        nodeKindsOf(expected, comparison.acceptedNodeKinds);
       }
     } else if (
       expected === REJECTED &&

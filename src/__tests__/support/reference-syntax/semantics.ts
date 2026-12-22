@@ -1,7 +1,6 @@
 import type { NonterminalNode, TerminalNode, IterationNode } from 'ohm-js';
 import { grammar } from './grammar';
-import type { ASTNode } from '../../../ohm/core/types';
-import type { FormulaFeature } from '../../../types';
+import type { ASTNode } from '../../../syntax';
 
 type OhmNode = NonterminalNode | TerminalNode | IterationNode;
 
@@ -11,16 +10,8 @@ function childrenToAST(children: OhmNode[]): ASTNode[] {
     .map((c) => c.toAST() as ASTNode);
 }
 
-function childrenDependencies(children: OhmNode[]): string[] {
-  return children
-    .filter((c): c is NonterminalNode => 'dependencies' in c)
-    .flatMap((c) => c.dependencies() as string[]);
-}
-
-function childrenFeatures(children: OhmNode[]): FormulaFeature[] {
-  return children
-    .filter((c): c is NonterminalNode => 'features' in c)
-    .flatMap((c) => c.features() as FormulaFeature[]);
+function nameOf(pathName: OhmNode): string {
+  return (pathName.toAST() as { value: string }).value;
 }
 
 export const semantics = grammar.createSemantics();
@@ -272,12 +263,20 @@ semantics.addOperation<ASTNode>('toAST', {
     return { type: 'Identifier', name: this.sourceString };
   },
 
-  rootPath(_slash, _path) {
-    return { type: 'RootPath', path: this.sourceString };
+  rootPath(_slash, name) {
+    return { type: 'RootPath', name: nameOf(name) };
   },
 
-  relativePath(_dotSlashes, _parts) {
-    return { type: 'RelativePath', path: this.sourceString };
+  relativePath(toParents, name) {
+    const levels = toParents.children.length;
+    return { type: 'RelativePath', levels, name: nameOf(name) };
+  },
+
+  pathName_plain(_characters) {
+    return { type: 'StringLiteral', value: this.sourceString };
+  },
+  pathName_quoted(_lb, _before, name, _after, _rb) {
+    return name.toAST();
   },
 
   contextToken_at(_at, _path) {
@@ -294,214 +293,5 @@ semantics.addOperation<ASTNode>('toAST', {
 
   _terminal() {
     return { type: 'Identifier', name: this.sourceString };
-  },
-});
-
-// ============ dependencies Operation ============
-semantics.addOperation<string[]>('dependencies', {
-  identifier(_start, _rest) {
-    return [this.sourceString];
-  },
-
-  Primary_bracketedField(_lb, _str, _rb) {
-    return [this.sourceString];
-  },
-
-  rootPath(_slash, _path) {
-    return [this.sourceString];
-  },
-
-  relativePath(_dotSlashes, _parts) {
-    return [this.sourceString];
-  },
-
-  contextToken_at(_at, _path) {
-    return [];
-  },
-  contextToken_hash(_hash, _path) {
-    return [];
-  },
-
-  Postfix_property(obj, _dot, prop) {
-    const objDeps = obj.dependencies() as string[];
-    if (objDeps.length === 1) {
-      return [`${objDeps[0]}.${prop.sourceString}`];
-    }
-    return objDeps;
-  },
-
-  Postfix_index(obj, _lb, index, _rb) {
-    const objDeps = obj.dependencies() as string[];
-    const indexNode = index.toAST() as ASTNode;
-
-    if (indexNode.type === 'StringLiteral') {
-      const strValue = indexNode.value;
-      const quote = this.sourceString.includes('"') ? '"' : "'";
-      if (objDeps.length === 1) {
-        return [`${objDeps[0]}[${quote}${strValue}${quote}]`];
-      }
-      return objDeps;
-    }
-
-    const getNumericIndex = (node: ASTNode): number | null => {
-      if (node.type === 'NumberLiteral') {
-        return node.value;
-      }
-      if (
-        node.type === 'UnaryOp' &&
-        node.op === '-' &&
-        node.argument.type === 'NumberLiteral'
-      ) {
-        return -node.argument.value;
-      }
-      return null;
-    };
-
-    const numericIndex = getNumericIndex(indexNode);
-    if (objDeps.length === 1 && numericIndex !== null) {
-      return [`${objDeps[0]}[${numericIndex}]`];
-    }
-    return [...objDeps, ...(index.dependencies() as string[])];
-  },
-
-  Postfix_wildcard(obj, _lb, _star, _rb) {
-    const objDeps = obj.dependencies() as string[];
-    if (objDeps.length === 1) {
-      return [`${objDeps[0]}[*]`];
-    }
-    return objDeps;
-  },
-
-  Postfix_call(callee, _lp, args, _rp) {
-    const calleeDeps = callee.dependencies() as string[];
-    const calleeAST = callee.toAST() as ASTNode;
-    const argDeps = childrenDependencies(args.children);
-
-    if (calleeAST.type === 'Identifier') {
-      return argDeps;
-    }
-    return [...calleeDeps, ...argDeps];
-  },
-
-  number_float(_neg, _int, _dot, _frac) {
-    return [];
-  },
-  number_int(_neg, _digits) {
-    return [];
-  },
-
-  string(_open, _chars, _close) {
-    return [];
-  },
-
-  boolean_true(_) {
-    return [];
-  },
-  boolean_false(_) {
-    return [];
-  },
-
-  null(_) {
-    return [];
-  },
-
-  _nonterminal(...children) {
-    return childrenDependencies(children);
-  },
-
-  _iter(...children) {
-    return childrenDependencies(children);
-  },
-
-  _terminal() {
-    return [];
-  },
-});
-
-// ============ features Operation ============
-const ARRAY_FUNCTIONS = new Set([
-  'sum',
-  'avg',
-  'count',
-  'first',
-  'last',
-  'join',
-  'includes',
-]);
-
-semantics.addOperation<FormulaFeature[]>('features', {
-  Primary_bracketedField(_lb, _str, _rb) {
-    return ['bracket_notation'];
-  },
-
-  rootPath(_slash, _path) {
-    const path = this.sourceString;
-    const features: FormulaFeature[] = ['root_path'];
-    if (path.includes('.')) {
-      features.push('nested_path');
-    }
-    return features;
-  },
-
-  relativePath(_dotSlashes, _parts) {
-    const path = this.sourceString;
-    const features: FormulaFeature[] = ['relative_path'];
-    const withoutPrefix = path.replace(/^(\.\.\/)+/, '');
-    if (withoutPrefix.includes('.')) {
-      features.push('nested_path');
-    }
-    return features;
-  },
-
-  contextToken_at(_at, _path) {
-    return ['context_token'];
-  },
-  contextToken_hash(_hash, _path) {
-    return ['context_token'];
-  },
-
-  Postfix_property(obj, _dot, _prop) {
-    const objFeatures = obj.features() as FormulaFeature[];
-    return [...objFeatures, 'nested_path'];
-  },
-
-  Postfix_index(obj, _lb, index, _rb) {
-    const objFeatures = obj.features() as FormulaFeature[];
-    const indexFeatures = index.features() as FormulaFeature[];
-    const indexNode = index.toAST() as ASTNode;
-    if (indexNode.type === 'StringLiteral') {
-      return [...objFeatures, ...indexFeatures, 'bracket_notation'];
-    }
-    return [...objFeatures, ...indexFeatures, 'array_index'];
-  },
-
-  Postfix_wildcard(obj, _lb, _star, _rb) {
-    const objFeatures = obj.features() as FormulaFeature[];
-    return [...objFeatures, 'array_wildcard'];
-  },
-
-  Postfix_call(callee, _lp, args, _rp) {
-    const calleeAST = callee.toAST() as ASTNode;
-    const argFeatures = childrenFeatures(args.children);
-
-    if (
-      calleeAST.type === 'Identifier' &&
-      ARRAY_FUNCTIONS.has(calleeAST.name.toLowerCase())
-    ) {
-      return [...argFeatures, 'array_function'];
-    }
-    return argFeatures;
-  },
-
-  _nonterminal(...children) {
-    return childrenFeatures(children);
-  },
-
-  _iter(...children) {
-    return childrenFeatures(children);
-  },
-
-  _terminal() {
-    return [];
   },
 });

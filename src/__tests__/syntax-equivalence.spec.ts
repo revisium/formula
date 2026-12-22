@@ -6,9 +6,8 @@ import {
 import {
   generateExpressions,
   mutateExpressions,
+  olderExpressions,
   probeExpressions,
-  specificationExpressions,
-  testFileStrings,
   withPowers,
 } from './support/syntax-corpus';
 
@@ -63,9 +62,8 @@ function report(source: string, comparison: SyntaxComparison): void {
 
 describe('the parser agrees with the reference Ohm grammar', () => {
   it.each([
-    ['specification examples', specificationExpressions],
     ['probe expressions', probeExpressions],
-    ['strings of the test files', testFileStrings],
+    ['older expressions', olderExpressions],
   ])('on %s', (name, expressions) => {
     const comparison = compareSyntaxWithReference(expressions());
     report(name, comparison);
@@ -107,7 +105,7 @@ describe('the parser agrees with the reference Ohm grammar', () => {
     `on ${MUTATED} damaged expressions`,
     () => {
       const originals = [
-        ...specificationExpressions(),
+        ...olderExpressions(),
         ...probeExpressions().filter((text) => text.length < 200),
         ...generateExpressions(2, 5_000),
       ];

@@ -20,8 +20,6 @@ export default {
     '!src/**/*.spec.ts',
     '!src/**/*.test.ts',
     '!src/index.ts',
-    '!src/ohm/index.ts',
-    '!src/editor/index.ts',
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'lcov', 'html'],

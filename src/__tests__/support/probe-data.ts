@@ -1,4 +1,4 @@
-import type { EvaluateContextOptions } from '../../index';
+import type { JsonContext } from '../../index';
 
 const items = () => [
   { price: 10, name: 'a', rating: 4, quantity: 1, total: 10, value: 1 },
@@ -83,10 +83,10 @@ export const probeData = () => ({
 });
 
 /** The second of three items, inside the first of two outer ones. */
-export function probeItemContext(): EvaluateContextOptions {
+export function probeItemContext() {
   const rootData = probeData();
   const [prev, itemData, next] = rootData.items;
-  return {
+  const context = {
     rootData,
     itemData,
     currentPath: 'items[1]',
@@ -97,4 +97,5 @@ export function probeItemContext(): EvaluateContextOptions {
       ],
     },
   };
+  return context satisfies JsonContext;
 }

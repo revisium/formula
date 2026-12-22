@@ -3,9 +3,10 @@ import { BINARY_PRECEDENCE } from './binary-precedence';
 import {
   CONTEXT_TOKEN,
   NUMBER,
-  RELATIVE_PATH,
-  ROOT_PATH,
+  PATH_NAME,
   Scanner,
+  TO_PARENTS,
+  TO_ROOT,
   WORD,
 } from './scanner';
 import {
@@ -40,8 +41,6 @@ export interface ParsedSyntax {
   readonly spans: ReadonlyMap<ASTNode, SourceSpan>;
   /** The most brackets and ternaries open around one place. */
   readonly depth: number;
-  /** Source text of the nodes that hold a quoted name: the tree drops quotes. */
-  readonly quotedNameSources: ReadonlyMap<ASTNode, string>;
 }
 
 interface PendingTernary {
@@ -71,7 +70,6 @@ export function parseSyntax(
 class Parser {
   private readonly scanner: Scanner;
   private readonly spans = new Map<ASTNode, SourceSpan>();
-  private readonly quotedNameSources = new Map<ASTNode, string>();
   private brackets = 0;
   private openTernaries = 0;
   private depth = 0;
@@ -91,8 +89,7 @@ class Parser {
     if (!this.scanner.atEnd) {
       throw this.scanner.unexpected('an operator or end of input');
     }
-    const { spans, depth, quotedNameSources } = this;
-    return { ast, spans, depth, quotedNameSources };
+    return { ast, spans: this.spans, depth: this.depth };
   }
 
   private parseExpression(): ASTNode {
@@ -287,10 +284,11 @@ class Parser {
     if (index.type !== 'StringLiteral') {
       return this.node(start, { type: 'IndexExpression', object, index });
     }
-    return this.withSource(start, {
+    const property = index.value;
+    return this.node(start, {
       type: 'BracketedMemberExpression',
       object,
-      property: index.value,
+      property,
     });
   }
 
@@ -331,18 +329,30 @@ class Parser {
 
   private parsePath(): ASTNode | null {
     const start = this.scanner.position;
-    const rootPath = this.scanner.match(ROOT_PATH);
-    if (rootPath !== null) {
-      return this.node(start, { type: 'RootPath', path: rootPath });
+    if (this.scanner.match(TO_ROOT) !== null) {
+      const name = this.pathName();
+      return this.node(start, { type: 'RootPath', name });
     }
-    const relativePath = this.scanner.match(RELATIVE_PATH);
-    if (relativePath !== null) {
-      return this.node(start, { type: 'RelativePath', path: relativePath });
+    const toParents = this.scanner.match(TO_PARENTS);
+    if (toParents !== null) {
+      const levels = toParents.length / '../'.length;
+      const name = this.pathName();
+      return this.node(start, { type: 'RelativePath', levels, name });
     }
     const name = this.scanner.match(CONTEXT_TOKEN);
     return name === null
       ? null
       : this.node(start, { type: 'ContextToken', name });
+  }
+
+  private pathName(): string {
+    const openedAt = this.scanner.position;
+    const name = this.scanner.match(PATH_NAME);
+    if (name !== null) {
+      return name;
+    }
+    this.scanner.expect('[');
+    return this.quotedName(openedAt);
   }
 
   private parseBracketedPrimary(): ASTNode {
@@ -353,18 +363,19 @@ class Parser {
       return inner;
     }
     if (this.scanner.take('[')) {
-      return this.parseBracketedIdentifier(openedAt);
+      const name = this.quotedName(openedAt);
+      return this.node(openedAt, { type: 'BracketedIdentifier', name });
     }
     throw this.scanner.unexpected('a value');
   }
 
-  private parseBracketedIdentifier(openedAt: number): ASTNode {
+  private quotedName(openedAt: number): string {
     const name = this.scanner.matchString();
     if (name === null) {
       throw this.scanner.unexpected('a quoted field name');
     }
     this.scanner.expectClosing(']', openedAt);
-    return this.withSource(openedAt, { type: 'BracketedIdentifier', name });
+    return name;
   }
 
   private parseNested(): ASTNode {
@@ -383,11 +394,6 @@ class Parser {
     if (this.depth > this.limits.nestingDepth) {
       throw new FormulaSizeError('nestingDepth', this.scanner.position);
     }
-  }
-
-  private withSource(start: number, node: ASTNode): ASTNode {
-    this.quotedNameSources.set(node, this.scanner.textSince(start));
-    return this.node(start, node);
   }
 
   private node(start: number, node: ASTNode): ASTNode {

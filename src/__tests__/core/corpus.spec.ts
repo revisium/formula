@@ -1,76 +1,94 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from '@jest/globals';
-import {
-  probeExpressions,
-  specificationExpressions,
-} from '../support/syntax-corpus';
-import {
-  compare,
-  MODES,
-  publishedOutcomeOf,
-  type Comparison,
-  type Mode,
-} from './corpus-comparison';
+import { run, type RunOptions, type RunOutcome } from '../../core';
+import { probeData, probeItemContext } from '../support/probe-data';
+import { probeExpressions } from '../support/syntax-corpus';
 
-function countBy<T>(
-  items: readonly T[],
-  keyOf: (item: T) => string | undefined,
-): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const item of items) {
-    const key = keyOf(item);
-    if (key !== undefined) {
-      counts[key] = (counts[key] ?? 0) + 1;
-    }
+function fixture<Content>(name: string): Content {
+  const url = new URL(`../fixtures/${name}.json`, import.meta.url);
+  return JSON.parse(readFileSync(url, 'utf8')) as Content;
+}
+
+interface Result {
+  readonly gives: string;
+  /** What the evaluator before this one gave, when it differs, and the rule behind it. */
+  readonly gave?: string;
+  readonly rule?: string;
+}
+
+type Mode = 'root' | 'context' | 'item';
+
+const results = fixture<Record<Mode, Record<string, Result>>>('corpus-results');
+
+function outcomeIn(mode: Mode, source: string): RunOutcome {
+  if (mode !== 'item') {
+    return run(source, probeData());
   }
-  return counts;
+  const { rootData, ...position } = probeItemContext();
+  return run(source, rootData, position);
 }
 
-const comparisons: Record<Mode, Comparison[]> = {
-  context: [],
-  item: [],
-  root: [],
-};
-for (const mode of MODES) {
-  comparisons[mode] = probeExpressions().map((source) => compare(source, mode));
+function textOf(outcome: RunOutcome): string {
+  if (!outcome.ok) {
+    return outcome.reason;
+  }
+  const { value } = outcome;
+  return typeof value === 'number' ? String(value) : JSON.stringify(value);
 }
 
-describe('the 749 inventory expressions against the old evaluator', () => {
-  it.each(MODES)('should differ only by a named rule, mode %s', (mode) => {
-    const unexplained = comparisons[mode].filter(
-      ({ bucket }) => bucket === 'unexplained',
+describe('the 749 expressions of the feature inventory', () => {
+  it.each(['root', 'context', 'item'] as const)(
+    'should give the recorded results, %s',
+    (mode) => {
+      const recorded = { ...results.root, ...results[mode] };
+      const given = Object.keys(recorded).map((source) => [
+        source,
+        textOf(outcomeIn(mode, source)),
+      ]);
+
+      expect(Object.keys(recorded)).toHaveLength(749);
+      expect(new Set(Object.keys(results.root))).toEqual(
+        new Set(probeExpressions()),
+      );
+      expect(Object.fromEntries(given)).toEqual(
+        Object.fromEntries(
+          Object.entries(recorded).map(([source, { gives }]) => [
+            source,
+            gives,
+          ]),
+        ),
+      );
+    },
+  );
+
+  it('should differ from the evaluator before only by a named rule', () => {
+    const unexplained = Object.values(results).flatMap((mode) =>
+      Object.entries(mode).filter(
+        ([, { gave, rule }]) => (gave === undefined) !== (rule === undefined),
+      ),
     );
 
     expect(unexplained).toEqual([]);
   });
-
-  it.each(MODES)('should keep the known counts, mode %s', (mode) => {
-    expect({
-      buckets: countBy(comparisons[mode], ({ bucket }) => bucket),
-      bothRefuse: comparisons[mode].filter(
-        ({ old, current }) => 'throws' in old && !current.ok,
-      ).length,
-      rules: countBy(comparisons[mode], ({ rule }) => rule),
-    }).toMatchSnapshot();
-  });
 });
 
-describe('the published examples', () => {
-  const examples = [
-    ...new Set(
-      specificationExpressions().map((text) =>
-        text.replace(/\/\/.*$/, '').trim(),
-      ),
-    ),
-  ];
+interface Scenario {
+  readonly source: string;
+  readonly data: Record<string, unknown>;
+  readonly position?: RunOptions;
+  readonly gives?: unknown;
+  readonly refused?: string;
+}
 
-  it('should give a value, except the known ones', () => {
-    const refused = examples.flatMap((source) => {
-      const outcome = publishedOutcomeOf(source);
-      return outcome.ok
-        ? []
-        : [`${source} => ${outcome.reason}: ${outcome.message}`];
-    });
+describe('the scenarios both evaluators agree on', () => {
+  it.each(fixture<Scenario[]>('old-test-scenarios'))(
+    '$source over $data',
+    ({ source, data, position, gives, refused }) => {
+      const expected = refused
+        ? { ok: false, reason: refused }
+        : { ok: true, value: gives };
 
-    expect({ examples: examples.length, refused }).toMatchSnapshot();
-  });
+      expect(run(source, data, position)).toMatchObject(expected);
+    },
+  );
 });

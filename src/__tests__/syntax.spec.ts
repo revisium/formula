@@ -1,14 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
-import type { ASTNode } from '../ohm';
 import {
-  evaluate,
-  inferFormulaType,
-  parseFormula,
-  serializeAst,
-  replaceDependencies,
-  validateSyntax,
-} from '../ohm';
-import { BINARY_PRECEDENCE, FormulaSyntaxError, parseSyntax } from '../syntax';
+  BINARY_PRECEDENCE,
+  FormulaSyntaxError,
+  parseSyntax,
+  type ASTNode,
+} from '../syntax';
 import { hostileTexts } from './support/syntax-corpus';
 
 const NESTING_LIMIT = 200;
@@ -69,13 +65,36 @@ describe('syntax errors', () => {
     expect(error.message).toBe(message);
     expect(error.position).toBe(position);
   });
+});
 
-  it('should be reported by validateSyntax with the position', () => {
-    expect(validateSyntax('price * (1.1')).toEqual({
-      isValid: false,
-      error: 'Unclosed `(`, expected `)`',
-      position: 8,
+describe('paths', () => {
+  it.each<[string, ASTNode]>([
+    ['/a', { type: 'RootPath', name: 'a' }],
+    ['/["a"]', { type: 'RootPath', name: 'a' }],
+    ['/[ "a/b.c" ]', { type: 'RootPath', name: 'a/b.c' }],
+    ['/2', { type: 'RootPath', name: '2' }],
+    ['../a', { type: 'RelativePath', levels: 1, name: 'a' }],
+    ["../../['x y']", { type: 'RelativePath', levels: 2, name: 'x y' }],
+  ])('should read %s', (text, ast) => {
+    expect(parseSyntax(text).ast).toEqual(ast);
+  });
+
+  it('should still read a slash after a value as a division', () => {
+    expect(parseSyntax('a /["b"]').ast).toMatchObject({ op: '/' });
+    expect(parseSyntax('a / /["b"]').ast).toMatchObject({
+      op: '/',
+      right: { type: 'RootPath', name: 'b' },
     });
+  });
+
+  it.each([
+    ['/ a', 0, 'Unexpected `/`, expected a value'],
+    ['/ ["a"]', 0, 'Unexpected `/`, expected a value'],
+    ['../ ["a"]', 0, 'Unexpected `.`, expected a value'],
+    ['/[0]', 2, 'Unexpected `0`, expected a quoted field name'],
+    ['/["a"', 1, 'Unclosed `[`, expected `]`'],
+  ])('should refuse %s', (text, position, message) => {
+    expect(syntaxErrorOf(text)).toMatchObject({ position, message });
   });
 });
 
@@ -89,21 +108,6 @@ describe('dictionary values', () => {
       },
       property: 'amount',
     });
-  });
-
-  it('should survive analysis, serialization and replacement', () => {
-    const { ast, dependencies } = parseFormula('sum(prices{*}.amount)');
-
-    expect(dependencies).toEqual(['prices{*}.amount']);
-    expect(serializeAst(replaceDependencies(ast, { prices: 'costs' }))).toBe(
-      'sum(costs{*}.amount)',
-    );
-  });
-
-  it('should be refused by evaluation', () => {
-    expect(() => evaluate('prices{*}', { prices: { a: 1 } })).toThrow(
-      'Evaluation of `{*}` is not supported yet',
-    );
   });
 });
 
@@ -119,28 +123,6 @@ describe('the power operator', () => {
     ['a ? 2 ^ 1 : 3 ^ 1 + 1', 'a ? (2 ^ 1) : ((3 ^ 1) + 1)'],
   ])('should read %s as %s', (text, bracketed) => {
     expect(parseSyntax(text).ast).toEqual(parseSyntax(bracketed).ast);
-  });
-
-  it.each([
-    '-2 ^ 2',
-    '(-2) ^ 2',
-    '2 ^ 3 ^ 2',
-    '(2 ^ 3) ^ 2',
-    '2 ^ -3',
-    '2 ^ (3 * 2)',
-    '(2 * 3) ^ 2',
-    '(a ? 1 : 2) ^ (b ? 1 : 2)',
-    '-(2 ^ 3) ^ 2',
-    '(2 ^ 3).a',
-  ])('should print %s so that it reads back the same', (text) => {
-    const { ast } = parseSyntax(text);
-
-    expect(parseSyntax(serializeAst(ast)).ast).toEqual(ast);
-  });
-
-  it('should be evaluated and typed as a number', () => {
-    expect(evaluate('-a ^ 2', { a: 3 })).toBe(-9);
-    expect(inferFormulaType('a ^ 2', {})).toBe('number');
   });
 });
 
@@ -222,7 +204,6 @@ describe('bracket nesting', () => {
     const expression = nest(NESTING_LIMIT);
 
     expect(() => parseSyntax(expression)).not.toThrow();
-    expect(validateSyntax(expression)).toEqual({ isValid: true });
   });
 
   it.each(nestings)('should refuse %s over the limit', (_name, nest) => {
@@ -289,19 +270,6 @@ describe('flat chains', () => {
       (branch === 'alternates' ? node.alternate : node.consequent);
 
     expect(countAlong(ast, next)).toBe(CHAIN_LENGTH);
-  });
-});
-
-describe('tree depth', () => {
-  it('should evaluate a chain of 2000 operators and refuse a longer one', () => {
-    const chain = (operators: number) => `1${'+1'.repeat(operators)}`;
-
-    expect(evaluate(chain(2000), {})).toBe(2001);
-    expect(() => evaluate(chain(2001), {})).toThrow(new Error(TOO_DEEP));
-    expect(validateSyntax(chain(2001))).toEqual({
-      isValid: false,
-      error: TOO_DEEP,
-    });
   });
 });
 

@@ -46,10 +46,7 @@ export default tseslint.config(
   },
   {
     // Ohm.js semantics use dynamic typing - these rules must be disabled
-    files: [
-      '**/__tests__/support/reference-syntax/semantics.ts',
-      '**/__tests__/support/reference-evaluation.ts',
-    ],
+    files: ['**/__tests__/support/reference-syntax/semantics.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-call': 'off',
       '@typescript-eslint/no-unsafe-return': 'off',

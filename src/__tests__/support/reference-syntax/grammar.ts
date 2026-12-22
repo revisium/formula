@@ -108,10 +108,14 @@ const grammarText = String.raw`Formula {
   identifierPart = letter | digit | "_"
 
   // Special paths
-  rootPath = "/" identifierPart+
+  rootPath = "/" pathName
 
   relativePathPrefix = ".." "/"
-  relativePath = relativePathPrefix+ identifierPart+
+  relativePath = relativePathPrefix+ pathName
+
+  pathName
+    = identifierPart+                    -- plain
+    | "[" spaces string spaces "]"       -- quoted
 
   contextToken
     = "@" contextPath       -- at

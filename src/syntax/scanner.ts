@@ -4,8 +4,9 @@ const LAST_SPACE_CODE = 0x20;
 
 export const NUMBER = /\d+(?:\.\d+)?/y;
 export const WORD = /[\p{L}_][\p{L}\d_]*/uy;
-export const ROOT_PATH = /\/[\p{L}\d_]+/uy;
-export const RELATIVE_PATH = /(?:\.\.\/)+[\p{L}\d_]+/uy;
+export const TO_ROOT = /\/(?=[\p{L}\d_[])/uy;
+export const TO_PARENTS = /(?:\.\.\/)+(?=[\p{L}\d_[])/uy;
+export const PATH_NAME = /[\p{L}\d_]+/uy;
 export const CONTEXT_TOKEN = /[@#](?:parent\.)*(?:root\.)?[\p{L}\d_]+/uy;
 
 const STRING = /"[^"\\]*(?:\\[^][^"\\]*)*"|'[^'\\]*(?:\\[^][^'\\]*)*'/y;
@@ -35,10 +36,6 @@ export class Scanner {
     return this.source.slice(this.offset, this.offset + length);
   }
 
-  textSince(start: number): string {
-    return this.source.slice(start, this.tokenEnd);
-  }
-
   take(symbol: string): boolean {
     if (!this.source.startsWith(symbol, this.offset)) {
       return false;
@@ -54,7 +51,7 @@ export class Scanner {
     }
     const start = this.offset;
     this.advanceTo(token.lastIndex);
-    return this.textSince(start);
+    return this.source.slice(start, this.tokenEnd);
   }
 
   matchString(): string | null {

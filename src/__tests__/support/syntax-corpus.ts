@@ -1,52 +1,22 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
-import { formulaSpec } from '../../formula-spec';
 import { createRandom, pickFrom, type Random, randomInteger } from './random';
 
 const TESTS_DIRECTORY = fileURLToPath(new URL('..', import.meta.url));
 
-export function specificationExpressions(): string[] {
-  const examples = [
-    ...Object.values(formulaSpec.functions).flatMap((group) =>
-      group.flatMap((fn) => fn.examples),
-    ),
-    ...formulaSpec.features.flatMap((feature) => feature.examples),
-    ...formulaSpec.examples.map((example) => example.expression),
-  ];
-  return examples.flatMap((example) => [
-    example,
-    example.replace(/\/\/.*$/, ''),
-  ]);
-}
-
-export function probeExpressions(): string[] {
-  const path = `${TESTS_DIRECTORY}fixtures/probe-expressions.json`;
+function fixture(name: string): string[] {
+  const path = `${TESTS_DIRECTORY}fixtures/${name}.json`;
   return JSON.parse(readFileSync(path, 'utf8')) as string[];
 }
 
-/** Every string literal of every test file, formulas and other texts alike. */
-export function testFileStrings(): string[] {
-  const files = ['', 'support/'].flatMap((directory) =>
-    readdirSync(TESTS_DIRECTORY + directory)
-      .filter((name) => name.endsWith('.ts'))
-      .map((name) => TESTS_DIRECTORY + directory + name),
-  );
-  return [...new Set(files.flatMap(stringLiteralsOf))];
-}
+/** The expressions of the feature inventory made before the language was redefined. */
+export const probeExpressions = () => fixture('probe-expressions');
 
-function stringLiteralsOf(path: string): string[] {
-  const literals: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isStringLiteralLike(node)) {
-      literals.push(node.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  const text = readFileSync(path, 'utf8');
-  visit(ts.createSourceFile(path, text, ts.ScriptTarget.ES2022));
-  return literals;
-}
+/** The examples of the specification published then, and the formulas of the tests of then. */
+export const olderExpressions = () => [
+  ...fixture('old-published-examples'),
+  ...fixture('old-test-expressions'),
+];
 
 const IDENTIFIERS = [
   'a',
@@ -233,6 +203,9 @@ class SyntaxExpressionGenerator {
   }
 
   private pathName(): string {
+    if (this.chance(0.2)) {
+      return this.tokens('[', pickFrom(this.random, STRINGS), ']');
+    }
     return pickFrom(this.random, [...IDENTIFIERS, '1abc', '2', 'true']);
   }
 
