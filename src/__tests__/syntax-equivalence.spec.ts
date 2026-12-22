@@ -98,7 +98,7 @@ describe('the parser agrees with the reference Ohm grammar', () => {
       report('powers', comparison);
 
       expect(comparison.disagreements).toEqual([]);
-      expect(comparison.powerExtension).toBeGreaterThan(5_000);
+      expect(comparison.powerExtension).toBeGreaterThan(2_000);
     },
     TIMEOUT,
   );

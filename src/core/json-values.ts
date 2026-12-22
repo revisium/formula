@@ -1,4 +1,4 @@
-import { isPlainObject, readField, readItem } from './data';
+import { isPlainObject, readField, readItem, type PlainObject } from './data';
 import { Failure } from './failure';
 import { readFrom, surroundingsOf, type Surroundings } from './places';
 import type { Place, ValueSource } from './types';
@@ -24,7 +24,7 @@ type ContextPlace = Extract<Place, { origin: 'context' }>;
 
 /** Reads plain JSON data; whatever is wrong with the context is reported by the first read. */
 export function jsonValues(context: JsonContext): ValueSource {
-  let surroundings: Surroundings<unknown> | undefined;
+  let surroundings: Surroundings<PlainObject> | undefined;
 
   return {
     read: (place) => {
@@ -32,28 +32,33 @@ export function jsonValues(context: JsonContext): ValueSource {
         return readContext(context, place);
       }
       surroundings ??= surroundingsOfData(context);
-      return readFrom(surroundings, place, fieldOf);
+      return readFrom(surroundings, place, readField);
     },
   };
 }
 
-function surroundingsOfData(context: JsonContext): Surroundings<unknown> {
+function surroundingsOfData(context: JsonContext): Surroundings<PlainObject> {
   const { rootData, itemData, currentPath } = context;
   requireObject(rootData, 'The data');
-  const { levels, items } = surroundingsOf(rootData, currentPath, {
+  const { levels } = surroundingsOf<unknown>(rootData, currentPath, {
     field: fieldOf,
     item: (list, index) =>
       Array.isArray(list) && index !== '*' ? readItem(list, index) : undefined,
   });
-  if (itemData === undefined) {
-    return { levels, items };
+  const objects = levels.map((level) =>
+    isPlainObject(level) ? level : undefined,
+  );
+  if (itemData !== undefined) {
+    requireObject(itemData, 'The current item');
+    objects.splice(currentPath ? -1 : objects.length, 1, itemData);
   }
-  requireObject(itemData, 'The current item');
-  const enclosing = currentPath ? levels.slice(0, -1) : levels;
-  return { levels: [...enclosing, itemData], items };
+  return { levels: objects, items: [] };
 }
 
-function requireObject(value: unknown, what: string): void {
+function requireObject(
+  value: unknown,
+  what: string,
+): asserts value is PlainObject {
   if (!isPlainObject(value)) {
     throw new Failure('invalid-input', `${what} must be a plain object`);
   }

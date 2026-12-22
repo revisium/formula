@@ -12,7 +12,11 @@ export function isPlainObject(value: unknown): value is PlainObject {
     return false;
   }
   const prototype = Object.getPrototypeOf(value) as object | null;
-  return prototype === null || Object.getPrototypeOf(prototype) === null;
+  return (
+    prototype === Object.prototype ||
+    prototype === null ||
+    Object.getPrototypeOf(prototype) === null
+  );
 }
 
 export function readField(object: PlainObject, name: string): unknown {

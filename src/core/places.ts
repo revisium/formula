@@ -29,6 +29,18 @@ export function placeOf(node: ASTNode): Place | undefined {
   }
 }
 
+/** Text that two places share only when they are the same place. */
+export function keyOf(place: Place): string {
+  switch (place.origin) {
+    case 'context':
+      return `${place.token} ${place.level}`;
+    case 'parent':
+      return `parent ${place.levels} ${place.name}`;
+    default:
+      return `${place.origin} ${place.name}`;
+  }
+}
+
 function contextPlaceOf(text: string): Place | undefined {
   const [, sigil = '', parents = '', root, token = ''] =
     CONTEXT_TOKEN.exec(text) ?? [];

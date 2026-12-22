@@ -12,7 +12,7 @@ import { FormulaCache } from './formula-cache';
 import { FormulaTree, parseTree } from './formula-tree';
 import { jsonValues, type JsonContext } from './json-values';
 import { Budget, limitsOf, type LimitOptions } from './limits';
-import { Evaluation } from './program';
+import { Evaluation, type Evaluator } from './program';
 import type { ScalarKind, TypeSource, ValueSource } from './types';
 
 export type FormulaValue = number | string | boolean | null;
@@ -62,10 +62,11 @@ export class TypedFormula {
     return typedFormulas.has(value as object);
   }
 
-  /** A scalar or null; `-0` is given as 0, as JSON writes it. */
-  evaluate(evaluation: Evaluation): unknown {
-    const value = this.checked.evaluate(evaluation);
-    return value === 0 ? 0 : value;
+  static evaluatorOf(typed: unknown): Evaluator {
+    if (!TypedFormula.isTyped(typed)) {
+      throw new Failure('invalid-input', 'The formula must come from `check`');
+    }
+    return typed.checked.evaluate;
   }
 }
 
@@ -87,26 +88,23 @@ export function check(
     if (!FormulaTree.isTree(tree)) {
       throw new Failure('invalid-input', 'The tree must come from `parse`');
     }
-    return checkTree(tree, types, new Budget(limitsOf(options)));
+    const checker = new Checker(tree, types, new Budget(limitsOf(options)));
+    const checked = checker.check();
+    return checked
+      ? { ok: true, typed: new TypedFormula(tree, checked) }
+      : { ok: false, problems: problemsFound(checker, tree) };
   } catch (thrown) {
     return { ok: false, problems: [describe(thrown, sourceOf(tree))] };
   }
 }
 
-function checkTree(
-  tree: FormulaTree,
-  types: TypeSource,
-  budget: Budget,
-): CheckOutcome {
-  const checker = new Checker(tree, types, budget);
-  const checked = checker.check();
-  if (checked) {
-    return { ok: true, typed: new TypedFormula(tree, checked) };
-  }
-  const problems = checker.problems
-    .map((problem) => problem.describe<ProblemReason>(tree.source))
+function problemsFound(
+  { problems }: Checker,
+  { source }: FormulaTree,
+): Problem<ProblemReason>[] {
+  return problems
+    .map((problem) => problem.describe<ProblemReason>(source))
     .sort((a, b) => a.offset - b.offset);
-  return { ok: false, problems };
 }
 
 export function evaluate(
@@ -115,11 +113,9 @@ export function evaluate(
   options?: LimitOptions,
 ): EvaluateOutcome {
   try {
-    if (!TypedFormula.isTyped(typed)) {
-      throw new Failure('invalid-input', 'The formula must come from `check`');
-    }
+    const evaluator = TypedFormula.evaluatorOf(typed);
     const evaluation = new Evaluation(values, limitsOf(options));
-    return { ok: true, value: typed.evaluate(evaluation) as FormulaValue };
+    return { ok: true, value: evaluator(evaluation) as FormulaValue };
   } catch (thrown) {
     const source = TypedFormula.isTyped(typed) ? typed.tree.source : '';
     return { ok: false, ...describe<FailureReason>(thrown, source) };
@@ -146,10 +142,11 @@ export function run(
     const values = jsonValues({ ...options, rootData: data });
     const evaluation = new Evaluation(values, limits);
     const types = typesOfData(values, evaluation);
-    const outcome = checkTree(tree, types, evaluation);
-    return outcome.ok
-      ? { ok: true, value: outcome.typed.evaluate(evaluation) as FormulaValue }
-      : { ok: false, ...(outcome.problems[0] as Problem) };
+    const checker = new Checker(tree, types, evaluation);
+    const checked = checker.check();
+    return checked
+      ? { ok: true, value: checked.evaluate(evaluation) as FormulaValue }
+      : { ok: false, ...(problemsFound(checker, tree)[0] as Problem) };
   } catch (thrown) {
     return { ok: false, ...describe(thrown, source) };
   }

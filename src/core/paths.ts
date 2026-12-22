@@ -21,7 +21,7 @@ export function fieldOf(
   if (!fieldType) {
     throw unknownField();
   }
-  const step = `.${JSON.stringify(name)}`;
+  const step = `.${name.length}:${name}`;
   return stepInto(object, node, span, step, fieldType, (value) =>
     readField(value as PlainObject, name),
   );

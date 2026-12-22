@@ -14,7 +14,7 @@ import {
   unknownField,
 } from './paths';
 import { binaryOperators, conditional, unaryOperators } from './operators';
-import { placeOf } from './places';
+import { keyOf, placeOf } from './places';
 import { itemsAlong, type Evaluator, type Walk } from './program';
 import type { Operation, Parameter } from './signature';
 import {
@@ -31,6 +31,7 @@ type NodeOf<Type extends ASTNode['type']> = Extract<ASTNode, { type: Type }>;
 
 export interface CheckedFormula {
   readonly type: ScalarType | NullType;
+  /** Gives a scalar or null, and 0 for minus zero, as JSON writes it. */
   readonly evaluate: Evaluator;
 }
 
@@ -59,7 +60,7 @@ export class Checker {
   }
 
   private finish(formula: Expression): CheckedFormula {
-    const { type, isNullable, walk, program } = formula;
+    const { type, isNullable, walk, program, span } = formula;
     const isSingle = !walk && type.kind !== 'array' && type.kind !== 'object';
     if (!isSingle) {
       const given = nameOfKind(walk ? 'array' : type.kind);
@@ -68,7 +69,7 @@ export class Checker {
     }
     return {
       type: isScalar(type) ? { ...type, nullable: isNullable } : type,
-      evaluate: program.build(),
+      evaluate: program.then(withoutMinusZero, span).build(),
     };
   }
 
@@ -192,7 +193,7 @@ export class Checker {
     }
     const convert = conversionTo(type.kind);
     const evaluate: Evaluator = ({ values }) => convert(values.read(place));
-    return this.starting(node, type, evaluate, JSON.stringify(place));
+    return this.starting(node, type, evaluate, keyOf(place));
   }
 
   private item(
@@ -312,6 +313,10 @@ export class Checker {
     const { type, isNullable } = matchCall(conditional, given);
     return { ...this.starting(node, type, evaluate), isNullable };
   }
+}
+
+function withoutMinusZero(value: unknown): unknown {
+  return value === 0 ? 0 : value;
 }
 
 function areChecked(parts: (Expression | undefined)[]): parts is Expression[] {

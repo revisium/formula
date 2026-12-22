@@ -1718,7 +1718,7 @@ export const languageRules: readonly LanguageRule[] = [
     data: { list: Array(50).fill(1), short: [1, 2], s: 'x'.repeat(8) },
     cases: [
       ['sum(short)', 3],
-      ['sum(list)', error('limit', 0)],
+      ['sum(list)', error('limit', 4)],
       ['true ? 1 : sum(list)', 1],
       ['false && sum(list) > 1', false],
       ['list[49]', 1],

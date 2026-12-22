@@ -50,12 +50,10 @@ function fits(signature: Signature, given: readonly Expression[]): boolean {
   );
 }
 
-function hasArity(
-  { parameters, optional, repeats }: Signature,
-  given: number,
-): boolean {
-  const isEnough = given >= parameters.length - optional;
-  return isEnough && (repeats || given <= parameters.length);
+function hasArity(signature: Signature, given: number): boolean {
+  return (
+    given >= fewestArguments(signature) && given <= mostArguments(signature)
+  );
 }
 
 function accepts(
@@ -87,15 +85,15 @@ function resultTypeOf(
   given: readonly Expression[],
   isNullable: boolean,
 ): ValueType {
-  const results = new Set(fitting.map(({ result }) => result));
-  const [result] = results;
   const [list] = given;
+  const result = fitting[0]?.result;
   if (result === 'item' && list) {
     return list.walk ? list.type : itemTypeOf(list.type);
   }
-  return result === undefined || result === 'item' || results.size > 1
-    ? NULL_TYPE
-    : { kind: result, nullable: isNullable };
+  const isDecided = fitting.every((each) => each.result === result);
+  return isDecided && result && result !== 'item'
+    ? { kind: result, nullable: isNullable }
+    : NULL_TYPE;
 }
 
 function isResultNullable(
@@ -117,13 +115,15 @@ function isResultNullable(
 }
 
 function commonWalkOf(given: readonly Expression[]): Walk | undefined {
-  const walks = given.flatMap(({ walk }) => walk ?? []);
-  const [walk] = walks;
-  if (walks.some(({ path }) => path !== walk?.path)) {
-    const message = 'Values of two different lists cannot be paired';
-    throw new Failure('mixed-collections', message);
+  let common: Walk | undefined;
+  for (const { walk } of given) {
+    if (common && walk && walk.path !== common.path) {
+      const message = 'Values of two different lists cannot be paired';
+      throw new Failure('mixed-collections', message);
+    }
+    common ??= walk;
   }
-  return walk;
+  return common;
 }
 
 /** Explains by the signature that comes closest: the one that takes the most arguments. */
@@ -134,7 +134,7 @@ function mismatchOf(
 ): Failure {
   const sized = signatures.filter((each) => hasArity(each, given.length));
   if (sized.length === 0) {
-    return arityFailure(name, signatures[0] as Signature, given.length);
+    return arityFailure(name, signatures, given.length);
   }
   const firstRefused = sized.map((each) =>
     given.findIndex((argument, index) => !accepts(each, index, argument)),
@@ -147,36 +147,58 @@ function mismatchOf(
 
 function arityFailure(
   name: string,
-  { parameters, optional, repeats }: Signature,
+  signatures: readonly Signature[],
   given: number,
 ): Failure {
-  const most = parameters.length;
-  const least = most - optional;
-  const range = optional > 0 ? `${least} to ${most}` : `${least}`;
-  const taken = repeats ? `at least ${least}` : range;
-  const message = `\`${name}\` takes ${taken} argument(s), not ${given}`;
+  const least = Math.min(...signatures.map(fewestArguments));
+  const most = Math.max(...signatures.map(mostArguments));
+  const taken = rangeOf(least, most);
+  const message = `\`${name}\` takes ${taken}, not ${given}`;
   return new Failure('arity', message);
+}
+
+function fewestArguments({ parameters, optional }: Signature): number {
+  return parameters.length - optional;
+}
+
+function mostArguments({ parameters, repeats }: Signature): number {
+  return repeats ? Infinity : parameters.length;
+}
+
+function rangeOf(least: number, most: number): string {
+  const noun = least === 1 && (most === 1 || most === Infinity) ? '' : 's';
+  if (most === Infinity) {
+    return `at least ${least} argument${noun}`;
+  }
+  return least === most
+    ? `${least} argument${noun}`
+    : `${least} to ${most} arguments`;
 }
 
 function kindFailure(
   name: string,
-  { kinds, isList }: Parameter,
+  parameter: Parameter,
   { type, walk, span }: Expression,
 ): Failure {
   const isPerItem = walk !== undefined;
-  const isWholeList = isList && !isPerItem && type.kind === 'array';
-  const itemType = isWholeList ? type.item() : type;
-  const taken = kinds.map(nameOfKind).join(' or ') || nameOfKind('null');
-  const given = nameOfKind(itemType.kind);
-
-  let message = `\`${name}\` takes ${taken}, this is ${given}`;
-  if (isList) {
-    const isListGiven = isPerItem || isWholeList;
-    message =
-      `\`${name}\` takes a list where an item is ${taken}, ` +
-      (isListGiven ? `here it is ${given}` : `this is ${given}`);
-  } else if (isPerItem) {
-    message = `\`${name}\` takes a single value, this is one for each item`;
-  }
+  const isWholeList = parameter.isList && !isPerItem && type.kind === 'array';
+  const givenKind = nameOfKind(isWholeList ? type.item().kind : type.kind);
+  const given =
+    parameter.isList && (isPerItem || isWholeList)
+      ? `a list where an item is ${givenKind}`
+      : givenKind;
+  const message =
+    isPerItem && !parameter.isList
+      ? `\`${name}\` takes a single value, this is one for each item`
+      : `\`${name}\` takes ${nameOfParameter(parameter)}, this is ${given}`;
   return new Failure('type-mismatch', message, span);
+}
+
+function nameOfParameter({ kinds, isList }: Parameter): string {
+  const names = kinds.map(nameOfKind).join(' or ') || nameOfKind('null');
+  if (!isList) {
+    return names;
+  }
+  const isAnyItem = kinds.includes('object');
+  return isAnyItem ? nameOfKind('array') : `a list where an item is ${names}`;
 }

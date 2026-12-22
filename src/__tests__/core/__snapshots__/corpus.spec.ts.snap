@@ -1,0 +1,129 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`the 749 inventory expressions against the old evaluator should keep the known counts, mode context 1`] = `
+{
+  "bothRefuse": 62,
+  "buckets": {
+    "explained": 360,
+    "same": 389,
+  },
+  "rules": {
+    "../ above the root is a problem": 13,
+    "/name reads the root everywhere": 10,
+    "a field that does not exist is a problem": 35,
+    "a result is a single value": 18,
+    "a result that is not finite is an error": 13,
+    "an index after [*] is taken of every item": 1,
+    "and, or take any number of values": 2,
+    "arguments are counted exactly": 26,
+    "count skips null items": 1,
+    "dictionary values can be read": 7,
+    "division by zero is an error": 6,
+    "fields are read from objects, items from lists": 20,
+    "indexes, lengths and digits are whole numbers": 4,
+    "kinds are never converted": 97,
+    "lists are taken item by item": 2,
+    "min and max take a list": 7,
+    "min, max and avg of no items are null": 3,
+    "minus zero is given as 0": 4,
+    "nothing there is null, not undefined": 5,
+    "null stands only where it has a meaning": 21,
+    "numbers are the same on every engine": 2,
+    "positions exist only inside a list, by their exact names": 41,
+    "replace is literal, and empty text is not found": 2,
+    "round takes a half away from zero, on the decimal digits": 6,
+    "the items of a list are of one kind": 2,
+    "toboolean reads "false" as false": 1,
+    "tonumber and toboolean read exact text only": 11,
+  },
+}
+`;
+
+exports[`the 749 inventory expressions against the old evaluator should keep the known counts, mode item 1`] = `
+{
+  "bothRefuse": 69,
+  "buckets": {
+    "explained": 473,
+    "same": 276,
+  },
+  "rules": {
+    "../ above the root is a problem": 4,
+    "a bare name reads the current object only": 244,
+    "a field that does not exist is a problem": 68,
+    "a result is a single value": 4,
+    "a result that is not finite is an error": 10,
+    "and, or take any number of values": 2,
+    "arguments are counted exactly": 25,
+    "division by zero is an error": 1,
+    "fields are read from objects, items from lists": 7,
+    "indexes, lengths and digits are whole numbers": 3,
+    "kinds are never converted": 57,
+    "minus zero is given as 0": 4,
+    "null stands only where it has a meaning": 18,
+    "numbers are the same on every engine": 2,
+    "positions exist only inside a list, by their exact names": 4,
+    "replace is literal, and empty text is not found": 2,
+    "round takes a half away from zero, on the decimal digits": 6,
+    "toboolean reads "false" as false": 1,
+    "tonumber and toboolean read exact text only": 11,
+  },
+}
+`;
+
+exports[`the 749 inventory expressions against the old evaluator should keep the known counts, mode root 1`] = `
+{
+  "bothRefuse": 62,
+  "buckets": {
+    "explained": 350,
+    "same": 399,
+  },
+  "rules": {
+    "../ above the root is a problem": 13,
+    "a field that does not exist is a problem": 35,
+    "a result is a single value": 18,
+    "a result that is not finite is an error": 13,
+    "an index after [*] is taken of every item": 1,
+    "and, or take any number of values": 2,
+    "arguments are counted exactly": 26,
+    "count skips null items": 1,
+    "dictionary values can be read": 7,
+    "division by zero is an error": 6,
+    "fields are read from objects, items from lists": 20,
+    "indexes, lengths and digits are whole numbers": 4,
+    "kinds are never converted": 97,
+    "lists are taken item by item": 2,
+    "min and max take a list": 7,
+    "min, max and avg of no items are null": 3,
+    "minus zero is given as 0": 4,
+    "nothing there is null, not undefined": 5,
+    "null stands only where it has a meaning": 21,
+    "numbers are the same on every engine": 2,
+    "positions exist only inside a list, by their exact names": 41,
+    "replace is literal, and empty text is not found": 2,
+    "round takes a half away from zero, on the decimal digits": 6,
+    "the items of a list are of one kind": 2,
+    "toboolean reads "false" as false": 1,
+    "tonumber and toboolean read exact text only": 11,
+  },
+}
+`;
+
+exports[`the published examples should give a value, except the known ones 1`] = `
+{
+  "examples": 107,
+  "refused": [
+    "first(items) => not-scalar: A formula must give a single value, not an object: \`first(items)\`",
+    "last(items) => not-scalar: A formula must give a single value, not an object: \`last(items)\`",
+    "toboolean(1) => type-mismatch: \`toboolean\` takes text, this is a number: \`1\`",
+    "toboolean(0) => type-mismatch: \`toboolean\` takes text, this is a number: \`0\`",
+    "items[*].price => not-scalar: A formula must give a single value, not a list: \`items[*].price\`",
+    "values[*].nested.value => not-scalar: A formula must give a single value, not a list: \`values[*].nested.value\`",
+    "orders[*].items => not-scalar: A formula must give a single value, not a list: \`orders[*].items\`",
+    "orders[*].items[*] => not-scalar: A formula must give a single value, not a list: \`orders[*].items[*]\`",
+    "../../rootRate => unknown-field: There is no such field: \`../../rootRate\`",
+    "price * ../../globalRate => unknown-field: There is no such field: \`../../globalRate\`",
+    "@prev => not-scalar: A formula must give a single value, not an object: \`@prev\`",
+    "@next => not-scalar: A formula must give a single value, not an object: \`@next\`",
+  ],
+}
+`;
