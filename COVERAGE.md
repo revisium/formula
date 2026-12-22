@@ -4,6 +4,21 @@ Library: `poc/formula-next`. Fixtures: `src/__tests__/core/product-examples.ts`,
 Every formula in the tables at the end was compiled against a schema and evaluated; "Gives" is asserted by the test. The two `@referrers` formulas ran against a small test host that supplies the rows; the plain host refuses them with `unknown-context`.
 The input file has 376 expressions, not 375 (its last line has no line break).
 
+## Counts after amendments 2 and 3
+
+| Class | Product examples | New tasks | Total |
+|---|---|---|---|
+| Written | 349 | 28 | 377 |
+| Written, different shape | 4 | 6 | 10 |
+| Written with one helper field | – | 3 | 3 |
+| Meaning changed on purpose | 13 | – | 13 |
+| Cannot be written | – | 3 | 3 |
+| Never a formula | 10 | – | 10 |
+| **Total** | **376** | **40** | **416** |
+
+Cannot be written: a slug of any title, a description cut at the end of a word, "overdue today".
+Everything below describes the language before those amendments.
+
 ## Counts
 
 | Class | Product examples | New tasks | Total |

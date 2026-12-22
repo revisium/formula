@@ -147,7 +147,6 @@ const textGaps: GivenField = [['text?'], ['a', null, 'b']];
 const nesting = {
   fields: {
     tax: 'number',
-    noted: 'text',
     orders: [
       {
         id: 'text',
@@ -163,12 +162,9 @@ const nesting = {
     ],
     stock: { '[*]': { qty: 'integer', batches: [{ qty: 'integer' }] } },
     steps: ['integer'],
-    limits: { '[*]': 'integer' },
-    plain: { inner: { x: 'integer' }, y: 'integer' },
   },
   data: {
     tax: 0.5,
-    noted: 'row',
     orders: [
       {
         id: 'A',
@@ -186,8 +182,6 @@ const nesting = {
       oslo: { qty: 4, batches: [] },
     },
     steps: [5, 7, 9],
-    limits: { low: 1, high: 9 },
-    plain: { inner: { x: 1 }, y: 2 },
   },
 } satisfies Partial<LanguageRule>;
 

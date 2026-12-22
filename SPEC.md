@@ -365,7 +365,7 @@ Fields: `{"title":"text","key":"text","noKey":"text?","items":[{"name":"text","p
 
 `@row` is the whole row, from any depth.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `orders[0].lines[1].total`.
 
@@ -381,7 +381,7 @@ The formula is at `orders[0].lines[1].total`.
 
 `@parent` is the object that holds the object of the formula; lists and dictionaries are not levels. A name never falls back to an outer object.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `orders[0].lines[1].size.area`.
 
@@ -400,7 +400,7 @@ The formula is at `orders[0].lines[1].size.area`.
 
 There are none.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `total`.
 
@@ -421,7 +421,7 @@ The formula is at `total`.
 
 `@outer.` asks the same about the next list or dictionary out.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `orders[0].lines[1].size.area`.
 
@@ -440,7 +440,7 @@ The formula is at `orders[0].lines[1].size.area`.
 
 `@prev` and `@next` are the items before and after, whole items and not objects inside of them. There is none at the ends, which gives null.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `orders[0].lines[1].size.area`.
 
@@ -459,7 +459,7 @@ The formula is at `orders[0].lines[1].size.area`.
 
 There is nothing before it.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `orders[0].lines[0].total`.
 
@@ -475,7 +475,7 @@ The formula is at `orders[0].lines[0].total`.
 
 There is nothing after it.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `orders[0].lines[2].total`.
 
@@ -489,7 +489,7 @@ The formula is at `orders[0].lines[2].total`.
 
 `@key` is the key of the entry, `@count` the number of entries. Entries have no order of their own, so there is no index and there are no neighbours.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `stock["riga"].label`.
 
@@ -505,7 +505,7 @@ The formula is at `stock["riga"].label`.
 
 Both have their own words.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `stock["riga"].batches[1].label`.
 
@@ -520,7 +520,7 @@ The formula is at `stock["riga"].batches[1].label`.
 
 A formula may compute a plain item of a list or a value of a dictionary: its object is then the one that holds the list.
 
-Fields: `{"tax":"number","noted":"text","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"],"limits":{"[*]":"integer"},"plain":{"inner":{"x":"integer"},"y":"integer"}}`
+Fields: `{"tax":"number","orders":[{"id":"text","rate":"number","lines":[{"price":"number","running":"number","size":{"w":"integer","h":"integer","area":"integer"}}]}],"stock":{"[*]":{"qty":"integer","batches":[{"qty":"integer"}]}},"steps":["integer"]}`
 
 The formula is at `steps[1]`.
 
