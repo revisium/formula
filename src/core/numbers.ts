@@ -1,7 +1,7 @@
 import { Failure } from '../syntax';
-import { roundedToDigits } from './math/decimal-rounding';
 
-const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const MOST_DIGITS = 15;
 
 /** Adding 0 makes a minus zero a zero. */
 export function finite(value: number): number {
@@ -37,21 +37,51 @@ function nonZero(divisor: number): number {
 
 /** Half away from zero, on the decimal digits the number is written with. */
 export function round(value: number, digits = 0): number {
-  const magnitude = roundedToDigits(Math.abs(value), digits);
-  if (magnitude === undefined) {
-    throw new Failure(
-      'invalid-value',
-      'The number of digits must be from -15 to 15',
-    );
-  }
+  requireDigits(digits, -MOST_DIGITS);
+  const magnitude = Number(`${wholeOf(Math.abs(value), digits)}e${-digits}`);
   return value < 0 ? -magnitude : magnitude;
 }
 
-export function parseNumber(text: string): number {
-  if (!JSON_NUMBER.test(text)) {
+/** The rounded number with exactly so many digits after the point, never with an exponent. */
+export function format(value: number, digits: number): string {
+  requireDigits(digits, 0);
+  const rounded = round(value, digits);
+  const sign = rounded < 0 ? '-' : '';
+  const written = wholeOf(Math.abs(rounded), digits).padStart(digits + 1, '0');
+  const point = written.length - digits;
+  const fraction = digits > 0 ? `.${written.slice(point)}` : '';
+  return sign + written.slice(0, point) + fraction;
+}
+
+function requireDigits(digits: number, least: number): void {
+  if (digits < least || digits > MOST_DIGITS) {
     throw new Failure(
       'invalid-value',
-      'The text is not a number written like -12.5',
+      `The number of digits must be from ${least} to ${MOST_DIGITS}`,
+    );
+  }
+}
+
+/** The digits of a number of 0 or more with the point moved right, a half rounded up. */
+function wholeOf(value: number, digits: number): string {
+  const [mantissa = '', exponent = '0'] = String(value).split('e');
+  const [whole = '', fraction = ''] = mantissa.split('.');
+  const written = whole + fraction;
+  const kept = whole.length + Number(exponent) + digits;
+  if (kept < 0) {
+    return '0';
+  }
+  const isRoundedUp = written.charAt(kept) >= '5';
+  const integer = BigInt(written.slice(0, kept).padEnd(kept, '0'));
+  return String(isRoundedUp ? integer + 1n : integer);
+}
+
+/** Zeros may stand first, as in a part of a date. */
+export function parseNumber(text: string): number {
+  if (!NUMBER.test(text)) {
+    throw new Failure(
+      'invalid-value',
+      'The text is not a number: only digits, with a minus before, a fraction and an exponent after, are read, as in `-12.5` or `1e3`',
     );
   }
   return finite(Number(text));

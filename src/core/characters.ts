@@ -22,19 +22,21 @@ export function countCharacters(budget: Budget, text: string): number {
   return count;
 }
 
-/** So many characters from a position; a negative position counts from the end. */
+/** So many characters from a position, all the rest without a count. */
 export function substring(
   budget: Budget,
   text: string,
   position: number,
-  count: number,
+  count = Infinity,
 ): string {
-  const first =
-    position < 0 ? countCharacters(budget, text) + position : position;
-  const last = first + count;
-  const start = skipCharacters(budget, text, 0, first);
-  const end = skipCharacters(budget, text, start, last - Math.max(first, 0));
-  return text.slice(start, end);
+  const start = skipCharacters(budget, text, 0, position);
+  return text.slice(start, skipCharacters(budget, text, start, count));
+}
+
+/** The last characters of a text. */
+export function right(budget: Budget, text: string, count: number): string {
+  const all = countCharacters(budget, text);
+  return substring(budget, text, all - Math.max(count, 0));
 }
 
 function skipCharacters(

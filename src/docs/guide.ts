@@ -75,10 +75,11 @@ export const guide: readonly GuideSection[] = [
   {
     title: 'Text',
     name: 'text',
-    text: 'A text may hold values in braces, and any formula may stand there. This is the only way to join text. Literal braces are `\\{` and `\\}`; the other escapes are `\\"`, `\\\'`, `\\\\`, `\\n`, `\\t`, `\\r` and `\\u{1F600}`.',
+    text: 'A text may hold values in braces, and any formula may stand there. This is the only way to join text. A number is written as short as it can be; `format(x, 2)` gives it two decimals. Literal braces are `\\{` and `\\}`; the other escapes are `\\"`, `\\\'`, `\\\\`, `\\n`, `\\t`, `\\r` and `\\u{1F600}`.',
     examples: [
       ['"{title}: {price * qty}"', '"Lamp: 37.5"'],
       ['"{upper(title)} \\{{qty}\\}"', '"LAMP {3}"'],
+      ['"${format(price, 2)}"', '"$12.50"'],
       ['title + "!"', 'type-mismatch'],
     ],
   },
@@ -96,22 +97,23 @@ export const guide: readonly GuideSection[] = [
   {
     title: 'Lists and dictionaries',
     name: 'collections',
-    text: '`items[0]` is the first item, `items[-1]` the last one. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key. A missing item or key is null.',
+    text: '`items[0]` is the first item, `items[-1]` the last one. An index may be computed; below 0 or past the end it is null and never counts from the end. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key, null when there is none.',
     examples: [
       ['items[-1].price', '20'],
       ['rates[currency]', '1.5'],
       ['items[5].price', 'null'],
+      ['items[stock - 1].price', 'null'],
     ],
   },
   {
     title: 'Each item',
     name: 'each_item',
-    text: 'An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list.',
+    text: 'An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list. To pick a value use `first`, `min` or `max`, never `sum`.',
     examples: [
       ['sum(items[*].price * items[*].qty)', '40'],
       ['sum(if(items[*].gift, 0, items[*].price))', '10'],
       ['join("{items[*].sku} ×{items[*].qty}", ", ")', '"A1 ×2, B2 ×1"'],
-      ['max(rates[*])', '1.5'],
+      ['first(if(items[*].gift, items[*].sku, null))', '"B2"'],
       ['tags[*]', 'not-scalar'],
       ['sum(items[*].price * scores[*])', 'mixed-lists'],
     ],
@@ -143,11 +145,12 @@ export const guide: readonly GuideSection[] = [
   {
     title: 'Null',
     name: 'null_values',
-    text: 'A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.',
+    text: 'A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it, `nullif(x, y)` makes a null of a value that means nothing. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.',
     examples: [
       ['"{note}!"', 'null'],
       ['coalesce(note, "none")', '"none"'],
       ['isnull(note)', 'true'],
+      ['price / nullif(stock, 0)', 'null'],
       ['note == null', 'type-mismatch'],
     ],
   },

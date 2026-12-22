@@ -5,6 +5,7 @@ exports[`the specification as data should tell how each function is called 1`] =
   "if(condition, then, …, else) -> the kind of the values -> null when a condition reached or the value chosen is null",
   "isnull(x) -> boolean -> never null",
   "coalesce(a, b, …) -> the kind of the values -> null when every argument is null",
+  "nullif(value, nothing) -> the kind of the values -> null when any argument is null",
   "round(x) or round(x, digits) -> integer or number -> null when any argument is null",
   "floor(x) -> integer -> null when any argument is null",
   "ceil(x) -> integer -> null when any argument is null",
@@ -19,7 +20,9 @@ exports[`the specification as data should tell how each function is called 1`] =
   "upper(text) -> text -> null when any argument is null",
   "lower(text) -> text -> null when any argument is null",
   "trim(text) -> text -> null when any argument is null",
-  "substring(text, start, n) -> text -> null when any argument is null",
+  "substring(text, start) or substring(text, start, n) -> text -> null when any argument is null",
+  "right(text, n) -> text -> null when any argument is null",
+  "find(text, part) -> integer -> null when any argument is null, and when there is no occurrence",
   "replace(text, find, with) -> text -> null when any argument is null",
   "contains(text, part) -> boolean -> null when any argument is null",
   "startswith(text, part) -> boolean -> null when any argument is null",
@@ -29,7 +32,9 @@ exports[`the specification as data should tell how each function is called 1`] =
   "count(list) -> integer -> null items are skipped",
   "join(list, separator) -> text -> null items are skipped, null when the other argument is null",
   "includes(list, value) -> boolean -> null items are skipped, null when the other argument is null",
+  "first(list) -> the kind of the values -> null items are skipped, null when there are no others",
   "keys(dictionary) -> text -> never null",
   "number(text) -> number -> null when any argument is null",
+  "format(x, digits) -> text -> null when any argument is null",
 ]
 `;

@@ -6,6 +6,7 @@ const PROBLEMS = {
   'unknown-function': 'There is no such function',
   'unknown-context': 'There is no such place around the formula',
   arity: 'The number of arguments is wrong',
+  'unsupported-type': 'Formulas cannot read a field of this type',
   'type-mismatch': 'The kind of the value does not fit',
   'mixed-lists': 'One expression cannot walk two different lists',
   'not-scalar': 'A formula must give a single value',
@@ -47,9 +48,11 @@ export interface Problem<Known = Reason> {
 }
 
 export interface FailureDetails {
-  /** What to write instead. */
+  /** What to do about it, in words. */
   readonly hint?: string;
   readonly span?: Span;
+  /** The same expression as it may have been meant. */
+  readonly instead?: string;
   /** What a host told about a value it could not give. */
   readonly origin?: unknown;
 }
@@ -63,7 +66,10 @@ const failures = new WeakSet<object>();
 
 /** Carries a problem to the public function that returns it; never leaves the library. */
 export class Failure extends Error {
+  /** The expression as it may have been meant: a guess, shown only by `suggest`. */
+  instead: string | undefined;
   private place: Place | undefined;
+  private suggestion: { text: string; whole: Span; note: string } | undefined;
 
   constructor(
     readonly reason: Reason,
@@ -72,6 +78,7 @@ export class Failure extends Error {
   ) {
     super(message);
     this.place = details.span;
+    this.instead = details.instead;
     failures.add(this);
   }
 
@@ -90,11 +97,17 @@ export class Failure extends Error {
     this.place ??= place;
   }
 
+  /** What to write for a whole expression, the failed one or one around it. */
+  suggest(text: string, whole: Span, note = ''): void {
+    this.suggestion = { text, whole, note };
+  }
+
   describe<Known>(source: unknown): Problem<Known> {
     const { start = 0, end = 0, at = start } = this.place ?? {};
     const fragment = shorten(String(source).slice(start, end));
     const quoted = fragment && `: \`${fragment}\``;
-    const { hint, origin } = this.details;
+    const { origin } = this.details;
+    const hint = this.hintAfter(fragment, String(source));
     return {
       reason: this.reason as Known,
       message: this.message + quoted + (hint ? `; ${hint}` : ''),
@@ -102,9 +115,19 @@ export class Failure extends Error {
       ...(origin !== undefined && { origin }),
     };
   }
+
+  private hintAfter(fragment: string, source: string): string | undefined {
+    if (!this.suggestion) {
+      return this.details.hint;
+    }
+    const { text, whole, note } = this.suggestion;
+    const replaced = shorten(source.slice(whole.start, whole.end));
+    const place = replaced === fragment ? '' : `instead of \`${replaced}\` `;
+    return `${place}write \`${text}\`${note}`;
+  }
 }
 
-function shorten(fragment: string): string {
+export function shorten(fragment: string): string {
   return fragment.length > LONGEST_FRAGMENT
     ? `${fragment.slice(0, LONGEST_FRAGMENT)}…`
     : fragment;

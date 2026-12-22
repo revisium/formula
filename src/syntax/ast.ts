@@ -28,7 +28,10 @@ export type Origin =
 export type PathStep =
   | { readonly kind: 'field'; readonly name: string }
   | { readonly kind: 'each' }
-  /** An item by its index or an entry by its key; null when it is computed. */
+  /**
+   * An item by its index, one from the end by a negative number, or an entry by its key; null
+   * when it is computed.
+   */
   | { readonly kind: 'entry'; readonly at: number | string | null };
 
 /** A step with the expression in its brackets, when there is one. */
@@ -115,6 +118,9 @@ export function partsOf(node: Node): readonly Node[] {
       return node.steps.flatMap(({ inside }) => inside ?? []);
   }
 }
+
+/** What is written in brackets to count from the end; a computed index never does. */
+export const FROM_END = /^-[ \t\n\r]*[1-9]\d*$/;
 
 /** The number or the text written there, or null. */
 // eslint-disable-next-line sonarjs/function-return-type -- a key is a number or a text

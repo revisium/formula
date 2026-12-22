@@ -34,16 +34,30 @@ function finderOf(budget: Budget, pattern: string) {
   };
 }
 
+function positionOf(budget: Budget, text: string, pattern: string): number {
+  if (pattern === '' || pattern.length > text.length) {
+    return pattern === '' ? 0 : -1;
+  }
+  budget.spendOnCharacters(LOOKS * text.length);
+  return finderOf(budget, pattern)(text, 0);
+}
+
 export function contains(
   budget: Budget,
   text: string,
   pattern: string,
 ): boolean {
-  if (pattern === '' || pattern.length > text.length) {
-    return pattern === '';
-  }
-  budget.spendOnCharacters(LOOKS * text.length);
-  return finderOf(budget, pattern)(text, 0) !== -1;
+  return positionOf(budget, text, pattern) !== -1;
+}
+
+/** How many characters stand before the first occurrence; null when there is none. */
+export function find(
+  budget: Budget,
+  text: string,
+  pattern: string,
+): number | null {
+  const at = positionOf(budget, text, pattern);
+  return at === -1 ? null : countCharacters(budget, text.slice(0, at));
 }
 
 export function replaceEvery(
@@ -100,7 +114,29 @@ export function textOf(budget: Budget, value: unknown): string {
   return String(value);
 }
 
-export function changeCase(change: (text: string) => string) {
-  return (budget: Budget, text: string): string =>
+const changingCase =
+  (change: (text: string) => string) =>
+  (budget: Budget, text: string): string =>
     joined(budget, [change(joined(budget, [text]))]);
+
+export const upper = changingCase((text) => text.toUpperCase());
+export const lower = changingCase((text) => text.toLowerCase());
+
+export function trim(budget: Budget, text: string): string {
+  budget.spendOnText(text.length);
+  return text.trim();
+}
+
+export function startsWith(
+  budget: Budget,
+  text: string,
+  part: string,
+): boolean {
+  budget.spendOnText(part.length);
+  return text.startsWith(part);
+}
+
+export function endsWith(budget: Budget, text: string, part: string): boolean {
+  budget.spendOnText(part.length);
+  return text.endsWith(part);
 }

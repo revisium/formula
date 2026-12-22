@@ -52,7 +52,6 @@ const totals = rows.map((rootData) => formula.evaluate(jsonValues({ rootData }))
 | `print(tree)` | The formula in the canonical form |
 | `buildDependencyGraph`, `detectCircularDependencies`, `getTopologicalOrder` | Order the fields that depend on each other |
 | `formulaFunctions`, `defaultLimits` | The function table and the limits |
-| `power`, `naturalExp`, `naturalLog`, `decimalLog` | The arithmetic that is the same on every runtime |
 
 The language as data for programs is `formulaSpec` of `@revisium/formula/spec`.
 
@@ -88,6 +87,7 @@ counted, so the size of a row is for the caller to bound.
 
 ## The same result everywhere
 
-Powers, exponents, logarithms and decimal rounding are computed by the library from basic operations
-the standard defines exactly, not by `Math`, so servers and browsers agree to the last digit. The one
-exception: `upper` and `lower` follow the Unicode version of the runtime.
+Everything but four forms gives the same result to the last digit on every server and browser: `+`,
+`-`, `*`, `/`, `%`, `sqrt`, `round`, `format`, comparisons, numbers in a text. `^`, `exp`, `ln` and
+`log10` use the `Math` of the runtime, so their last digit may differ between two runtimes: where it
+matters, round the result. `upper` and `lower` follow the Unicode version of the runtime.

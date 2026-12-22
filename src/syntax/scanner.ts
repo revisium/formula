@@ -1,16 +1,18 @@
-import { Failure } from './failure';
+import { Failure, shorten } from './failure';
 
 const SPACES = /[ \t\n\r]*/y;
+const WORD_OR_CHARACTER = /\w+|[^]/uy;
 const OPERATOR = /(?:or|and|not)(?!\w)|[=!<>]=|[-+*/%^<>]/y;
 
 /** What is written out of habit from other languages. */
 const HABITS: readonly (readonly [written: string, hint: string])[] = [
-  ['&&', 'write `and`'],
-  ['||', 'write `or`'],
-  ['??', 'write `coalesce(a, b)`'],
-  ['?', 'write `if(condition, a, b)`'],
-  ['!', 'write `not`'],
-  ['=', 'write `==`'],
+  ['&&', 'the word for it is `and`'],
+  ['&', 'text is joined in a template: `"{a}{b}"`'],
+  ['||', 'the word for it is `or`'],
+  ['??', 'a value instead of null is given by `coalesce`'],
+  ['?', 'a choice is made by `if`'],
+  ['!', 'the word for it is `not`'],
+  ['=', 'values are compared by `==`'],
 ];
 
 /** Goes through the source token by token, spaces after a token taken with it. */
@@ -101,17 +103,13 @@ export class Scanner {
   }
 
   unexpected(expected: string): Failure {
-    const found = this.source.codePointAt(this.offset);
-    const given =
-      found === undefined
-        ? 'end of the formula'
-        : `\`${String.fromCodePoint(found)}\``;
+    const at = this.offset;
+    const found = this.matchExactly(WORD_OR_CHARACTER);
+    const given = found ? `\`${shorten(found)}\`` : 'end of the formula';
     const [, hint] =
-      HABITS.find(([written]) =>
-        this.source.startsWith(written, this.offset),
-      ) ?? [];
+      HABITS.find(([written]) => this.source.startsWith(written, at)) ?? [];
     const message = `Unexpected ${given}, expected ${expected}`;
-    return syntaxFailure(message, this.offset, hint);
+    return syntaxFailure(message, at, hint);
   }
 }
 

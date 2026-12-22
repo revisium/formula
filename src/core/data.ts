@@ -60,6 +60,7 @@ const FITS: Readonly<Record<ValueKind, (value: unknown) => boolean>> = {
   object: isPlainObject,
   dictionary: isPlainObject,
   null: () => false,
+  unsupported: () => false,
 };
 
 /** Gives a value back when it is of the declared kind, and null when it is missing. */

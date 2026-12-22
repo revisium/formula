@@ -1,7 +1,7 @@
 import type { FieldDescription, ScalarKind } from '../../core';
 import type { Expected } from './language-spec';
 
-/** Section 7 of LANGUAGE.md with its Amendment 1: the schema, the row and every example. */
+/** Section 7 of LANGUAGE.md with its Amendments 1 and 2: the schema, the row and every example. */
 export const exampleFields = {
   title: 'text',
   currency: 'text',
@@ -306,7 +306,7 @@ const rows: readonly Row[] = [
     undefined,
     refused('type-mismatch', 6),
   ],
-  ['73', 'coupon == null', undefined, refused('type-mismatch')],
+  ['73', 'coupon == null', undefined, refused('type-mismatch', 10)],
   ['74', '-2 ^ 2', undefined, refused('syntax')],
   [
     '75',
@@ -349,6 +349,29 @@ const rows: readonly Row[] = [
   ],
   ['T12', '"{@parent.id}{sku}"', 'text', 'Acup', LINE],
   ['T13', 'title + "!"', undefined, refused('type-mismatch')],
+  [
+    'F1',
+    '"{title} — ${format(`unit-price`, 2)}"',
+    'text',
+    'Spring sale — $9.50',
+  ],
+  ['F2', '"{format(taxRate * 100, 0)}% tax"', 'text', '25% tax'],
+  ['F3', `format(${LINES_VALUE}, 2)`, 'text', '130.00', ORDER_A],
+  [
+    'F4',
+    'format(price / sum(@parent.lines[*].price), @row.config.rounding)',
+    'text',
+    '0.33',
+    LINE,
+  ],
+  [
+    'F5',
+    'join(format(lines[*].price, 2), ", ")',
+    'text',
+    '10.00, 20.00, 30.00',
+    ORDER_A,
+  ],
+  ['F6', 'format(rates["JPY"], 2)', 'text?', null],
 ];
 
 export const workedExamples: readonly WorkedExample[] = rows.map(

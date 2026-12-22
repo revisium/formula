@@ -16,7 +16,7 @@ const RARE_LITERALS = [
   ...[String.raw`"\d"`, '"\n"', '"\ud800"', '"{}"', '"}"'],
 ];
 
-const FUNCTIONS = ['sum', 'if', 'round', 'min', 'upper', 'keys', 'nope'];
+const FUNCTIONS = ['sum', 'if', 'round', 'first', 'find', 'keys', 'nope'];
 const OPERATORS = [
   ...['or', 'and', '==', '!=', '<', '<=', '>', '>='],
   ...['+', '-', '*', '/', '%', '^'],
@@ -113,7 +113,12 @@ class AnyFormulas {
       () => this.tokens('.', this.name()),
       () => this.tokens('.', this.name()),
       () => this.tokens('[', '*', ']'),
-      () => this.tokens('[', pickFrom(this.random, ['0', '-1', '"k"']), ']'),
+      () =>
+        this.tokens(
+          '[',
+          pickFrom(this.random, ['0', '-1', '(-1)', '"k"']),
+          ']',
+        ),
       () => this.tokens('[', this.expression(depth + 1), ']'),
     ])();
   }

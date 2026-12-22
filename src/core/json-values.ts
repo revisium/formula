@@ -36,19 +36,17 @@ function placeInData(field: string | undefined): Surroundings {
     return IN_ROW;
   }
   const around = new Surroundings(field);
-  const isKnown = (step: PathStep) =>
-    step.kind === 'field' ||
-    (step.kind === 'entry' && step.at !== null && !isBeforeStart(step.at));
+  const isKnown = (step: PathStep) => {
+    const at = step.kind === 'entry' ? step.at : null;
+    const isNamed = step.kind === 'field' || typeof at === 'string';
+    return isNamed || (typeof at === 'number' && at >= 0);
+  };
   if (!around.field.every(isKnown)) {
     throw invalidInput(
       'The field must be a place in the data: `items[0].total`',
     );
   }
   return around;
-}
-
-function isBeforeStart(at: number | string): boolean {
-  return typeof at === 'number' && at < 0;
 }
 
 function valueAt(row: unknown, path: Steps): unknown {

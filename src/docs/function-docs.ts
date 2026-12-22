@@ -45,6 +45,14 @@ export const functionDocs: Readonly<Record<string, FunctionDoc>> = {
     'coalesce(note, title)',
     '"Lamp"',
   ]),
+  nullif: {
+    ...choice(
+      'The value, or null when it equals the second one',
+      ['nullif(title, "")', '"Lamp"'],
+      ['price / nullif(stock, 0)', 'null'],
+    ),
+    empty: 'null when any argument is null',
+  },
   round: numbers(
     'Rounds to a whole number, or to so many decimal digits; a half goes away from zero',
     ['round(-2.5)', '-3'],
@@ -77,10 +85,19 @@ export const functionDocs: Readonly<Record<string, FunctionDoc>> = {
   lower: text('Writes in lower case', ['lower(title)', '"lamp"']),
   trim: text('Removes the spaces around', ['trim("  a ")', '"a"']),
   substring: text(
-    'So many characters from a position; a negative position counts from the end',
+    'So many characters from a position counted from 0, or all to the end; a position below 0 is taken for 0',
     ['substring(title, 0, 2)', '"La"'],
-    ['substring(title, -2, 2)', '"mp"'],
+    ['substring(title, 1)', '"amp"'],
   ),
+  right: text('So many last characters', ['right(title, 2)', '"mp"']),
+  find: {
+    ...text(
+      'The position of the first occurrence, counted from 0',
+      ['find(title, "m")', '2'],
+      ['find(title, "x")', 'null'],
+    ),
+    empty: 'null when any argument is null, and when there is no occurrence',
+  },
   replace: text('Replaces every occurrence, taken literally', [
     'replace("a-b-c", "-", "+")',
     '"a+b+c"',
@@ -98,9 +115,14 @@ export const functionDocs: Readonly<Record<string, FunctionDoc>> = {
     'false',
   ]),
   number: conversion(
-    'Reads a number written like `-12.5` or `1e3`',
+    'Reads a number written like `-12.5`, `007` or `1e3`',
     ['number("-12.5")', '-12.5'],
     ['number("abc")', 'invalid-value'],
+  ),
+  format: conversion(
+    'Writes a number with exactly so many decimal digits, from 0 to 15, rounded as by `round`',
+    ['format(price, 2)', '"12.50"'],
+    ['format(1234.5, 0)', '"1235"'],
   ),
   sum: lists('Adds the items', ['sum(items[*].price)', '30']),
   avg: lists('The mean of the items', ['avg(scores[*])', '4']),
@@ -113,6 +135,11 @@ export const functionDocs: Readonly<Record<string, FunctionDoc>> = {
     'includes(tags[*], "sale")',
     'true',
   ]),
+  first: lists(
+    'The first item that is not null',
+    ['first(tags[*])', '"new"'],
+    ['first(if(items[*].price > 10, items[*].sku, null))', '"B2"'],
+  ),
   keys: lists('The keys of a dictionary, in the order of their characters', [
     'join(keys(rates), " ")',
     '"EUR USD"',

@@ -1,3 +1,4 @@
+import { FROM_END } from './ast';
 import type { Literal, Node, Origin, WrittenStep, PathStep } from './ast';
 import { nameText } from './names';
 import { escaped } from './text-literal';
@@ -80,10 +81,15 @@ export function stepText(step: WrittenStep | PathStep): string {
   if (step.kind === 'field') {
     return `.${nameText(step.name)}`;
   }
-  if ('inside' in step && step.inside) {
-    return `[${printNode(step.inside)}]`;
+  if (step.kind === 'each') {
+    return '[*]';
   }
-  const at = step.kind === 'entry' ? step.at : null;
+  if ('inside' in step && step.inside) {
+    const text = printNode(step.inside);
+    const isComputed = step.at === null && FROM_END.test(text);
+    return isComputed ? `[(${text})]` : `[${text}]`;
+  }
+  const { at } = step;
   return `[${typeof at === 'string' ? templateText([at]) : (at ?? '*')}]`;
 }
 

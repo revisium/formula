@@ -37,12 +37,13 @@ A formula computes one value from the row it belongs to: a whole number `12`, a 
 
 ### Text
 
-A text may hold values in braces, and any formula may stand there. This is the only way to join text. Literal braces are `\{` and `\}`; the other escapes are `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\u{1F600}`.
+A text may hold values in braces, and any formula may stand there. This is the only way to join text. A number is written as short as it can be; `format(x, 2)` gives it two decimals. Literal braces are `\{` and `\}`; the other escapes are `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\u{1F600}`.
 
 | Formula | Gives |
 | --- | --- |
 | `"{title}: {price * qty}"` | `"Lamp: 37.5"` |
 | `"{upper(title)} \{{qty}\}"` | `"LAMP {3}"` |
+| `"${format(price, 2)}"` | `"$12.50"` |
 | `title + "!"` | `type-mismatch` |
 
 ### Fields
@@ -58,24 +59,25 @@ A text may hold values in braces, and any formula may stand there. This is the o
 
 ### Lists and dictionaries
 
-`items[0]` is the first item, `items[-1]` the last one. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key. A missing item or key is null.
+`items[0]` is the first item, `items[-1]` the last one. An index may be computed; below 0 or past the end it is null and never counts from the end. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key, null when there is none.
 
 | Formula | Gives |
 | --- | --- |
 | `items[-1].price` | `20` |
 | `rates[currency]` | `1.5` |
 | `items[5].price` | `null` |
+| `items[stock - 1].price` | `null` |
 
 ### Each item
 
-An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list.
+An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list. To pick a value use `first`, `min` or `max`, never `sum`.
 
 | Formula | Gives |
 | --- | --- |
 | `sum(items[*].price * items[*].qty)` | `40` |
 | `sum(if(items[*].gift, 0, items[*].price))` | `10` |
 | `join("{items[*].sku} ×{items[*].qty}", ", ")` | `"A1 ×2, B2 ×1"` |
-| `max(rates[*])` | `1.5` |
+| `first(if(items[*].gift, items[*].sku, null))` | `"B2"` |
 | `tags[*]` | `not-scalar` |
 | `sum(items[*].price * scores[*])` | `mixed-lists` |
 
@@ -106,13 +108,14 @@ Loosest first: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=`; `+` `-`; `*` `/`
 
 ### Null
 
-A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.
+A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it, `nullif(x, y)` makes a null of a value that means nothing. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.
 
 | Formula | Gives |
 | --- | --- |
 | `"{note}!"` | `null` |
 | `coalesce(note, "none")` | `"none"` |
 | `isnull(note)` | `true` |
+| `price / nullif(stock, 0)` | `null` |
 | `note == null` | `type-mismatch` |
 
 ### Problems and errors
@@ -136,6 +139,7 @@ The names are written in lower case.
 | `if(condition, then, …, else)` | The value after the first condition that is true, or the last one | the kind of the values | null when a condition reached or the value chosen is null | `if(qty > 2, "many", "few")` is `"many"`<br>`if(qty > 5, "many", qty > 2, "some", "few")` is `"some"` |
 | `isnull(x)` | Whether a value is missing | boolean | never null | `isnull(note)` is `true` |
 | `coalesce(a, b, …)` | The first value that is not null | the kind of the values | null when every argument is null | `coalesce(note, title)` is `"Lamp"` |
+| `nullif(value, nothing)` | The value, or null when it equals the second one | the kind of the values | null when any argument is null | `nullif(title, "")` is `"Lamp"`<br>`price / nullif(stock, 0)` is `null` |
 
 ### Numbers
 
@@ -160,7 +164,9 @@ The names are written in lower case.
 | `upper(text)` | Writes in upper case | text | null when any argument is null | `upper(title)` is `"LAMP"` |
 | `lower(text)` | Writes in lower case | text | null when any argument is null | `lower(title)` is `"lamp"` |
 | `trim(text)` | Removes the spaces around | text | null when any argument is null | `trim(" a ")` is `"a"` |
-| `substring(text, start, n)` | So many characters from a position; a negative position counts from the end | text | null when any argument is null | `substring(title, 0, 2)` is `"La"`<br>`substring(title, -2, 2)` is `"mp"` |
+| `substring(text, start) or substring(text, start, n)` | So many characters from a position counted from 0, or all to the end; a position below 0 is taken for 0 | text | null when any argument is null | `substring(title, 0, 2)` is `"La"`<br>`substring(title, 1)` is `"amp"` |
+| `right(text, n)` | So many last characters | text | null when any argument is null | `right(title, 2)` is `"mp"` |
+| `find(text, part)` | The position of the first occurrence, counted from 0 | integer | null when any argument is null, and when there is no occurrence | `find(title, "m")` is `2`<br>`find(title, "x")` is `null` |
 | `replace(text, find, with)` | Replaces every occurrence, taken literally | text | null when any argument is null | `replace("a-b-c", "-", "+")` is `"a+b+c"` |
 | `contains(text, part)` | Whether a text has another one inside | boolean | null when any argument is null | `contains(title, "am")` is `true` |
 | `startswith(text, part)` | Whether a text begins with another one | boolean | null when any argument is null | `startswith(title, "La")` is `true` |
@@ -175,13 +181,15 @@ The names are written in lower case.
 | `count(list)` | Counts the items that are not null | integer | null items are skipped | `count(items[*])` is `2` |
 | `join(list, separator)` | Joins the texts of the items, the separator between them | text | null items are skipped, null when the other argument is null | `join(tags[*], ", ")` is `"new, sale"` |
 | `includes(list, value)` | Whether any item equals the value | boolean | null items are skipped, null when the other argument is null | `includes(tags[*], "sale")` is `true` |
+| `first(list)` | The first item that is not null | the kind of the values | null items are skipped, null when there are no others | `first(tags[*])` is `"new"`<br>`first(if(items[*].price > 10, items[*].sku, null))` is `"B2"` |
 | `keys(dictionary)` | The keys of a dictionary, in the order of their characters | text | never null | `join(keys(rates), " ")` is `"EUR USD"` |
 
 ### Conversion
 
 | Function | What it does | Gives | Empty values | Examples |
 | --- | --- | --- | --- | --- |
-| `number(text)` | Reads a number written like `-12.5` or `1e3` | number | null when any argument is null | `number("-12.5")` is `-12.5`<br>`number("abc")` is `invalid-value` |
+| `number(text)` | Reads a number written like `-12.5`, `007` or `1e3` | number | null when any argument is null | `number("-12.5")` is `-12.5`<br>`number("abc")` is `invalid-value` |
+| `format(x, digits)` | Writes a number with exactly so many decimal digits, from 0 to 15, rounded as by `round` | text | null when any argument is null | `format(price, 2)` is `"12.50"`<br>`format(1234.5, 0)` is `"1235"` |
 
 ## Rules
 
@@ -230,7 +238,7 @@ It is the only way to join text, and the only place where a value becomes text: 
 
 A null value makes the whole text null; an object, a list and `null` itself are refused.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","b":"number","zero":"number","name":"text","yes":"boolean","no":"boolean","noText":"text?","list":["number"],"size":{"width":"number"}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -249,7 +257,7 @@ A plain name has Latin letters, digits and `_`. Any other name, and a reserved w
 
 Reserved words are `true` `false` `null` `and` `or` `not` `in` `is` `where`. A field may have the name of a function.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"rate":"number","unit-price":"number","цена":"number","in":"number","max":"number","owner":{"name":"text","address":{"city":"text"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -283,7 +291,7 @@ Two comparisons in a row, `-a ^ b` and `a ^ b ^ c` are refused: people read them
 
 The offset tells where. What other languages have gets a message with the form to write: `&&`, `||`, `!x`, `? :`, `??`, `=`.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","m":"integer","yes":"boolean","no":"boolean","noText":"text?","list":["number"],"size":{"width":"number"}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -302,7 +310,7 @@ A name is a field of the object the formula is in; a dot goes inside an object. 
 
 An object itself is not a value: only `isnull` and `count` take it.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"title":"text","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -317,9 +325,11 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 ### Items of a list
 
-Brackets take an item by its whole index from 0, or from the end when it is negative. There may be no such item, so the result may always be null.
+Brackets take an item by its whole index from 0; `[-n]`, a minus and a number and nothing else, takes the n-th item from the end.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+A computed index never counts from the end: below 0, or past the end, there is no item. So the result may always be null.
+
+Fields: `{"rate":"number","pick":"integer","noIndex":"integer?","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"empty":["number"],"matrix":[["integer"]],"lostList":{"?":["number"]}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -328,9 +338,9 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 | `tags[-2]` | `"new"` |
 | `tags[2]` | `null` |
 | `tags[-3]` | `null` |
-| `tags[pick]` | `"sale"` |
-| `tags[pick - 1]` | `"new"` |
-| `tags[noIndex]` | `null` |
+| `tags[ - 1 ]` | `"sale"` |
+| `tags[(-1)]` | `null` |
+| `tags[-(1)]` | `null` |
 
 ### Entries of a dictionary
 
@@ -338,7 +348,7 @@ Brackets take an entry by its key, written or computed. There may be no such key
 
 A dictionary is not an object: `rates.usd` is refused with the right form.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"title":"text","key":"text","noKey":"text?","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"rates":{"[*]":"number"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"lostRates":{"?":{"[*]":"number"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -520,11 +530,40 @@ The formula is at `steps[1]`.
 | `tax` | `0.5` |
 | `@parent.tax` | `unknown-context` |
 
+### A list as the whole row
+
+A row is an object: the place of a formula goes from a field of it, so `[*].total` is no place.
+
+Fields: `{"v":"number"}`
+
+The formula is at `[*].total`.
+
+| Formula | Gives |
+| --- | --- |
+| `v * 2` | `invalid-input` |
+
+### A field formulas cannot read
+
+The types may declare a field as `unsupported`: it is there, and reading it in any way is refused.
+
+Fields: `{"file":"unsupported","docs":[{"body":"unsupported","size":"integer"}],"any":["unsupported"],"extra":{"[*]":"unsupported"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `file` | `unsupported-type` |
+| `1 + file` | `unsupported-type` |
+| `file.name` | `unsupported-type` |
+| `isnull(file)` | `unsupported-type` |
+| `@row.file` | `unsupported-type` |
+| `docs[0].body` | `unsupported-type` |
+| `docs[0].size` | `3` |
+| `count(docs[*].body)` | `unsupported-type` |
+
 ### Rows of other tables
 
 `@referrers(orders.customer)` is the list of the rows whose field links to this row. Plain data has no other tables, so it is refused here; a host that has them answers it.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"orders":[{"no":"integer","items":[{"amount":"integer"}]}]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -541,7 +580,7 @@ A whole number is a number known to have no fraction, and is taken wherever a nu
 
 A whole result beyond 9007199254740991 is an error: whole numbers stop being exact there.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","m":"integer","big":"integer","a":"number"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -560,7 +599,7 @@ It takes numbers only. Whatever is not a finite number is an error; there is no 
 
 `%` has the sign of the divisor, so `x % 7` is always from 0 to 6.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"a":"number","b":"number","zero":"number","name":"text","yes":"boolean","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -579,7 +618,7 @@ Two numbers, two texts or two true/false values are equal or not; numbers and te
 
 Texts go in the order of Unicode characters: `"B" < "a"`, `"10" < "9"`.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","m":"integer","a":"number","b":"number","name":"text","yes":"boolean","no":"boolean","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -598,7 +637,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 A null side matters only when the other one does not decide.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","zero":"number","name":"text","yes":"boolean","no":"boolean","noFlag":"boolean?"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -617,7 +656,7 @@ A field that is null or absent makes every operator and function give null. The 
 
 All operands are computed, from the left, so an error counts more than a null.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"a":"number","zero":"number","noNumber":"number?","noText":"text?","absent":"number?","nested":{"?":{"width":"number"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -634,7 +673,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 `null` may be written only as a result of `if`. To test for it there is `isnull`.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"yes":"boolean","noText":"text?"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -651,7 +690,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 It is allowed, gives null and fits a field of any kind.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"yes":"boolean"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -663,7 +702,7 @@ The result tells whether it may be null. What a condition has made sure of holds
 
 After `@index == 0` was false there is an item before this one.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"yes":"boolean","noNumber":"number?","noText":"text?","list":["number"],"nested":{"?":{"width":"number"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -684,7 +723,7 @@ Every operator and function works this way. Items that are null are skipped.
 
 Several `[*]` in one path walk all the items of all the lists.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"rate":"number","pick":"integer","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"matrix":[["integer"]]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -701,7 +740,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 A condition goes into `if`: 0 or null leaves an item out.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -717,7 +756,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 All the `[*]` of one expression must be written with the same list before them; `keys(rates)` goes with `rates[*]`.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"scores":["integer"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -733,7 +772,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Only in the list of an aggregate. An aggregate takes nothing else: a list is written with `[*]`.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"rate":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"tags":["text"],"scores":["integer"],"gaps":["number?"],"rates":{"[*]":"number"},"lostList":{"?":["number"]}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -750,7 +789,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 A list or a dictionary that is null or absent has no items. Of no items `sum` and `count` give 0, `join` an empty text, the others null.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"empty":["number"],"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -767,7 +806,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 It is computed once for all the items, and not at all when there are none.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"scores":["integer"],"empty":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -778,7 +817,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Entries go in the order of their keys, by Unicode characters: databases do not keep the order of the data.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"tags":["text"],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -795,18 +834,18 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Names are lowercase. A name that is not known is answered with the nearest one, a wrong number of arguments with the way to call it.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"name":"text"}`
 
 | Formula | Gives |
 | --- | --- |
 | `none(1)` | `unknown-function` |
+| `max (1, 2)` | `2` |
+| `NOT(true)` | `unknown-function` |
 | `Upper(name)` | `unknown-function` |
 | `1 + uper(name)` | `unknown-function` |
-| `text(n)` | `unknown-function` |
 | `left(name, 1)` | `unknown-function` |
-| `right(name, 1)` | `unknown-function` |
-| `sign(n)` | `unknown-function` |
-| `concat(name, name)` | `unknown-function` |
+| `constructor(1)` | `unknown-function` |
+| `days("2026-01-01")` | `unknown-function` |
 
 ### if
 
@@ -814,7 +853,7 @@ Takes a condition and a value, as many times as needed, and a last value for whe
 
 A null condition gives null at once.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","zero":"number","name":"text","yes":"boolean","no":"boolean","noText":"text?","noFlag":"boolean?","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -831,7 +870,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 Never null itself. Takes an object, a list or a dictionary too.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"zero":"number","name":"text","blank":"text","noNumber":"number?","noText":"text?","list":["number"],"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -848,7 +887,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 The first value that is not null; the rest is not computed.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"zero":"number","name":"text","noInteger":"integer?","noNumber":"number?","noText":"text?","nested":{"?":{"width":"number"}}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -861,13 +900,30 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 | `coalesce(noText, 1)` | `type-mismatch` |
 | `coalesce(nested, 1)` | `type-mismatch` |
 
+### nullif
+
+The value, or null when it equals the second one: `coalesce(nullif(note, ""), "none")`.
+
+Fields: `{"n":"integer","a":"number","zero":"number","name":"text","blank":"text","yes":"boolean","noText":"text?","list":["number"]}`
+
+| Formula | Gives |
+| --- | --- |
+| `nullif(n, 0)` | `7` |
+| `nullif(n, 7)` | `null` |
+| `nullif(n, 7.0)` | `null` |
+| `nullif(name, "")` | `"Ann"` |
+| `nullif(blank, "")` | `null` |
+| `nullif(yes, false)` | `true` |
+| `coalesce(nullif(blank, ""), name)` | `"Ann"` |
+| `1 / nullif(zero, 0)` | `null` |
+
 ### round
 
 A half goes away from zero, by the decimal digits the number is written with: `round(1.005, 2)` is 1.01. Without digits the result is whole.
 
 Digits go from -15 to 15.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","name":"text","noInteger":"integer?","noNumber":"number?"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -875,16 +931,16 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 | `round(-2.5)` | `-3` |
 | `round(2.4)` | `2` |
 | `round(-0.4)` | `0` |
+| `round(-0.5)` | `-1` |
+| `round(1.45, 1)` | `1.5` |
 | `round(1.005, 2)` | `1.01` |
 | `round(-1.005, 2)` | `-1.01` |
-| `round(1234, -2)` | `1200` |
-| `round(a, n - 7)` | `8` |
 
 ### floor, ceil, abs
 
 The whole number below, the whole number above, and the number without its sign.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","name":"text","yes":"boolean","noNumber":"number?"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -899,9 +955,9 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 ### sqrt, exp, ln, log10
 
-The square root, the power of e, the natural and the decimal logarithm; the same to the last digit on every runtime.
+The square root, the power of e, the natural and the decimal logarithm. The last digit of `^`, `exp`, `ln` and `log10` may differ between runtimes: where it matters, round.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"name":"text","yes":"boolean","noNumber":"number?","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -909,16 +965,16 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 | `sqrt(2)` | `1.4142135623730951` |
 | `sqrt(-1)` | `non-finite` |
 | `exp(0)` | `1` |
-| `exp(1)` | `2.7182818284590455` |
+| `round(exp(1), 10)` | `2.7182818285` |
 | `exp(710)` | `non-finite` |
 | `ln(1)` | `0` |
-| `ln(exp(1))` | `1` |
+| `round(ln(10), 10)` | `2.302585093` |
 
 ### min and max of numbers
 
 Two numbers or more; null when any of them is null.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","b":"number","name":"text","noNumber":"number?","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -935,7 +991,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 Counts the Unicode characters of a text. The items of a list are counted by `count`.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","name":"text","noText":"text?","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -951,41 +1007,75 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 Letters change without regard to a language; `trim` removes white space around the text.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","b":"number","yes":"boolean","noText":"text?"}`
 
 | Formula | Gives |
 | --- | --- |
 | `upper("straße")` | `"STRASSE"` |
 | `lower("ĀB")` | `"āb"` |
+| `lower("İ")` | `"i̇"` |
 | `trim(" \n a b\t")` | `"a b"` |
 | `upper("")` | `""` |
 | `upper(noText)` | `null` |
 | `lower(noText)` | `null` |
 | `trim(noText)` | `null` |
-| `upper(n)` | `type-mismatch` |
 
 ### substring
 
-So many characters from a position, counted from 0, or from the end when it is negative. The part of it outside of the text is empty.
+So many characters from a position counted from 0, or all to the end of the text. A position below 0 is taken for 0; the part outside of the text is empty.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","b":"number","name":"text","noInteger":"integer?","noText":"text?"}`
 
 | Formula | Gives |
 | --- | --- |
 | `substring("formula", 0, 4)` | `"form"` |
 | `substring("formula", 2, 3)` | `"rmu"` |
-| `substring("formula", -3, 3)` | `"ula"` |
-| `substring("formula", -3, 2)` | `"ul"` |
+| `substring("formula", 3)` | `"mula"` |
+| `substring("formula", -3)` | `"formula"` |
+| `substring("formula", 7)` | `""` |
 | `substring("formula", 5, 9)` | `"la"` |
 | `substring("formula", 7, 1)` | `""` |
 | `substring("formula", 0, 0)` | `""` |
-| `substring("formula", 0, -1)` | `""` |
+
+### right
+
+The last characters of a text, all of a shorter one.
+
+Fields: `{"n":"integer","a":"number","b":"number","name":"text","noInteger":"integer?","noText":"text?"}`
+
+| Formula | Gives |
+| --- | --- |
+| `right("formula", 3)` | `"ula"` |
+| `right("abc", 3)` | `"abc"` |
+| `right("abc", 5)` | `"abc"` |
+| `right("abc", 0)` | `""` |
+| `right("abc", -1)` | `""` |
+| `right("a😀b", 2)` | `"😀b"` |
+| `right(noText, 1)` | `null` |
+| `right(name, noInteger)` | `null` |
+
+### find
+
+The position of the first occurrence, counted from 0 in Unicode characters; null when there is none. An empty text is found at 0.
+
+Fields: `{"a":"number","b":"number","name":"text","noText":"text?"}`
+
+| Formula | Gives |
+| --- | --- |
+| `find("banana", "an")` | `1` |
+| `find("banana", "b")` | `0` |
+| `find("😀a", "a")` | `1` |
+| `find("banana", "x")` | `null` |
+| `find("a", "ab")` | `null` |
+| `find("banana", "")` | `0` |
+| `find("", "")` | `0` |
+| `substring("ann@x.lv", find("ann@x.lv", "@") + 1)` | `"x.lv"` |
 
 ### replace
 
 Replaces every occurrence, taken literally. An empty text to find changes nothing.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","b":"number","noText":"text?"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1002,7 +1092,7 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 Letters must be of the same case. An empty text is found in any.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","a":"number","name":"text","yes":"boolean","noText":"text?","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1017,26 +1107,53 @@ Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number",
 
 ### number
 
-Reads a number written as in JSON; anything else is an error.
+Reads digits with a minus before and a fraction and an exponent after, and nothing else; zeros may stand first. Anything else is an error.
 
-Fields: `{"n":"integer","m":"integer","big":"integer","a":"number","b":"number","zero":"number","name":"text","blank":"text","yes":"boolean","no":"boolean","noInteger":"integer?","noNumber":"number?","noText":"text?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"},"nested":{"?":{"width":"number"}},"rates":{"[*]":"number"}}`
+Fields: `{"n":"integer","name":"text","noText":"text?"}`
 
 | Formula | Gives |
 | --- | --- |
 | `number("12.5")` | `12.5` |
 | `number("-1e3")` | `-1000` |
 | `number("-0")` | `0` |
+| `number("09")` | `9` |
+| `number("-007.50")` | `-7.5` |
 | `number("")` | `invalid-value` |
-| `number(" 1")` | `invalid-value` |
-| `number("0x10")` | `invalid-value` |
-| `number("1,5")` | `invalid-value` |
-| `number(name)` | `invalid-value` |
+| `number("+1")` | `invalid-value` |
+| `number("1.")` | `invalid-value` |
+
+### A number read back from a text
+
+What a text shows of a number, `number` reads: the plus of `1e+21` too, though no other plus.
+
+| Formula | Gives |
+| --- | --- |
+| `number("{1e21}")` | `1e+21` |
+
+### format
+
+The number rounded as by `round`, as plain text with exactly so many digits after the point: no exponent, no minus zero.
+
+Digits go from 0 to 15.
+
+Fields: `{"n":"integer","m":"integer","a":"number","name":"text","noInteger":"integer?","noNumber":"number?"}`
+
+| Formula | Gives |
+| --- | --- |
+| `format(9.5, 2)` | `"9.50"` |
+| `format(n, 2)` | `"7.00"` |
+| `format(1.005, 2)` | `"1.01"` |
+| `format(2.5, 0)` | `"3"` |
+| `format(-2.5, 0)` | `"-3"` |
+| `format(-0.001, 2)` | `"0.00"` |
+| `format(-0.005, 2)` | `"-0.01"` |
+| `format(0.05, 1)` | `"0.1"` |
 
 ### sum and avg
 
 Null items are skipped, in the average too.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1053,7 +1170,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Null items are skipped.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"tags":["text"],"scores":["integer"],"gaps":["number?"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1068,7 +1185,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Counts the items that are not null, of any kind but true/false: that would count the items that have an answer, not those where it is true.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"tags":["text"],"flags":["boolean"],"gaps":["number?"],"matrix":[["integer"]],"rates":{"[*]":"number"}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1085,7 +1202,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Puts the separator between the texts of a list.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"noKey":"text?","tags":["text"],"scores":["integer"],"textGaps":["text?"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1101,7 +1218,7 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 
 Whether an item equals the value. Null items never do.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"noKey":"text?","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"rates":{"[*]":"number"}}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1114,11 +1231,38 @@ Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","
 | `includes(rates[*] * 2, 8)` | `true` |
 | `includes(tags[*], 1)` | `type-mismatch` |
 
+### first
+
+The first item that is not null, in the order of the list or of the keys; null when there is none. With `if` it is the first that meets a condition.
+
+Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"empty":["number"],"rates":{"[*]":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `first(tags[*])` | `"new"` |
+| `first(scores[*])` | `3` |
+| `first(flags[*])` | `true` |
+| `first(rates[*])` | `4` |
+| `first(items[*].owner.name)` | `"Ann"` |
+| `first(if(items[*].qty > 1, items[*].name, null))` | `"cup"` |
+| `first(if(scores[*] > 9, scores[*], null))` | `null` |
+| `first(empty[*])` | `null` |
+
+### All the items of first
+
+Every item is computed, as for any aggregate: an error after the first item is still an error.
+
+Fields: `{"scores":["integer"]}`
+
+| Formula | Gives |
+| --- | --- |
+| `first(1 / (scores[*] - 2))` | `division-by-zero` |
+
 ### keys
 
 The keys of a dictionary, one for each item of it.
 
-Fields: `{"title":"text","rate":"number","pick":"integer","noIndex":"integer?","key":"text","noKey":"text?","unit-price":"number","цена":"number","in":"number","max":"number","items":[{"name":"text","price":"number?","qty":"integer","sold":"boolean","tags":["text"],"rates":{"[*]":"number"},"owner":{"?":{"name":"text","tags":["text"]}}}],"orders":[{"no":"integer","items":[{"amount":"integer"}]}],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"],"textGaps":["text?"],"empty":["number"],"matrix":[["integer"]],"rates":{"[*]":"number"},"labels":{"[*]":"text"},"products":{"[*]":{"price":"number","batches":[{"qty":"integer"}]}},"groups":{"[*]":["integer"]},"i18n":{"[*]":{"[*]":"text"}},"owner":{"name":"text","address":{"city":"text"}},"lostOwner":{"?":{"name":"text","tags":["text"]}},"lostList":{"?":["number"]},"lostRates":{"?":{"[*]":"number"}}}`
+Fields: `{"rate":"number","rates":{"[*]":"number"}}`
 
 | Formula | Gives |
 | --- | --- |

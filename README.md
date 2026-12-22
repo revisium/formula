@@ -52,7 +52,6 @@ const totals = rows.map((rootData) => formula.evaluate(jsonValues({ rootData }))
 | `print(tree)` | The formula in the canonical form |
 | `buildDependencyGraph`, `detectCircularDependencies`, `getTopologicalOrder` | Order the fields that depend on each other |
 | `formulaFunctions`, `defaultLimits` | The function table and the limits |
-| `power`, `naturalExp`, `naturalLog`, `decimalLog` | The arithmetic that is the same on every runtime |
 
 The language as data for programs is `formulaSpec` of `@revisium/formula/spec`.
 
@@ -91,12 +90,13 @@ A formula computes one value from the row it belongs to: a whole number `12`, a 
 
 ### Text
 
-A text may hold values in braces, and any formula may stand there. This is the only way to join text. Literal braces are `\{` and `\}`; the other escapes are `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\u{1F600}`.
+A text may hold values in braces, and any formula may stand there. This is the only way to join text. A number is written as short as it can be; `format(x, 2)` gives it two decimals. Literal braces are `\{` and `\}`; the other escapes are `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\u{1F600}`.
 
 | Formula | Gives |
 | --- | --- |
 | `"{title}: {price * qty}"` | `"Lamp: 37.5"` |
 | `"{upper(title)} \{{qty}\}"` | `"LAMP {3}"` |
+| `"${format(price, 2)}"` | `"$12.50"` |
 | `title + "!"` | `type-mismatch` |
 
 ### Fields
@@ -112,24 +112,25 @@ A text may hold values in braces, and any formula may stand there. This is the o
 
 ### Lists and dictionaries
 
-`items[0]` is the first item, `items[-1]` the last one. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key. A missing item or key is null.
+`items[0]` is the first item, `items[-1]` the last one. An index may be computed; below 0 or past the end it is null and never counts from the end. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key, null when there is none.
 
 | Formula | Gives |
 | --- | --- |
 | `items[-1].price` | `20` |
 | `rates[currency]` | `1.5` |
 | `items[5].price` | `null` |
+| `items[stock - 1].price` | `null` |
 
 ### Each item
 
-An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list.
+An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list. To pick a value use `first`, `min` or `max`, never `sum`.
 
 | Formula | Gives |
 | --- | --- |
 | `sum(items[*].price * items[*].qty)` | `40` |
 | `sum(if(items[*].gift, 0, items[*].price))` | `10` |
 | `join("{items[*].sku} ×{items[*].qty}", ", ")` | `"A1 ×2, B2 ×1"` |
-| `max(rates[*])` | `1.5` |
+| `first(if(items[*].gift, items[*].sku, null))` | `"B2"` |
 | `tags[*]` | `not-scalar` |
 | `sum(items[*].price * scores[*])` | `mixed-lists` |
 
@@ -160,13 +161,14 @@ Loosest first: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=`; `+` `-`; `*` `/`
 
 ### Null
 
-A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.
+A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it, `nullif(x, y)` makes a null of a value that means nothing. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.
 
 | Formula | Gives |
 | --- | --- |
 | `"{note}!"` | `null` |
 | `coalesce(note, "none")` | `"none"` |
 | `isnull(note)` | `true` |
+| `price / nullif(stock, 0)` | `null` |
 | `note == null` | `type-mismatch` |
 
 ### Problems and errors
@@ -181,13 +183,13 @@ What is wrong is returned, never thrown: a reason code, a message that quotes th
 
 ### Functions
 
-29 functions, described in the [specification](./SPEC.md#functions):
+34 functions, described in the [specification](./SPEC.md#functions):
 
-- Choice: `if`, `isnull`, `coalesce`
+- Choice: `if`, `isnull`, `coalesce`, `nullif`
 - Numbers: `round`, `floor`, `ceil`, `abs`, `sqrt`, `exp`, `ln`, `log10`, `min`, `max`
-- Text: `length`, `upper`, `lower`, `trim`, `substring`, `replace`, `contains`, `startswith`, `endswith`
-- Lists: `sum`, `avg`, `count`, `join`, `includes`, `keys`
-- Conversion: `number`
+- Text: `length`, `upper`, `lower`, `trim`, `substring`, `right`, `find`, `replace`, `contains`, `startswith`, `endswith`
+- Lists: `sum`, `avg`, `count`, `join`, `includes`, `first`, `keys`
+- Conversion: `number`, `format`
 
 ## Limits
 
@@ -213,6 +215,7 @@ counted, so the size of a row is for the caller to bound.
 
 ## The same result everywhere
 
-Powers, exponents, logarithms and decimal rounding are computed by the library from basic operations
-the standard defines exactly, not by `Math`, so servers and browsers agree to the last digit. The one
-exception: `upper` and `lower` follow the Unicode version of the runtime.
+Everything but four forms gives the same result to the last digit on every server and browser: `+`,
+`-`, `*`, `/`, `%`, `sqrt`, `round`, `format`, comparisons, numbers in a text. `^`, `exp`, `ln` and
+`log10` use the `Math` of the runtime, so their last digit may differ between two runtimes: where it
+matters, round the result. `upper` and `lower` follow the Unicode version of the runtime.

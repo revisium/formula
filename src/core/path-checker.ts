@@ -1,12 +1,15 @@
 import {
   Failure,
   limitFailure,
-  nameText,
   originText,
+  pathText,
   stepText,
   type FormulaLimits,
   type Origin,
   type Path,
+  type PathStep,
+  type Place,
+  type Span,
   type WrittenStep,
 } from '../syntax';
 import {
@@ -23,7 +26,7 @@ import {
   type Walk,
 } from './evaluation';
 import { INTEGER, TEXT } from './functions';
-import { commonWalk, requireFit, type Checked } from './operation';
+import { commonWalk, ITEMS_HINT, requireFit, type Checked } from './operation';
 import {
   nameOfKind,
   type Facts,
@@ -53,7 +56,7 @@ export class PathChecker {
 
   constructor(
     private readonly path: Path,
-    private readonly types: TypeSource,
+    types: TypeSource,
     private readonly facts: Facts,
     private readonly limits: FormulaLimits,
   ) {
@@ -63,7 +66,7 @@ export class PathChecker {
     if (!type) {
       throw new Failure('unknown-context', NOWHERE[origin.kind]);
     }
-    const convert = conversionTo(type.kind);
+    const convert = this.conversionTo(type, path);
     this.start = ({ values }) => convert(values.read(origin));
     this.type = type;
     this.isNullable = type.nullable && !facts.has(this.text);
@@ -73,8 +76,8 @@ export class PathChecker {
   take(step: WrittenStep, inside: Checked | undefined): void {
     if (step.kind === 'field') {
       this.takeField(step, step.name);
-    } else if (inside) {
-      this.takeEntry(step, inside);
+    } else if (step.kind === 'entry' && inside) {
+      this.takeEntry(step, step.at, inside);
     } else {
       this.takeEach(step);
     }
@@ -89,30 +92,29 @@ export class PathChecker {
     const container = this.type;
     const { kind } = container;
     if (kind !== 'null' && !container.field) {
-      const hint = `write \`${this.text}["${name}"]\``;
-      throw this.refusal(
-        step,
-        'A field is read from an object',
-        kind === 'dictionary' ? hint : undefined,
-      );
+      const each = { kind: 'each' } as const;
+      const entry = { kind: 'entry', at: name } as const;
+      const instead = kind === 'dictionary' ? [entry] : [each, step];
+      throw this.refusal(step, 'fields', instead);
     }
     const type = kind === 'null' ? container : container.field?.(name);
     if (!type) {
-      const hint = this.isFieldOfRow(name)
-        ? `the row has one: \`@row${stepText(step)}\``
-        : undefined;
-      throw new Failure('unknown-field', undefined, { hint, span: step });
+      const isFirst = step === this.path.steps[0];
+      const isOwn = isFirst && this.path.origin.kind === 'own';
+      const instead = pathText(this.path.steps, { kind: 'row' });
+      throw new Failure('unknown-field', undefined, {
+        span: this.upTo(step),
+        ...(isOwn && { instead }),
+      });
     }
     this.go(step, type, (object) => readField(object as PlainObject, name));
   }
 
-  private isFieldOfRow(name: string): boolean {
-    const isFirst = this.path.origin.kind === 'own' && this.text === '';
-    const row = isFirst && this.types.typeOf({ kind: 'row' }, this.facts);
-    return !!row && row.field?.(name) !== undefined;
-  }
-
-  private takeEntry(step: WrittenStep, at: Checked): void {
+  private takeEntry(
+    step: WrittenStep,
+    written: string | number | null,
+    at: Checked,
+  ): void {
     const type = this.itemType(step);
     const isList = this.type.kind === 'list';
     if (this.type.kind !== 'null') {
@@ -120,15 +122,18 @@ export class PathChecker {
     }
     this.walk = commonWalk(this.walk, at);
     const nullable = { ...type, nullable: true };
+    const isFromEnd = typeof written === 'number' && written < 0;
     this.go(step, nullable, (container, evaluation) => {
       const key = at.evaluate(evaluation);
       evaluation.place = this.path;
       if (key === null) {
         return null;
       }
-      return Array.isArray(container)
-        ? readItem(container, fromEnd(container, key as number))
-        : readField(container as PlainObject, key as string);
+      if (!Array.isArray(container)) {
+        return readField(container as PlainObject, key as string);
+      }
+      const before = isFromEnd ? container.length : 0;
+      return readItem(container, before + (key as number));
     });
   }
 
@@ -139,7 +144,7 @@ export class PathChecker {
     if (this.walk.depth > this.limits.nestingDepth) {
       throw limitFailure('nestingDepth', this.limits);
     }
-    const convert = conversionTo(type.kind);
+    const convert = this.conversionTo(type, step);
     this.start = ({ item }) => convert(item);
     this.reads = [];
     this.type = type;
@@ -153,30 +158,46 @@ export class PathChecker {
     if (!this.type.item) {
       const name = step.kind === 'entry' ? step.at : null;
       const isField = this.type.kind === 'object' && typeof name === 'string';
-      throw this.refusal(
-        step,
-        'Brackets take an item of a list or a dictionary',
-        isField ? `write \`${this.text}.${nameText(name)}\`` : undefined,
-      );
+      const instead = isField ? [{ kind: 'field', name } as const] : [step];
+      throw this.refusal(step, 'items', instead);
     }
     return this.type.item();
   }
 
+  /** The path to the end of a step, reported at the step itself. */
+  private upTo({ start: at, end }: Span): Place {
+    return { start: this.path.start, end, at };
+  }
+
   private refusal(
-    { end }: WrittenStep,
-    message: string,
-    hint: string | undefined,
+    step: WrittenStep,
+    wanted: 'fields' | 'items',
+    meant: readonly PathStep[],
   ): Failure {
-    return new Failure(
-      'type-mismatch',
-      `${message}, this is ${nameOfKind(this.type.kind)}`,
-      { hint, span: { start: this.path.start, end } },
-    );
+    const { origin, steps } = this.path;
+    const message = `There are no ${wanted} in \`${this.text}\`, it is ${nameOfKind(this.type.kind)}`;
+    return new Failure('type-mismatch', message, {
+      span: { start: this.path.start, end: step.end },
+      hint: this.type.kind === 'list' ? ITEMS_HINT : undefined,
+      instead: pathText(
+        steps.flatMap((each) => (each === step ? meant : [each])),
+        origin,
+      ),
+    });
+  }
+
+  private conversionTo({ kind }: ValueType, step: Span): Conversion {
+    if (kind === 'unsupported') {
+      throw new Failure('unsupported-type', undefined, {
+        span: this.upTo(step),
+      });
+    }
+    return conversionTo(kind);
   }
 
   /** A step down from null gives null. */
   private go(step: WrittenStep, type: ValueType, read: Read): void {
-    const convert: Conversion = conversionTo(type.kind);
+    const convert = this.conversionTo(type, step);
     this.reads.push((container, evaluation) =>
       convert(read(container, evaluation)),
     );
@@ -200,8 +221,4 @@ export class PathChecker {
       return value;
     };
   }
-}
-
-function fromEnd(list: readonly unknown[], index: number): number {
-  return index < 0 ? list.length + index : index;
 }

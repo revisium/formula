@@ -30,12 +30,16 @@ export type LanguageCase = readonly [
   kind?: ExpectedKind,
 ];
 
+/** What a field is declared as, and what the row has there; absent from it without a value. */
+export type GivenField = readonly [type: FieldDescription, value?: unknown];
+
 export interface LanguageRule {
   readonly rule: string;
   /** What a reader of the documentation should know. */
   readonly explains: readonly string[];
   /** Marks a decision the language proposal left open. */
   readonly ruledByImplementer?: true;
+  readonly given?: Readonly<Record<string, GivenField>>;
   readonly fields?: Readonly<Record<string, FieldDescription>>;
   readonly data?: Readonly<Record<string, unknown>>;
   /** The field the formula computes; a field of the row when absent. */
@@ -56,156 +60,89 @@ const syntax = (at: number) => problem('syntax', at);
 const mismatch = (at = 0) => problem('type-mismatch', at);
 const arity = (at = 0) => problem('arity', at);
 
-const scalars = {
-  fields: {
-    n: 'integer',
-    m: 'integer',
-    big: 'integer',
-    a: 'number',
-    b: 'number',
-    zero: 'number',
-    name: 'text',
-    blank: 'text',
-    yes: 'boolean',
-    no: 'boolean',
-    noInteger: 'integer?',
-    noNumber: 'number?',
-    noText: 'text?',
-    noFlag: 'boolean?',
-    absent: 'number?',
-    list: ['number'],
-    size: { width: 'number' },
-    nested: { '?': { width: 'number' } },
-    rates: { '[*]': 'number' },
-  },
-  data: {
-    n: 7,
-    m: 2,
-    big: Number.MAX_SAFE_INTEGER,
-    a: 7.5,
-    b: 2.5,
-    zero: 0,
-    name: 'Ann',
-    blank: '',
-    yes: true,
-    no: false,
-    noInteger: null,
-    noNumber: null,
-    noText: null,
-    noFlag: null,
-    list: [1, 2],
-    size: { width: 5 },
-    nested: null,
-    rates: { usd: 1 },
-  },
-} satisfies Partial<LanguageRule>;
-
-const shop = {
-  fields: {
-    title: 'text',
-    rate: 'number',
-    pick: 'integer',
-    noIndex: 'integer?',
-    key: 'text',
-    noKey: 'text?',
-    'unit-price': 'number',
-    цена: 'number',
-    in: 'number',
-    max: 'number',
-    items: [
-      {
-        name: 'text',
-        price: 'number?',
-        qty: 'integer',
-        sold: 'boolean',
-        tags: ['text'],
-        rates: { '[*]': 'number' },
-        owner: { '?': { name: 'text', tags: ['text'] } },
-      },
-    ],
-    orders: [{ no: 'integer', items: [{ amount: 'integer' }] }],
-    tags: ['text'],
-    scores: ['integer'],
-    flags: ['boolean'],
-    gaps: ['number?'],
-    textGaps: ['text?'],
-    empty: ['number'],
-    matrix: [['integer']],
-    rates: { '[*]': 'number' },
-    labels: { '[*]': 'text' },
-    products: { '[*]': { price: 'number', batches: [{ qty: 'integer' }] } },
-    groups: { '[*]': ['integer'] },
-    i18n: { '[*]': { '[*]': 'text' } },
-    owner: { name: 'text', address: { city: 'text' } },
-    lostOwner: { '?': { name: 'text', tags: ['text'] } },
-    lostList: { '?': ['number'] },
-    lostRates: { '?': { '[*]': 'number' } },
-  },
-  data: {
-    title: 'Shop',
-    rate: 2,
-    pick: 1,
-    noIndex: null,
-    key: 'usd',
-    noKey: null,
-    'unit-price': 9.5,
-    цена: 3,
-    in: 4,
-    max: 5,
-    items: [
-      {
-        name: 'pen',
-        price: 10,
-        qty: 1,
-        sold: true,
-        tags: ['x', 'y'],
-        rates: { usd: 1, eur: 2 },
-        owner: { name: 'Ann', tags: ['p'] },
-      },
-      {
-        name: 'cup',
-        price: null,
-        qty: 2,
-        sold: false,
-        tags: ['z'],
-        rates: { usd: 3 },
-        owner: null,
-      },
-      {
-        name: 'bag',
-        price: 30,
-        qty: 3,
-        sold: false,
-        tags: [],
-        rates: {},
-        owner: { name: 'Bob', tags: ['q', 'r'] },
-      },
-    ],
-    orders: [
-      { no: 1, items: [{ amount: 1 }, { amount: 2 }] },
-      { no: 2, items: [{ amount: 3 }] },
-      { no: 3, items: [] },
-    ],
-    tags: ['new', 'sale'],
-    scores: [3, 1, 2],
-    flags: [true, false],
-    gaps: [1, null, 3],
-    textGaps: ['a', null, 'b'],
-    empty: [],
-    matrix: [[1, 2], [3], []],
-    rates: { usd: 1, eur: 2, EUR: 4 },
-    labels: { b: 'second', a: 'first' },
-    products: {
-      pen: { price: 5, batches: [{ qty: 1 }, { qty: 2 }] },
-      cup: { price: 7, batches: [] },
+/** Nested samples that several rules share, by the name of the field. */
+const list: GivenField = [['number'], [1, 2]];
+const size: GivenField = [{ width: 'number' }, { width: 5 }];
+const nested: GivenField = [{ '?': { width: 'number' } }, null];
+const usdRate: GivenField = [{ '[*]': 'number' }, { usd: 1 }];
+const owner: GivenField = [
+  { name: 'text', address: { city: 'text' } },
+  { name: 'Ann', address: { city: 'Riga' } },
+];
+const items: GivenField = [
+  [
+    {
+      name: 'text',
+      price: 'number?',
+      qty: 'integer',
+      sold: 'boolean',
+      tags: ['text'],
+      rates: { '[*]': 'number' },
+      owner: { '?': { name: 'text', tags: ['text'] } },
     },
-    groups: { b: [3], a: [1, 2] },
-    i18n: { en: { title: 'Hi' }, lv: { title: 'Sveiki' } },
-    owner: { name: 'Ann', address: { city: 'Riga' } },
-    lostOwner: null,
-    lostRates: null,
+  ],
+  [
+    {
+      name: 'pen',
+      price: 10,
+      qty: 1,
+      sold: true,
+      tags: ['x', 'y'],
+      rates: { usd: 1, eur: 2 },
+      owner: { name: 'Ann', tags: ['p'] },
+    },
+    {
+      name: 'cup',
+      price: null,
+      qty: 2,
+      sold: false,
+      tags: ['z'],
+      rates: { usd: 3 },
+      owner: null,
+    },
+    {
+      name: 'bag',
+      price: 30,
+      qty: 3,
+      sold: false,
+      tags: [],
+      rates: {},
+      owner: { name: 'Bob', tags: ['q', 'r'] },
+    },
+  ],
+];
+const lostOwner: GivenField = [{ '?': { name: 'text', tags: ['text'] } }, null];
+const orders: GivenField = [
+  [{ no: 'integer', items: [{ amount: 'integer' }] }],
+  [
+    { no: 1, items: [{ amount: 1 }, { amount: 2 }] },
+    { no: 2, items: [{ amount: 3 }] },
+    { no: 3, items: [] },
+  ],
+];
+const tags: GivenField = [['text'], ['new', 'sale']];
+const scores: GivenField = [['integer'], [3, 1, 2]];
+const empty: GivenField = [['number'], []];
+const matrix: GivenField = [[['integer']], [[1, 2], [3], []]];
+const lostList: GivenField = [{ '?': ['number'] }];
+const rates: GivenField = [{ '[*]': 'number' }, { usd: 1, eur: 2, EUR: 4 }];
+const products: GivenField = [
+  { '[*]': { price: 'number', batches: [{ qty: 'integer' }] } },
+  {
+    pen: { price: 5, batches: [{ qty: 1 }, { qty: 2 }] },
+    cup: { price: 7, batches: [] },
   },
-} satisfies Partial<LanguageRule>;
+];
+const groups: GivenField = [{ '[*]': ['integer'] }, { b: [3], a: [1, 2] }];
+const i18n: GivenField = [
+  { '[*]': { '[*]': 'text' } },
+  { en: { title: 'Hi' }, lv: { title: 'Sveiki' } },
+];
+const lostRates: GivenField = [{ '?': { '[*]': 'number' } }, null];
+const gaps: GivenField = [['number?'], [1, null, 3]];
+const labels: GivenField = [{ '[*]': 'text' }, { b: 'second', a: 'first' }];
+const flags: GivenField = [['boolean'], [true, false]];
+const textGaps: GivenField = [['text?'], ['a', null, 'b']];
 
 const nesting = {
   fields: {
@@ -321,7 +258,18 @@ const syntaxRules: readonly LanguageRule[] = [
       'It is the only way to join text, and the only place where a value becomes text: a number is written with the fewest digits that read back as the same number.',
       'A null value makes the whole text null; an object, a list and `null` itself are refused.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      no: ['boolean', false],
+      noText: ['text?', null],
+      list,
+      size,
+    },
     cases: [
       ['"{name} has {n}"', 'Ann has 7', 'text'],
       ['"{ n + 1 }"', '8', 'text'],
@@ -354,7 +302,14 @@ const syntaxRules: readonly LanguageRule[] = [
       'A plain name has Latin letters, digits and `_`. Any other name, and a reserved word, stands in backticks: `` `unit-price` ``.',
       'Reserved words are `true` `false` `null` `and` `or` `not` `in` `is` `where`. A field may have the name of a function.',
     ],
-    ...shop,
+    given: {
+      rate: ['number', 2],
+      'unit-price': ['number', 9.5],
+      цена: ['number', 3],
+      in: ['number', 4],
+      max: ['number', 5],
+      owner,
+    },
     cases: [
       ['`unit-price` * 2', 19],
       ['"{`unit-price`}"', '9.5'],
@@ -412,7 +367,15 @@ const syntaxRules: readonly LanguageRule[] = [
     explains: [
       'The offset tells where. What other languages have gets a message with the form to write: `&&`, `||`, `!x`, `? :`, `??`, `=`.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      m: ['integer', 2],
+      yes: ['boolean', true],
+      no: ['boolean', false],
+      noText: ['text?', null],
+      list,
+      size,
+    },
     cases: [
       ['', syntax(0)],
       ['  ', syntax(0)],
@@ -438,6 +401,10 @@ const syntaxRules: readonly LanguageRule[] = [
       ['/n', syntax(0)],
       ['#index', syntax(0)],
       ['n; m', syntax(1)],
+      ['+n', syntax(0)],
+      ['n ** 2', syntax(3)],
+      ['n === 7', syntax(4)],
+      ["['n']", syntax(0)],
     ],
   },
 ];
@@ -449,7 +416,7 @@ const pathRules: readonly LanguageRule[] = [
       'A name is a field of the object the formula is in; a dot goes inside an object. Every name is checked when the formula is saved.',
       'An object itself is not a value: only `isnull` and `count` take it.',
     ],
-    ...shop,
+    given: { title: ['text', 'Shop'], items, owner, lostOwner },
     cases: [
       ['title', 'Shop', 'text'],
       ['owner.address.city', 'Riga', 'text'],
@@ -469,15 +436,34 @@ const pathRules: readonly LanguageRule[] = [
   {
     rule: 'Items of a list',
     explains: [
-      'Brackets take an item by its whole index from 0, or from the end when it is negative. There may be no such item, so the result may always be null.',
+      'Brackets take an item by its whole index from 0; `[-n]`, a minus and a number and nothing else, takes the n-th item from the end.',
+      'A computed index never counts from the end: below 0, or past the end, there is no item. So the result may always be null.',
     ],
-    ...shop,
+    given: {
+      rate: ['number', 2],
+      pick: ['integer', 1],
+      noIndex: ['integer?', null],
+      items,
+      orders,
+      tags,
+      scores,
+      empty,
+      matrix,
+      lostList,
+    },
     cases: [
       ['tags[0]', 'new', 'text?'],
       ['tags[-1]', 'sale', 'text?'],
       ['tags[-2]', 'new'],
       ['tags[2]', null],
       ['tags[-3]', null],
+      ['tags[ - 1 ]', 'sale'],
+      ['tags[(-1)]', null],
+      ['tags[-(1)]', null],
+      ['tags[-pick]', null],
+      ['tags[pick - 2]', null],
+      ['tags[0 - 1]', null],
+      ['sum(scores[scores[*] - 2])', 4],
       ['tags[pick]', 'sale'],
       ['tags[pick - 1]', 'new'],
       ['tags[noIndex]', null],
@@ -501,7 +487,17 @@ const pathRules: readonly LanguageRule[] = [
       'Brackets take an entry by its key, written or computed. There may be no such key, so the result may always be null.',
       'A dictionary is not an object: `rates.usd` is refused with the right form.',
     ],
-    ...shop,
+    given: {
+      title: ['text', 'Shop'],
+      key: ['text', 'usd'],
+      noKey: ['text?', null],
+      items,
+      rates,
+      products,
+      groups,
+      i18n,
+      lostRates,
+    },
     cases: [
       ['rates["usd"]', 1, 'number?'],
       ['rates["EUR"]', 4],
@@ -674,11 +670,48 @@ const pathRules: readonly LanguageRule[] = [
     ],
   },
   {
+    rule: 'A list as the whole row',
+    explains: [
+      'A row is an object: the place of a formula goes from a field of it, so `[*].total` is no place.',
+    ],
+    ruledByImplementer: true,
+    given: { v: ['number', 1] },
+    field: '[*].total',
+    cases: [['v * 2', problem('invalid-input')]],
+  },
+  {
+    rule: 'A field formulas cannot read',
+    explains: [
+      'The types may declare a field as `unsupported`: it is there, and reading it in any way is refused.',
+    ],
+    ruledByImplementer: true,
+    given: {
+      file: ['unsupported', {}],
+      docs: [[{ body: 'unsupported', size: 'integer' }], [{ size: 3 }]],
+      any: [['unsupported'], []],
+      extra: [{ '[*]': 'unsupported' }, {}],
+    },
+    cases: [
+      ['file', problem('unsupported-type')],
+      ['1 + file', problem('unsupported-type', 4)],
+      ['file.name', problem('unsupported-type')],
+      ['isnull(file)', problem('unsupported-type', 7)],
+      ['@row.file', problem('unsupported-type', 5)],
+      ['docs[0].body', problem('unsupported-type', 8)],
+      ['docs[0].size', 3],
+      ['count(docs[*].body)', problem('unsupported-type', 14)],
+      ['any[0]', problem('unsupported-type', 3)],
+      ['count(any[*])', problem('unsupported-type', 9)],
+      ['extra["a"]', problem('unsupported-type', 5)],
+      ['isnull(any)', false],
+    ],
+  },
+  {
     rule: 'Rows of other tables',
     explains: [
       '`@referrers(orders.customer)` is the list of the rows whose field links to this row. Plain data has no other tables, so it is refused here; a host that has them answers it.',
     ],
-    ...shop,
+    given: { orders },
     cases: [
       [
         'sum(@referrers(orders.customer)[*].amount)',
@@ -703,7 +736,12 @@ const kindRules: readonly LanguageRule[] = [
       'A whole number is a number known to have no fraction, and is taken wherever a number is. `+ - * %`, `abs`, `min`, `max` and `sum` keep it; `/` and `^` do not.',
       'A whole result beyond 9007199254740991 is an error: whole numbers stop being exact there.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      m: ['integer', 2],
+      big: ['integer', Number.MAX_SAFE_INTEGER],
+      a: ['number', 7.5],
+    },
     cases: [
       ['n + m', 9, 'integer'],
       ['n - m', 5, 'integer'],
@@ -730,7 +768,14 @@ const kindRules: readonly LanguageRule[] = [
       'It takes numbers only. Whatever is not a finite number is an error; there is no minus zero.',
       '`%` has the sign of the divisor, so `x % 7` is always from 0 to 6.',
     ],
-    ...scalars,
+    given: {
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      list,
+    },
     cases: [
       ['a + b', 10, 'number'],
       ['a - b', 5],
@@ -747,7 +792,8 @@ const kindRules: readonly LanguageRule[] = [
       ['-6 % 2', 0],
       ['5.5 % 2', 1.5],
       ['0 ^ 0', 1],
-      ['4 ^ 0.5', 2],
+      ['2 ^ 10', 1024],
+      ['round(4 ^ 0.5, 10)', 2],
       ['(-8) ^ (1 / 3)', error('non-finite', 5)],
       ['0 ^ -1', error('non-finite', 2)],
       ['1 / zero', error('division-by-zero', 2)],
@@ -770,7 +816,16 @@ const kindRules: readonly LanguageRule[] = [
       'Two numbers, two texts or two true/false values are equal or not; numbers and texts have an order. Nothing is converted.',
       'Texts go in the order of Unicode characters: `"B" < "a"`, `"10" < "9"`.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      m: ['integer', 2],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      no: ['boolean', false],
+      list,
+    },
     cases: [
       ['n == 7', true, 'boolean'],
       ['n == 7.0', true],
@@ -802,7 +857,14 @@ const kindRules: readonly LanguageRule[] = [
       '`and`, `or` and `not` take true/false only. The right side is not computed when the left one decides.',
       'A null side matters only when the other one does not decide.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      no: ['boolean', false],
+      noFlag: ['boolean?', null],
+    },
     cases: [
       ['yes and yes', true, 'boolean'],
       ['yes and no', false],
@@ -834,7 +896,14 @@ const nullRules: readonly LanguageRule[] = [
       'A field that is null or absent makes every operator and function give null. The exceptions are `isnull`, `coalesce`, `and`, `or`, `if` and the aggregates.',
       'All operands are computed, from the left, so an error counts more than a null.',
     ],
-    ...scalars,
+    given: {
+      a: ['number', 7.5],
+      zero: ['number', 0],
+      noNumber: ['number?', null],
+      noText: ['text?', null],
+      absent: ['number?'],
+      nested,
+    },
     cases: [
       ['noNumber', null, 'number?'],
       ['absent', null, 'number?'],
@@ -859,11 +928,11 @@ const nullRules: readonly LanguageRule[] = [
     explains: [
       '`null` may be written only as a result of `if`. To test for it there is `isnull`.',
     ],
-    ...scalars,
+    given: { yes: ['boolean', true], noText: ['text?', null] },
     cases: [
       ['if(yes, null, 1)', null, 'integer?'],
       ['if(yes, 1, null)', 1, 'integer?'],
-      ['noText == null', mismatch()],
+      ['noText == null', mismatch(10)],
       ['null != noText', mismatch()],
       ['null', mismatch()],
       ['1 + null', mismatch(4)],
@@ -878,7 +947,7 @@ const nullRules: readonly LanguageRule[] = [
     rule: 'An if with nothing but null',
     explains: ['It is allowed, gives null and fits a field of any kind.'],
     ruledByImplementer: true,
-    ...scalars,
+    given: { yes: ['boolean', true] },
     cases: [['if(yes, null, null)', null, 'null?']],
   },
   {
@@ -887,7 +956,13 @@ const nullRules: readonly LanguageRule[] = [
       'The result tells whether it may be null. What a condition has made sure of holds where the condition leads: after `isnull(x)` was false, `x` is not null.',
       'After `@index == 0` was false there is an item before this one.',
     ],
-    ...scalars,
+    given: {
+      yes: ['boolean', true],
+      noNumber: ['number?', null],
+      noText: ['text?', null],
+      list,
+      nested,
+    },
     cases: [
       ['if(isnull(noText), "", noText)', '', 'text'],
       ['if(not isnull(noText), noText, "")', '', 'text'],
@@ -900,6 +975,7 @@ const nullRules: readonly LanguageRule[] = [
       ['if(isnull(noText), 0, isnull(noNumber), 1, noNumber)', 0, 'number'],
       ['if(isnull(noText) and yes, "", noText)', '', 'text?'],
       ['if(isnull(nested), 0, nested.width)', 0, 'number'],
+      ['if(isnull(list[5]), 0, list[5])', 0, 'number'],
     ],
   },
 ];
@@ -912,7 +988,15 @@ const listRules: readonly LanguageRule[] = [
       'Every operator and function works this way. Items that are null are skipped.',
       'Several `[*]` in one path walk all the items of all the lists.',
     ],
-    ...shop,
+    given: {
+      rate: ['number', 2],
+      pick: ['integer', 1],
+      items,
+      orders,
+      tags,
+      scores,
+      matrix,
+    },
     cases: [
       ['sum(items[*].price)', 40, 'number'],
       ['sum(items[*].qty)', 6, 'integer'],
@@ -942,7 +1026,7 @@ const listRules: readonly LanguageRule[] = [
   {
     rule: 'Conditional aggregates',
     explains: ['A condition goes into `if`: 0 or null leaves an item out.'],
-    ...shop,
+    given: { items },
     cases: [
       ['sum(if(items[*].sold, items[*].price, 0))', 10, 'number'],
       ['sum(if(items[*].qty > 1, 1, 0))', 2, 'integer'],
@@ -958,7 +1042,7 @@ const listRules: readonly LanguageRule[] = [
     explains: [
       'All the `[*]` of one expression must be written with the same list before them; `keys(rates)` goes with `rates[*]`.',
     ],
-    ...shop,
+    given: { items, orders, scores },
     cases: [
       ['sum(items[*].qty * scores[*])', problem('mixed-lists', 19)],
       [
@@ -980,7 +1064,7 @@ const listRules: readonly LanguageRule[] = [
     explains: [
       'Only in the list of an aggregate. An aggregate takes nothing else: a list is written with `[*]`.',
     ],
-    ...shop,
+    given: { rate: ['number', 2], items, tags, scores, gaps, rates, lostList },
     cases: [
       ['scores[*]', problem('not-scalar')],
       ['scores[*] + 1', problem('not-scalar')],
@@ -1002,7 +1086,7 @@ const listRules: readonly LanguageRule[] = [
     explains: [
       'A list or a dictionary that is null or absent has no items. Of no items `sum` and `count` give 0, `join` an empty text, the others null.',
     ],
-    ...shop,
+    given: { empty, lostOwner, lostList, lostRates },
     cases: [
       ['sum(empty[*])', 0, 'number'],
       ['sum(lostList[*])', 0],
@@ -1022,7 +1106,7 @@ const listRules: readonly LanguageRule[] = [
       'It is computed once for all the items, and not at all when there are none.',
     ],
     ruledByImplementer: true,
-    ...shop,
+    given: { scores, empty },
     cases: [
       ['sum(empty[*] * (1 / 0))', 0],
       ['sum(scores[*] * (1 / 0))', error('division-by-zero', 19)],
@@ -1033,7 +1117,7 @@ const listRules: readonly LanguageRule[] = [
     explains: [
       'Entries go in the order of their keys, by Unicode characters: databases do not keep the order of the data.',
     ],
-    ...shop,
+    given: { items, tags, rates, labels, products, groups, i18n, owner },
     cases: [
       ['join(keys(rates), ",")', 'EUR,eur,usd', 'text'],
       ['join("{keys(rates)}={rates[*]}", ",")', 'EUR=4,eur=2,usd=1'],
@@ -1058,17 +1142,16 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Names are lowercase. A name that is not known is answered with the nearest one, a wrong number of arguments with the way to call it.',
     ],
-    ...scalars,
+    given: { name: ['text', 'Ann'] },
     cases: [
       ['none(1)', problem('unknown-function')],
+      ['max (1, 2)', 2],
+      ['NOT(true)', problem('unknown-function')],
       ['Upper(name)', problem('unknown-function')],
       ['1 + uper(name)', problem('unknown-function', 4)],
-      ['text(n)', problem('unknown-function')],
       ['left(name, 1)', problem('unknown-function')],
-      ['right(name, 1)', problem('unknown-function')],
-      ['sign(n)', problem('unknown-function')],
-      ['concat(name, name)', problem('unknown-function')],
       ['constructor(1)', problem('unknown-function')],
+      ['days("2026-01-01")', problem('unknown-function')],
       ['abs()', arity()],
       ['abs(1, 2)', arity()],
     ],
@@ -1079,7 +1162,17 @@ const functionRules: readonly LanguageRule[] = [
       'Takes a condition and a value, as many times as needed, and a last value for when no condition is true. Only the chosen value is computed.',
       'A null condition gives null at once.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      no: ['boolean', false],
+      noText: ['text?', null],
+      noFlag: ['boolean?', null],
+      list,
+    },
     cases: [
       ['if(yes, 1, 2)', 1, 'integer'],
       ['if(no, 1, 2)', 2],
@@ -1104,7 +1197,16 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Never null itself. Takes an object, a list or a dictionary too.',
     ],
-    ...scalars,
+    given: {
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      blank: ['text', ''],
+      noNumber: ['number?', null],
+      noText: ['text?', null],
+      list,
+      nested,
+      rates: usdRate,
+    },
     cases: [
       ['isnull(noText)', true, 'boolean'],
       ['isnull(name)', false],
@@ -1120,7 +1222,14 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'coalesce',
     explains: ['The first value that is not null; the rest is not computed.'],
-    ...scalars,
+    given: {
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      noInteger: ['integer?', null],
+      noNumber: ['number?', null],
+      noText: ['text?', null],
+      nested,
+    },
     cases: [
       ['coalesce(noText, "x")', 'x', 'text'],
       ['coalesce(name, "x")', 'Ann'],
@@ -1134,17 +1243,56 @@ const functionRules: readonly LanguageRule[] = [
     ],
   },
   {
+    rule: 'nullif',
+    explains: [
+      'The value, or null when it equals the second one: `coalesce(nullif(note, ""), "none")`.',
+    ],
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      zero: ['number', 0],
+      name: ['text', 'Ann'],
+      blank: ['text', ''],
+      yes: ['boolean', true],
+      noText: ['text?', null],
+      list,
+    },
+    cases: [
+      ['nullif(n, 0)', 7, 'integer?'],
+      ['nullif(n, 7)', null],
+      ['nullif(n, 7.0)', null, 'number?'],
+      ['nullif(name, "")', 'Ann', 'text?'],
+      ['nullif(blank, "")', null],
+      ['nullif(yes, false)', true, 'boolean?'],
+      ['coalesce(nullif(blank, ""), name)', 'Ann', 'text'],
+      ['1 / nullif(zero, 0)', null, 'number?'],
+      ['nullif(noText, "a")', null],
+      ['nullif(name, noText)', null],
+      ['nullif(name, 1)', mismatch(13)],
+      ['nullif(list, 1)', mismatch(7)],
+      ['nullif(name)', arity()],
+    ],
+  },
+  {
     rule: 'round',
     explains: [
       'A half goes away from zero, by the decimal digits the number is written with: `round(1.005, 2)` is 1.01. Without digits the result is whole.',
       'Digits go from -15 to 15.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      name: ['text', 'Ann'],
+      noInteger: ['integer?', null],
+      noNumber: ['number?', null],
+    },
     cases: [
       ['round(2.5)', 3, 'integer'],
       ['round(-2.5)', -3],
       ['round(2.4)', 2],
       ['round(-0.4)', 0],
+      ['round(-0.5)', -1],
+      ['round(1.45, 1)', 1.5],
       ['round(1.005, 2)', 1.01, 'number'],
       ['round(-1.005, 2)', -1.01],
       ['round(1234, -2)', 1200, 'number'],
@@ -1166,7 +1314,12 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'The whole number below, the whole number above, and the number without its sign.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      noNumber: ['number?', null],
+    },
     cases: [
       ['floor(1.5)', 1, 'integer'],
       ['floor(-1.5)', -2],
@@ -1188,18 +1341,23 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'sqrt, exp, ln, log10',
     explains: [
-      'The square root, the power of e, the natural and the decimal logarithm; the same to the last digit on every runtime.',
+      'The square root, the power of e, the natural and the decimal logarithm. The last digit of `^`, `exp`, `ln` and `log10` may differ between runtimes: where it matters, round.',
     ],
-    ...scalars,
+    given: {
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      noNumber: ['number?', null],
+      list,
+    },
     cases: [
       ['sqrt(16)', 4, 'number'],
       ['sqrt(2)', Math.SQRT2],
       ['sqrt(-1)', error('non-finite')],
       ['exp(0)', 1, 'number'],
-      ['exp(1)', 2.7182818284590455],
+      ['round(exp(1), 10)', 2.7182818285],
       ['exp(710)', error('non-finite')],
       ['ln(1)', 0, 'number'],
-      ['ln(exp(1))', 1],
+      ['round(ln(10), 10)', 2.302585093],
       ['ln(0)', error('non-finite')],
       ['ln(-1)', error('non-finite')],
       ['log10(1000)', 3, 'number'],
@@ -1221,7 +1379,14 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'min and max of numbers',
     explains: ['Two numbers or more; null when any of them is null.'],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      name: ['text', 'Ann'],
+      noNumber: ['number?', null],
+      list,
+    },
     cases: [
       ['min(3, 1, 2)', 1, 'integer'],
       ['max(3, 1, 2)', 3, 'integer'],
@@ -1240,7 +1405,12 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Counts the Unicode characters of a text. The items of a list are counted by `count`.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      name: ['text', 'Ann'],
+      noText: ['text?', null],
+      list,
+    },
     cases: [
       ['length(name)', 3, 'integer'],
       ['length("")', 0],
@@ -1256,10 +1426,17 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Letters change without regard to a language; `trim` removes white space around the text.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      yes: ['boolean', true],
+      noText: ['text?', null],
+    },
     cases: [
       ['upper("straße")', 'STRASSE', 'text'],
       ['lower("ĀB")', 'āb', 'text'],
+      ['lower("İ")', 'i̇'],
       [String.raw`trim(" \n a b\t")`, 'a b', 'text'],
       ['upper("")', ''],
       ['upper(noText)', null, 'text?'],
@@ -1276,28 +1453,86 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'substring',
     explains: [
-      'So many characters from a position, counted from 0, or from the end when it is negative. The part of it outside of the text is empty.',
+      'So many characters from a position counted from 0, or all to the end of the text. A position below 0 is taken for 0; the part outside of the text is empty.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      name: ['text', 'Ann'],
+      noInteger: ['integer?', null],
+      noText: ['text?', null],
+    },
     cases: [
       ['substring("formula", 0, 4)', 'form', 'text'],
       ['substring("formula", 2, 3)', 'rmu'],
-      ['substring("formula", -3, 3)', 'ula'],
-      ['substring("formula", -3, 2)', 'ul'],
+      ['substring("formula", 3)', 'mula', 'text'],
+      ['substring("formula", -3)', 'formula'],
+      ['substring("formula", 7)', ''],
       ['substring("formula", 5, 9)', 'la'],
       ['substring("formula", 7, 1)', ''],
       ['substring("formula", 0, 0)', ''],
       ['substring("formula", 0, -1)', ''],
-      ['substring("abc", -5, 3)', 'a'],
-      ['substring("abc", -5, 1)', ''],
+      ['substring("abc", -5, 2)', 'ab'],
       ['substring("a😀b", 1, 1)', '😀'],
-      ['substring("a😀b", -2, 1)', '😀'],
+      ['substring("a😀b", 2)', 'b'],
       ['substring(noText, 0, 1)', null, 'text?'],
       ['substring(name, noInteger, 1)', null],
       ['substring(name, 0, noInteger)', null],
       ['substring(name, 0.5, 1)', mismatch(16)],
       ['substring(n, 0, 1)', mismatch(10)],
-      ['substring(name, 0)', arity()],
+      ['substring(name)', arity()],
+    ],
+  },
+  {
+    rule: 'right',
+    explains: ['The last characters of a text, all of a shorter one.'],
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      name: ['text', 'Ann'],
+      noInteger: ['integer?', null],
+      noText: ['text?', null],
+    },
+    cases: [
+      ['right("formula", 3)', 'ula', 'text'],
+      ['right("abc", 3)', 'abc'],
+      ['right("abc", 5)', 'abc'],
+      ['right("abc", 0)', ''],
+      ['right("abc", -1)', ''],
+      ['right("a😀b", 2)', '😀b'],
+      ['right(noText, 1)', null, 'text?'],
+      ['right(name, noInteger)', null],
+      ['right(name, 0.5)', mismatch(12)],
+      ['right(n, 1)', mismatch(6)],
+      ['right(name)', arity()],
+    ],
+  },
+  {
+    rule: 'find',
+    explains: [
+      'The position of the first occurrence, counted from 0 in Unicode characters; null when there is none. An empty text is found at 0.',
+    ],
+    given: {
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      name: ['text', 'Ann'],
+      noText: ['text?', null],
+    },
+    cases: [
+      ['find("banana", "an")', 1, 'integer?'],
+      ['find("banana", "b")', 0],
+      ['find("😀a", "a")', 1],
+      ['find("banana", "x")', null],
+      ['find("a", "ab")', null],
+      ['find("banana", "")', 0],
+      ['find("", "")', 0],
+      ['substring("ann@x.lv", find("ann@x.lv", "@") + 1)', 'x.lv', 'text?'],
+      ['find(noText, "a")', null],
+      ['find(name, noText)', null],
+      ['find(name, 1)', mismatch(11)],
+      ['find(name)', arity()],
     ],
   },
   {
@@ -1305,7 +1540,12 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Replaces every occurrence, taken literally. An empty text to find changes nothing.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      b: ['number', 2.5],
+      noText: ['text?', null],
+    },
     cases: [
       ['replace("a-b-c", "-", "+")', 'a+b+c', 'text'],
       ['replace("aaa", "aa", "b")', 'ba'],
@@ -1324,7 +1564,14 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Letters must be of the same case. An empty text is found in any.',
     ],
-    ...scalars,
+    given: {
+      n: ['integer', 7],
+      a: ['number', 7.5],
+      name: ['text', 'Ann'],
+      yes: ['boolean', true],
+      noText: ['text?', null],
+      list,
+    },
     cases: [
       ['contains(name, "nn")', true, 'boolean'],
       ['contains(name, "NN")', false],
@@ -1350,13 +1597,24 @@ const functionRules: readonly LanguageRule[] = [
   },
   {
     rule: 'number',
-    explains: ['Reads a number written as in JSON; anything else is an error.'],
-    ...scalars,
+    explains: [
+      'Reads digits with a minus before and a fraction and an exponent after, and nothing else; zeros may stand first. Anything else is an error.',
+    ],
+    given: {
+      n: ['integer', 7],
+      name: ['text', 'Ann'],
+      noText: ['text?', null],
+    },
     cases: [
       ['number("12.5")', 12.5, 'number'],
       ['number("-1e3")', -1000],
       ['number("-0")', 0],
+      ['number("09")', 9],
+      ['number("-007.50")', -7.5],
       ['number("")', error('invalid-value')],
+      ['number("+1")', error('invalid-value')],
+      ['number("1.")', error('invalid-value')],
+      ['number(".5")', error('invalid-value')],
       ['number(" 1")', error('invalid-value')],
       ['number("0x10")', error('invalid-value')],
       ['number("1,5")', error('invalid-value')],
@@ -1368,9 +1626,56 @@ const functionRules: readonly LanguageRule[] = [
     ],
   },
   {
+    rule: 'A number read back from a text',
+    explains: [
+      'What a text shows of a number, `number` reads: the plus of `1e+21` too, though no other plus.',
+    ],
+    ruledByImplementer: true,
+    cases: [['number("{1e21}")', 1e21, 'number']],
+  },
+  {
+    rule: 'format',
+    explains: [
+      'The number rounded as by `round`, as plain text with exactly so many digits after the point: no exponent, no minus zero.',
+      'Digits go from 0 to 15.',
+    ],
+    given: {
+      n: ['integer', 7],
+      m: ['integer', 2],
+      a: ['number', 7.5],
+      name: ['text', 'Ann'],
+      noInteger: ['integer?', null],
+      noNumber: ['number?', null],
+    },
+    cases: [
+      ['format(9.5, 2)', '9.50', 'text'],
+      ['format(n, 2)', '7.00'],
+      ['format(1.005, 2)', '1.01'],
+      ['format(2.5, 0)', '3'],
+      ['format(-2.5, 0)', '-3'],
+      ['format(-0.001, 2)', '0.00'],
+      ['format(-0.005, 2)', '-0.01'],
+      ['format(0.05, 1)', '0.1'],
+      ['format(1e21, 2)', '1000000000000000000000.00'],
+      ['format(1e-7, 2)', '0.00'],
+      ['format(1e-7, 10)', '0.0000001000'],
+      ['format(1.5, 15)', '1.500000000000000'],
+      ['format(a, m)', '7.50'],
+      ['format(noNumber, 2)', null, 'text?'],
+      ['format(1.5, noInteger)', null],
+      ['format(1.5, 16)', problem('invalid-value', 12)],
+      ['format(1.5, -1)', problem('invalid-value', 12)],
+      ['format(1.5, m - 3)', error('invalid-value')],
+      ['format(1.5, 0.5)', mismatch(12)],
+      ['format(name, 2)', mismatch(7)],
+      ['format(1.5)', arity()],
+      ['format(1.5, 2, ",")', arity()],
+    ],
+  },
+  {
     rule: 'sum and avg',
     explains: ['Null items are skipped, in the average too.'],
-    ...shop,
+    given: { tags, scores, flags, gaps },
     cases: [
       ['sum(scores[*])', 6, 'integer'],
       ['sum(gaps[*])', 4, 'number'],
@@ -1389,7 +1694,7 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'min and max of a list',
     explains: ['Null items are skipped.'],
-    ...shop,
+    given: { items, tags, scores, gaps },
     cases: [
       ['min(scores[*])', 1, 'integer?'],
       ['max(scores[*])', 3, 'integer?'],
@@ -1404,7 +1709,7 @@ const functionRules: readonly LanguageRule[] = [
     explains: [
       'Counts the items that are not null, of any kind but true/false: that would count the items that have an answer, not those where it is true.',
     ],
-    ...shop,
+    given: { items, tags, flags, gaps, matrix, rates },
     cases: [
       ['count(items[*])', 3, 'integer'],
       ['count(gaps[*])', 2],
@@ -1421,7 +1726,7 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'join',
     explains: ['Puts the separator between the texts of a list.'],
-    ...shop,
+    given: { noKey: ['text?', null], tags, scores, textGaps },
     cases: [
       ['join(tags[*], ", ")', 'new, sale', 'text'],
       ['join(textGaps[*], "-")', 'a-b'],
@@ -1435,7 +1740,7 @@ const functionRules: readonly LanguageRule[] = [
   {
     rule: 'includes',
     explains: ['Whether an item equals the value. Null items never do.'],
-    ...shop,
+    given: { noKey: ['text?', null], items, tags, scores, flags, gaps, rates },
     cases: [
       ['includes(tags[*], "sale")', true, 'boolean'],
       ['includes(tags[*], "SALE")', false],
@@ -1450,9 +1755,38 @@ const functionRules: readonly LanguageRule[] = [
     ],
   },
   {
+    rule: 'first',
+    explains: [
+      'The first item that is not null, in the order of the list or of the keys; null when there is none. With `if` it is the first that meets a condition.',
+    ],
+    given: { items, tags, scores, flags, empty, rates },
+    cases: [
+      ['first(tags[*])', 'new', 'text?'],
+      ['first(scores[*])', 3, 'integer?'],
+      ['first(flags[*])', true, 'boolean?'],
+      ['first(rates[*])', 4],
+      ['first(items[*].owner.name)', 'Ann'],
+      ['first(if(items[*].qty > 1, items[*].name, null))', 'cup', 'text?'],
+      ['first(if(scores[*] > 9, scores[*], null))', null],
+      ['first(empty[*])', null, 'number?'],
+      ['first(items[*])', mismatch(6)],
+      ['first(tags)', mismatch(6)],
+      ['first()', arity()],
+    ],
+  },
+  {
+    rule: 'All the items of first',
+    explains: [
+      'Every item is computed, as for any aggregate: an error after the first item is still an error.',
+    ],
+    ruledByImplementer: true,
+    given: { scores },
+    cases: [['first(1 / (scores[*] - 2))', error('division-by-zero', 8)]],
+  },
+  {
     rule: 'keys',
     explains: ['The keys of a dictionary, one for each item of it.'],
-    ...shop,
+    given: { rate: ['number', 2], rates },
     cases: [
       ['count(keys(rates))', 3, 'integer'],
       ['includes(keys(rates), "usd")', true],

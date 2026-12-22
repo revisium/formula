@@ -7,11 +7,13 @@ import type { Facts, ScalarKind, TypeSource, ValueType } from './types';
  * The types of fields as plain data:
  * `{ price: 'number', note: 'text?', tags: ['text'], size: { width: 'integer' },
  * rates: { '[*]': 'number' }, customer: { '?': { name: 'text' } } }`.
- * A `?` marks what may be null or absent, `[*]` the values of a dictionary.
+ * A `?` marks what may be null or absent, `[*]` the values of a dictionary, `unsupported` a
+ * field that is there but cannot be read by a formula.
  */
 export type FieldDescription =
   | ScalarKind
   | `${ScalarKind}?`
+  | 'unsupported'
   | readonly [FieldDescription]
   | { readonly [name: string]: FieldDescription };
 
@@ -93,6 +95,9 @@ function scalar(kind: ScalarKind): ValueType {
 }
 
 function typeFrom(description: unknown): ValueType {
+  if (description === 'unsupported') {
+    return { kind: 'unsupported', nullable: false };
+  }
   if (typeof description === 'string') {
     const [, kind, optional] = SCALAR.exec(description) ?? [];
     if (!kind) {

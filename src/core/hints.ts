@@ -1,69 +1,171 @@
 import {
-  Failure,
   partsOf,
   printNode,
   templateText,
+  type Call,
   type Chain,
   type Node,
 } from '../syntax';
 import { formulaFunctions } from './functions';
 import { isNullLiteral, type Checked } from './operation';
 
-/** What replaces the functions that people look for. */
-const REPLACEMENTS: ReadonlyMap<string, string> = new Map([
-  ['text', '"{x}"'],
-  ['concat', '"{a}{b}"'],
-  ['left', 'substring(text, 0, n)'],
-  ['right', 'substring(text, -n, n)'],
-  ['sign', 'if(x > 0, 1, x < 0, -1, 0)'],
+const TEMPLATE = '"{a}{b}"';
+
+/** Functions of other languages: another name, or a form of the arguments `a` and `b`. */
+const FORMS: ReadonlyMap<string, string> = new Map([
+  ['pow', 'a ^ b'],
+  ['log', 'ln'],
+  ['tostring', TEMPLATE],
+  ['text', TEMPLATE],
+  ['concat', TEMPLATE],
+  ['tonumber', 'number'],
+  ['last', 'a[-1]'],
+  ['left', 'substring(a, 0, b)'],
+  ['sign', 'if(a > 0, 1, a < 0, -1, 0)'],
+  ['len', 'length'],
+  ['average', 'avg'],
+  ['ifnull', 'coalesce'],
 ]);
 
-/** What to call instead of a function there is not; the name comes in lowercase. */
-export function hintForUnknown(name: string): string | undefined {
-  const known = [...formulaFunctions.keys()];
-  const instead =
-    REPLACEMENTS.get(name) ??
+const EACH_ITEM = 'an expression with `[*]` for each item, with `if` to choose';
+
+/** What no single form replaces. */
+const WORDS: ReadonlyMap<string, string> = new Map([
+  ['map', EACH_ITEM],
+  ['filter', EACH_ITEM],
+  ['sort', 'nothing: `min`, `max` and `first` take one item of a list'],
+]);
+
+/** What tells of the items of a list what a function of a text tells of its characters. */
+const TWINS: ReadonlyMap<string, string> = new Map([
+  ['length', 'count'],
+  ['contains', 'includes'],
+]);
+
+const NULL_TESTS: ReadonlyMap<string, string> = new Map([
+  ['==', 'isnull(a)'],
+  ['!=', 'not isnull(a)'],
+]);
+
+/** What to know about a function there is not. */
+export function hintForUnknown(name: string): string {
+  const form = FORMS.get(name.toLowerCase());
+  const words = WORDS.get(name.toLowerCase()) ?? (form && `\`${form}\``);
+  const near = nearestTo(name);
+  if (words ?? near) {
+    return words ? `here it is ${words}` : `the nearest name is \`${near}\``;
+  }
+  const all = [...formulaFunctions.keys()].map((each) => `\`${each}\``);
+  return `there are ${all.join(', ')}`;
+}
+
+function nearestTo(written: string): string | undefined {
+  const name = written.toLowerCase();
+  const known = WORDS.has(name) ? [] : [...formulaFunctions.keys()];
+  return (
     known.find((each) => each === name) ??
-    known.find((each) => isMisspelled(name, each));
-  return instead && `write \`${instead}\``;
+    known.find((each) => isMisspelled(name, each))
+  );
 }
 
-/** Whether one letter is missing, extra or wrong, or two are swapped. */
+/** Whether one letter is missing, extra or wrong. */
 function isMisspelled(name: string, wanted: string): boolean {
-  const near = new Set([name, ...withoutOneLetter(name)]);
-  return [wanted, ...withoutOneLetter(wanted)].some((each) => near.has(each));
+  const [shorter = '', longer = ''] =
+    name.length < wanted.length ? [name, wanted] : [wanted, name];
+  const isSameLength = shorter.length === longer.length;
+  return [...longer].some((_, at) => {
+    const isStartSame = shorter.slice(0, at) === longer.slice(0, at);
+    const rest = shorter.slice(isSameLength ? at + 1 : at);
+    return isStartSame && rest === longer.slice(at + 1);
+  });
 }
 
-function withoutOneLetter(word: string): string[] {
-  return [...word].map((_, i) => word.slice(0, i) + word.slice(i + 1));
+/** What a wrong operation may have been meant to be; nobody has checked it yet. */
+export function insteadOf(
+  node: Node,
+  operands: readonly Checked[],
+): string | undefined {
+  if (node.type === 'Chain') {
+    return nullTestOf(node) ?? templateOf(node, operands);
+  }
+  return node.type === 'Call' ? callInsteadOf(node, operands) : undefined;
 }
 
-/** Refuses what other languages have, and says what to write here. */
-export function refuseHabits(node: Chain, parts: readonly Checked[]): void {
-  const [{ op } = { op: '' }] = node.rest;
-  const text = parts.find(({ type }) => type.kind === 'text');
-  if (text && node.rest.every((link) => link.op === '+')) {
-    const joined = partsOf(node).flatMap(textPartsOf);
-    throw new Failure('type-mismatch', '`+` adds numbers, this is text', {
-      hint: `write \`${templateText(joined)}\``,
-      span: text.node,
-    });
-  }
-  const tested = parts.find((part) => !isNullLiteral(part.node));
-  const isNullTest = parts.some((part) => isNullLiteral(part.node));
-  if (isNullTest && tested && (op === '==' || op === '!=')) {
-    const test = `isnull(${printNode(tested.node)})`;
-    const wanted = op === '==' ? test : `not ${test}`;
-    throw new Failure('type-mismatch', 'Nothing equals null', {
-      hint: `use \`${wanted}\``,
-    });
-  }
+function nullTestOf(node: Chain): string | undefined {
+  const tested = partsOf(node).filter((part) => !isNullLiteral(part));
+  const form = NULL_TESTS.get(node.rest[0]?.op ?? '');
+  return form && tested.length === 1 ? filled(form, tested) : undefined;
 }
 
-function textPartsOf(node: Node): readonly (string | Node)[] {
-  if (node.type === 'Template') {
-    return node.parts;
+/** Everything before the first text is one number, everything after it is joined. */
+function templateOf(
+  node: Chain,
+  operands: readonly Checked[],
+): string | undefined {
+  const firstText = operands.findIndex(({ type }) => type.kind === 'text');
+  const added = Math.max(firstText - 1, 0);
+  const isJoined = node.rest.slice(added).every(({ op }) => op === '+');
+  if (firstText < 0 || !isJoined) {
+    return undefined;
   }
-  const text = node.type === 'Literal' && node.value;
-  return typeof text === 'string' ? [text] : [node];
+  const number = added
+    ? { ...node, rest: node.rest.slice(0, added) }
+    : node.first;
+  const texts = partsOf(node).slice(firstText);
+  return joined(firstText > 0 ? [number, ...texts] : texts);
+}
+
+function joined(values: readonly Node[]): string {
+  const parts = values.flatMap((value) => {
+    const text = value.type === 'Literal' && value.value;
+    return value.type === 'Template'
+      ? value.parts
+      : [typeof text === 'string' ? text : value];
+  });
+  return templateText(parts);
+}
+
+function callInsteadOf(
+  { name, args }: Call,
+  [first]: readonly Checked[],
+): string | undefined {
+  const isKnown = formulaFunctions.has(name);
+  const other = FORMS.get(name.toLowerCase()) ?? nearestTo(name) ?? '';
+  const form = isKnown ? name : other;
+  if (form === TEMPLATE) {
+    return joined(args);
+  }
+  if (!formulaFunctions.has(form)) {
+    return filled(form, args);
+  }
+  if (first?.type.item && !first.walk) {
+    return overItems(TWINS.get(form) ?? form, args);
+  }
+  if (form === 'count' && first?.type.kind === 'boolean') {
+    return filled('sum(if(a, 1, 0))', args);
+  }
+  return isKnown ? undefined : callOf(form, args.map(printNode));
+}
+
+/** `count(tags[*])` for `count(tags)`; only an aggregate takes items. */
+function overItems(name: string, args: readonly Node[]): string | undefined {
+  const [list = '', ...others] = args.map(printNode);
+  const forms = formulaFunctions.get(name) ?? [];
+  const isAggregate = forms.some((form) => form.parameterAt(0, 1).isList);
+  return isAggregate ? callOf(name, [`${list}[*]`, ...others]) : undefined;
+}
+
+function callOf(name: string, args: readonly string[]): string {
+  return `${name}(${args.join(', ')})`;
+}
+
+function filled(form: string, args: readonly Node[]): string | undefined {
+  const names = ['a', 'b'].filter((name) => RegExp(`\\b${name}\\b`).test(form));
+  if (names.length !== args.length) {
+    return undefined;
+  }
+  return form.replaceAll(/\b[ab]\b/g, (name) => {
+    const arg = args[names.indexOf(name)] as Node;
+    return arg.type === 'Path' ? printNode(arg) : `(${printNode(arg)})`;
+  });
 }

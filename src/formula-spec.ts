@@ -185,6 +185,23 @@ export const formulaSpec: FormulaSpec = {
           },
         ],
       },
+      {
+        name: 'nullif',
+        signature: 'nullif(value, nothing)',
+        description: 'The value, or null when it equals the second one',
+        returnType: 'the kind of the values',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'nullif(title, "")',
+            result: '"Lamp"',
+          },
+          {
+            expression: 'price / nullif(stock, 0)',
+            result: 'null',
+          },
+        ],
+      },
     ],
     numbers: [
       {
@@ -400,9 +417,9 @@ export const formulaSpec: FormulaSpec = {
       },
       {
         name: 'substring',
-        signature: 'substring(text, start, n)',
+        signature: 'substring(text, start) or substring(text, start, n)',
         description:
-          'So many characters from a position; a negative position counts from the end',
+          'So many characters from a position counted from 0, or all to the end; a position below 0 is taken for 0',
         returnType: 'text',
         empty: 'null when any argument is null',
         examples: [
@@ -411,8 +428,39 @@ export const formulaSpec: FormulaSpec = {
             result: '"La"',
           },
           {
-            expression: 'substring(title, -2, 2)',
+            expression: 'substring(title, 1)',
+            result: '"amp"',
+          },
+        ],
+      },
+      {
+        name: 'right',
+        signature: 'right(text, n)',
+        description: 'So many last characters',
+        returnType: 'text',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'right(title, 2)',
             result: '"mp"',
+          },
+        ],
+      },
+      {
+        name: 'find',
+        signature: 'find(text, part)',
+        description: 'The position of the first occurrence, counted from 0',
+        returnType: 'integer',
+        empty:
+          'null when any argument is null, and when there is no occurrence',
+        examples: [
+          {
+            expression: 'find(title, "m")',
+            result: '2',
+          },
+          {
+            expression: 'find(title, "x")',
+            result: 'null',
           },
         ],
       },
@@ -536,6 +584,23 @@ export const formulaSpec: FormulaSpec = {
         ],
       },
       {
+        name: 'first',
+        signature: 'first(list)',
+        description: 'The first item that is not null',
+        returnType: 'the kind of the values',
+        empty: 'null items are skipped, null when there are no others',
+        examples: [
+          {
+            expression: 'first(tags[*])',
+            result: '"new"',
+          },
+          {
+            expression: 'first(if(items[*].price > 10, items[*].sku, null))',
+            result: '"B2"',
+          },
+        ],
+      },
+      {
         name: 'keys',
         signature: 'keys(dictionary)',
         description:
@@ -554,7 +619,7 @@ export const formulaSpec: FormulaSpec = {
       {
         name: 'number',
         signature: 'number(text)',
-        description: 'Reads a number written like `-12.5` or `1e3`',
+        description: 'Reads a number written like `-12.5`, `007` or `1e3`',
         returnType: 'number',
         empty: 'null when any argument is null',
         examples: [
@@ -565,6 +630,24 @@ export const formulaSpec: FormulaSpec = {
           {
             expression: 'number("abc")',
             result: 'invalid-value',
+          },
+        ],
+      },
+      {
+        name: 'format',
+        signature: 'format(x, digits)',
+        description:
+          'Writes a number with exactly so many decimal digits, from 0 to 15, rounded as by `round`',
+        returnType: 'text',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'format(price, 2)',
+            result: '"12.50"',
+          },
+          {
+            expression: 'format(1234.5, 0)',
+            result: '"1235"',
           },
         ],
       },
@@ -597,7 +680,7 @@ export const formulaSpec: FormulaSpec = {
     {
       name: 'text',
       description:
-        'A text may hold values in braces, and any formula may stand there. This is the only way to join text. Literal braces are `\\{` and `\\}`; the other escapes are `\\"`, `\\\'`, `\\\\`, `\\n`, `\\t`, `\\r` and `\\u{1F600}`.',
+        'A text may hold values in braces, and any formula may stand there. This is the only way to join text. A number is written as short as it can be; `format(x, 2)` gives it two decimals. Literal braces are `\\{` and `\\}`; the other escapes are `\\"`, `\\\'`, `\\\\`, `\\n`, `\\t`, `\\r` and `\\u{1F600}`.',
       examples: [
         {
           expression: '"{title}: {price * qty}"',
@@ -606,6 +689,10 @@ export const formulaSpec: FormulaSpec = {
         {
           expression: '"{upper(title)} \\{{qty}\\}"',
           result: '"LAMP {3}"',
+        },
+        {
+          expression: '"${format(price, 2)}"',
+          result: '"$12.50"',
         },
         {
           expression: 'title + "!"',
@@ -639,7 +726,7 @@ export const formulaSpec: FormulaSpec = {
     {
       name: 'collections',
       description:
-        '`items[0]` is the first item, `items[-1]` the last one. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key. A missing item or key is null.',
+        '`items[0]` is the first item, `items[-1]` the last one. An index may be computed; below 0 or past the end it is null and never counts from the end. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key, null when there is none.',
       examples: [
         {
           expression: 'items[-1].price',
@@ -653,12 +740,16 @@ export const formulaSpec: FormulaSpec = {
           expression: 'items[5].price',
           result: 'null',
         },
+        {
+          expression: 'items[stock - 1].price',
+          result: 'null',
+        },
       ],
     },
     {
       name: 'each_item',
       description:
-        'An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list.',
+        'An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list. To pick a value use `first`, `min` or `max`, never `sum`.',
       examples: [
         {
           expression: 'sum(items[*].price * items[*].qty)',
@@ -673,8 +764,8 @@ export const formulaSpec: FormulaSpec = {
           result: '"A1 ×2, B2 ×1"',
         },
         {
-          expression: 'max(rates[*])',
-          result: '1.5',
+          expression: 'first(if(items[*].gift, items[*].sku, null))',
+          result: '"B2"',
         },
         {
           expression: 'tags[*]',
@@ -739,7 +830,7 @@ export const formulaSpec: FormulaSpec = {
     {
       name: 'null_values',
       description:
-        'A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.',
+        'A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it, `nullif(x, y)` makes a null of a value that means nothing. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.',
       examples: [
         {
           expression: '"{note}!"',
@@ -752,6 +843,10 @@ export const formulaSpec: FormulaSpec = {
         {
           expression: 'isnull(note)',
           result: 'true',
+        },
+        {
+          expression: 'price / nullif(stock, 0)',
+          result: 'null',
         },
         {
           expression: 'note == null',

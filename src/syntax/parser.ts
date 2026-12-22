@@ -1,5 +1,7 @@
 import {
   constantOf,
+  FROM_END,
+  type Chain,
   type ChainLink,
   type Node,
   type Origin,
@@ -15,17 +17,21 @@ import {
   requireName,
   requireUnreserved,
 } from './names';
+import { printNode } from './print';
 import { Scanner, syntaxFailure } from './scanner';
 import { isQuote, readTemplate } from './text-literal';
 import { COMPARISON, LOOSEST, NEGATION, NOT, TIGHTNESS } from './tightness';
 
 const NUMBER = /(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const CONTEXT_WORDS = /@[A-Za-z]*(?:[ \t\n\r]*\.[ \t\n\r]*@[A-Za-z]*)*/y;
-const NEIGHBOURS: ReadonlyMap<string, -1 | 1> = new Map([
-  ['@prev', -1],
-  ['@next', 1],
+/** The words about a list or a dictionary around the formula. */
+const AROUND = new Map<string, (outer: number) => Origin>([
+  ['@prev', (outer) => ({ kind: 'neighbour', outer, offset: -1 })],
+  ['@next', (outer) => ({ kind: 'neighbour', outer, offset: 1 })],
+  ['@index', (outer) => ({ kind: 'position', outer, word: 'index' })],
+  ['@count', (outer) => ({ kind: 'position', outer, word: 'count' })],
+  ['@key', (outer) => ({ kind: 'position', outer, word: 'key' })],
 ]);
-const POSITIONS: ReadonlySet<string> = new Set(['@index', '@count', '@key']);
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 const LITERALS: ReadonlyMap<string, boolean | null> = new Map([
@@ -115,36 +121,33 @@ class Parser {
 
   private power(): Node {
     const start = this.scanner.position;
-    const first = this.signed();
-    const base = this.textFrom(start);
+    const isNegated = this.scanner.next === '-';
+    const base = this.signed();
+    const exponent = this.exponent();
+    if (!exponent) {
+      return base;
+    }
+    const power = raised(base, exponent);
+    if (isNegated && base.type === 'Unary') {
+      const negated = { ...base, operand: raised(base.operand, exponent) };
+      throw ambiguous(start, power, negated);
+    }
+    const next = this.exponent();
+    if (next) {
+      const operand = raised(exponent.operand, next);
+      const fromRight = raised(base, { ...exponent, operand });
+      throw ambiguous(start, raised(power, next), fromRight);
+    }
+    return this.node(start, power);
+  }
+
+  private exponent(): ChainLink | undefined {
     const at = this.scanner.position;
     if (!this.scanner.takeOperator('^')) {
-      return first;
+      return undefined;
     }
-    const exponentStart = this.scanner.position;
     const operand = this.signed();
-    const end = this.scanner.lastTokenEnd;
-    const exponent = this.textFrom(exponentStart);
-    if (base.startsWith('-')) {
-      const negated = base.slice(1).trimStart();
-      throw ambiguous(
-        start,
-        `(${base}) ^ ${exponent}`,
-        `-(${negated} ^ ${exponent})`,
-      );
-    }
-    if (this.scanner.takeOperator('^')) {
-      const lastStart = this.scanner.position;
-      this.signed();
-      const last = this.textFrom(lastStart);
-      throw ambiguous(
-        start,
-        `(${base} ^ ${exponent}) ^ ${last}`,
-        `${base} ^ (${exponent} ^ ${last})`,
-      );
-    }
-    const rest = [{ op: '^', at, end, operand }];
-    return this.node(start, { type: 'Chain', first, rest });
+    return { op: '^', at, end: this.scanner.lastTokenEnd, operand };
   }
 
   private signed(): Node {
@@ -203,7 +206,11 @@ class Parser {
     }
     if (word === 'not') {
       const message = '`not` cannot follow another operator';
-      throw syntaxFailure(message, start, 'write `(not …)`');
+      throw syntaxFailure(
+        message,
+        start,
+        '`not` with its value needs parentheses there',
+      );
     }
     requireUnreserved(word, start);
     const openedAt = this.scanner.position;
@@ -250,16 +257,12 @@ class Parser {
     const last = words.at(-1) ?? '';
     const outer = words.length - 1;
     const isAfterOuter = words.slice(0, -1).every((word) => word === '@outer');
+    const originAt = isAfterOuter && AROUND.get(last);
+    if (originAt) {
+      return originAt(outer);
+    }
     if (words.every((word) => word === '@parent')) {
       return { kind: 'parent', levels: words.length };
-    }
-    if (isAfterOuter && NEIGHBOURS.has(last)) {
-      const offset = NEIGHBOURS.get(last) as -1 | 1;
-      return { kind: 'neighbour', outer, offset };
-    }
-    if (isAfterOuter && POSITIONS.has(last)) {
-      const word = last.slice(1) as 'index' | 'count' | 'key';
-      return { kind: 'position', outer, word };
     }
     if (outer === 0 && last === '@row') {
       return { kind: 'row' };
@@ -269,8 +272,7 @@ class Parser {
     }
     const span = { start, end: this.scanner.lastTokenEnd };
     const message = 'There is no such word with `@`';
-    const hint =
-      last === '@outer' ? 'write `@outer.@index` or such' : undefined;
+    const hint = last === '@outer' ? 'it stands before another one' : undefined;
     throw new Failure('unknown-context', message, { hint, span });
   }
 
@@ -320,11 +322,17 @@ class Parser {
 
   private bracketStep(start: number): WrittenStep {
     const inside = this.scanner.take('*') ? undefined : this.expression();
+    const written = this.textFrom(start + 1).trimStart();
     this.scanner.expectClosing(']', start);
     const end = this.scanner.lastTokenEnd;
-    return inside
-      ? { kind: 'entry', at: constantOf(inside), inside, start, end }
-      : { kind: 'each', start, end };
+    if (!inside) {
+      return { kind: 'each', start, end };
+    }
+    const value = constantOf(inside);
+    const isComputed =
+      typeof value === 'number' && value < 0 && !FROM_END.test(written);
+    const at = isComputed ? null : value;
+    return { kind: 'entry', at, inside, start, end };
   }
 
   private expression(): Node {
@@ -365,10 +373,15 @@ class Parser {
   }
 }
 
-function ambiguous(start: number, one: string, other: string): Failure {
+function raised(first: Node, exponent: ChainLink): Chain {
+  const { start } = first;
+  return { type: 'Chain', first, rest: [exponent], start, end: exponent.end };
+}
+
+function ambiguous(start: number, one: Node, other: Node): Failure {
   return syntaxFailure(
     'The order of `^` must be shown',
     start,
-    `write \`${one}\` or \`${other}\``,
+    `write \`${printNode(one)}\` or \`${printNode(other)}\``,
   );
 }

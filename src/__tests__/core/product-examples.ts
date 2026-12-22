@@ -7,16 +7,9 @@ import type { Expected } from './language-spec';
  * - `reshaped`: an equivalent, noticeably longer or less natural;
  * - `changed`: the old one relied on what the language gave up on purpose, this is the closest;
  * - `pseudo`: never was a formula of the old library, this is what it meant;
- * - `helper`: written only with one more computed field;
- * - `format`: waits for `format(number, digits)`, what is written here is the way around.
+ * - `helper`: written only with one more computed field.
  */
-export type Outcome =
-  | 'written'
-  | 'reshaped'
-  | 'changed'
-  | 'pseudo'
-  | 'helper'
-  | 'format';
+export type Outcome = 'written' | 'reshaped' | 'changed' | 'pseudo' | 'helper';
 
 interface Note {
   /** `written` when absent. */
@@ -60,7 +53,6 @@ export interface ExampleGroup {
 const LIST_RESULT = 'a formula gives one value, never a list or an object';
 const REPLACE_ALL = '`replace` changes every occurrence, not only the first';
 const NO_SIGN = 'no `sign`';
-const FROM_THE_END = 'no `right`: the count is written twice';
 
 const product: ExampleGroup = {
   group: 'a flat product',
@@ -511,7 +503,7 @@ const constants: ExampleGroup = {
     ['log(2.718)', 'ln(2.718)', 0.999896315728952],
     ['log(10)', 'ln(10)', 2.302585092994046],
     ['log10(100)', 'log10(100)', 2],
-    ['exp(1)', 'exp(1)', 2.7182818284590455],
+    ['exp(1)', 'exp(1)', Math.exp(1)],
     ['round(exp(1), 4)', 'round(exp(1), 4)', 2.7183],
     [
       'sign(-5)',
@@ -546,12 +538,7 @@ const constants: ExampleGroup = {
     ['length("hello")', 'length("hello")', 5],
     ['trim(" hi ")', 'trim(" hi ")', 'hi'],
     ['left("hello", 2)', 'substring("hello", 0, 2)', 'he'],
-    [
-      'right("hello", 2)',
-      'substring("hello", -2, 2)',
-      'lo',
-      { as: 'reshaped', why: FROM_THE_END },
-    ],
+    ['right("hello", 2)', 'right("hello", 2)', 'lo'],
     [
       'replace("hello", "l", "L")',
       'replace("hello", "l", "L")',
@@ -652,17 +639,12 @@ const texts: ExampleGroup = {
       'Hel',
       { given: { text: '  Hello ' } },
     ],
-    [
-      'right(text, 3)',
-      'substring(text, -3, 3)',
-      'rld',
-      { as: 'reshaped', why: FROM_THE_END },
-    ],
+    ['right(text, 3)', 'right(text, 3)', 'rld'],
     [
       'right(trim(text), 3)',
-      'substring(trim(text), -3, 3)',
+      'right(trim(text), 3)',
       'llo',
-      { as: 'reshaped', why: FROM_THE_END, given: { text: '  Hello ' } },
+      { given: { text: '  Hello ' } },
     ],
     [
       'replace(trim(text), "o", "0")',
@@ -674,7 +656,7 @@ const texts: ExampleGroup = {
     ['length(value) == 0', 'length(value) == 0', true],
     [
       'length(nickname) > 0 ? nickname : (length(name) > 0 ? name : "Anonymous")',
-      'if(length(nickname) > 0, nickname, length(name) > 0, name, "Anonymous")',
+      'coalesce(nullif(nickname, ""), nullif(name, ""), "Anonymous")',
       'hello',
     ],
     ['isnull(text)', 'isnull(text)', false],
@@ -687,12 +669,7 @@ const texts: ExampleGroup = {
     ['lower(name)', 'lower(name)', 'hello'],
     ['trim(name)', 'trim(name)', 'hello'],
     ['left(name, 3)', 'substring(name, 0, 3)', 'hel'],
-    [
-      'right(name, 3)',
-      'substring(name, -3, 3)',
-      'llo',
-      { as: 'reshaped', why: FROM_THE_END },
-    ],
+    ['right(name, 3)', 'right(name, 3)', 'llo'],
     [
       'replace(name, "o", "0")',
       'replace(name, "o", "0")',
@@ -1063,9 +1040,8 @@ const lists: ExampleGroup = {
     ['count(titles{*})', 'count(titles[*])', 2],
     [
       'coalesce(titles.en, first(titles{*}), "")',
-      null,
-      null,
-      { missing: 'the first of many values: an entry of a dictionary' },
+      'coalesce(titles["en"], first(titles[*]), "")',
+      'Lampe',
     ],
   ],
 };

@@ -1,7 +1,9 @@
 import {
   Failure,
   failureOf,
+  parseFormula,
   partsOf,
+  printNode,
   type Budget,
   type Call,
   type Chain,
@@ -13,8 +15,14 @@ import {
 import { itemsAlong, type Evaluator, type Walk } from './evaluation';
 import { factsAlong } from './facts';
 import { formulaFunctions } from './functions';
-import { hintForUnknown, refuseHabits } from './hints';
-import { isNullLiteral, match, type Checked, type Form } from './operation';
+import { hintForUnknown, insteadOf } from './hints';
+import {
+  FOLD_HINT,
+  isNullLiteral,
+  match,
+  type Checked,
+  type Form,
+} from './operation';
 import { binaryOperators, template, unaryOperators } from './operators';
 import { PathChecker } from './path-checker';
 import {
@@ -24,6 +32,8 @@ import {
   type ValueKind,
 } from './types';
 
+type Operation = Template | Unary | Chain | Call;
+
 const NO_FACTS: Facts = new Set();
 
 /**
@@ -32,24 +42,29 @@ const NO_FACTS: Facts = new Set();
  */
 export class Checker {
   readonly problems: Failure[] = [];
+  private root: Node | undefined;
 
   constructor(
     private readonly types: TypeSource,
     private readonly budget: Budget,
+    /** A trial is not advised about: one wrong guess after another would never end. */
+    private readonly isTrial = false,
   ) {}
 
   check(root: Node): Checked | undefined {
+    this.root = root;
     const formula = this.part(root, NO_FACTS);
-    return formula && this.noting(root, () => requireSingle(formula));
+    return formula && this.noting(root, NO_FACTS, () => requireSingle(formula));
   }
 
   private part(node: Node, facts: Facts): Checked | undefined {
     this.budget.spend(1);
-    return this.noting(node, () => this.typed(node, facts));
+    return this.noting(node, facts, () => this.typed(node, facts));
   }
 
   private noting<Result>(
     node: Node,
+    facts: Facts,
     attempt: () => Result,
   ): Result | undefined {
     try {
@@ -60,7 +75,29 @@ export class Checker {
       if (failure.isFatal) {
         throw failure;
       }
+      this.advise(failure, node, facts);
       this.problems.push(failure);
+      return undefined;
+    }
+  }
+
+  /** Shows what may have been meant only when there is nothing wrong with it. */
+  private advise(failure: Failure, node: Node, facts: Facts): void {
+    const { instead } = failure;
+    const meant = !this.isTrial && instead && this.tried(instead, facts);
+    const isRoot = node === this.root;
+    if (!meant || (isRoot && !meant.walk && !isSingle(meant))) {
+      return;
+    }
+    const note = isRoot && meant.walk ? `; ${FOLD_HINT}` : undefined;
+    failure.suggest(printNode(meant.node), node, note);
+  }
+
+  private tried(text: string, facts: Facts): Checked | undefined {
+    try {
+      const trial = new Checker(this.types, this.budget, true);
+      return trial.part(parseFormula(text, this.budget.limits), facts);
+    } catch {
       return undefined;
     }
   }
@@ -73,16 +110,18 @@ export class Checker {
       return this.path(node, facts);
     }
     const operands = this.operands(node, facts);
-    if (node.type === 'Call') {
-      const form = formOf(node);
-      return operands && apply(form, operands, node);
+    if (operands) {
+      return combine(node, operands);
     }
-    return operands && combine(node, operands);
+    if (node.type === 'Call') {
+      formOf(node);
+    }
+    return undefined;
   }
 
   /** Every part of an operation, when there is nothing wrong with any of them. */
   private operands(
-    node: Template | Unary | Chain | Call,
+    node: Operation,
     facts: Facts,
   ): readonly Checked[] | undefined {
     const parts = partsOf(node);
@@ -106,10 +145,17 @@ export class Checker {
   }
 }
 
-function combine(
-  node: Template | Unary | Chain,
-  operands: readonly Checked[],
-): Checked {
+function combine(node: Operation, operands: readonly Checked[]): Checked {
+  try {
+    return combined(node, operands);
+  } catch (thrown) {
+    const failure = failureOf(thrown);
+    failure.instead = insteadOf(node, operands);
+    throw failure;
+  }
+}
+
+function combined(node: Operation, operands: readonly Checked[]): Checked {
   switch (node.type) {
     case 'Template': {
       const values = operands.values();
@@ -123,8 +169,9 @@ function combine(
     case 'Unary':
       return apply(unaryOperators[node.op], operands, node);
     case 'Chain':
-      refuseHabits(node, operands);
       return foldChain(node, operands);
+    case 'Call':
+      return apply(formOf(node), operands, node);
   }
 }
 
@@ -136,14 +183,19 @@ function requireSingle(formula: Checked): Checked {
       'A formula must give a value, `null` is only a result of `if`',
     );
   }
-  if (walk || type.item || type.field) {
+  if (!isSingle(formula)) {
     const given = walk ? 'one for each item' : nameOfKind(type.kind);
     throw new Failure(
       'not-scalar',
       `A formula must give a single value, not ${given}`,
+      { hint: type.kind === 'object' && !walk ? undefined : FOLD_HINT },
     );
   }
   return formula;
+}
+
+function isSingle({ type, walk }: Checked): boolean {
+  return !walk && !type.item && !type.field;
 }
 
 function constant(node: Node, kind: ValueKind, value: unknown): Checked {
@@ -155,7 +207,7 @@ function formOf({ name, args, start }: Call): Form {
   const span = { start, end: start + name.length };
   const forms = formulaFunctions.get(name);
   if (!forms) {
-    const hint = hintForUnknown(name.toLowerCase());
+    const hint = hintForUnknown(name);
     throw new Failure('unknown-function', undefined, { hint, span });
   }
   const form = forms.find(({ takes }) => takes(args.length));

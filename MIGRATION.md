@@ -9,7 +9,7 @@ knows 0.10; the language itself is in the [README](./README.md) and the [specifi
   outcomes are values with a reason code, a message and an offset.
 - Null gives null, text and numbers never mix silently, a division by zero is an error.
 - `sum(items[*].price * items[*].qty)` works item by item.
-- Results are the same on every runtime.
+- Results are the same on every runtime, but for the last digit of `^`, `exp`, `ln` and `log10`.
 
 ## Language
 
@@ -34,14 +34,16 @@ knows 0.10; the language itself is in the [README](./README.md) and the [specifi
 | `log(x)` | `ln(x)` |
 | `sum(scores)` | `sum(scores[*])`, for every aggregate |
 | `length(list)` | `count(list[*])` |
-| `first(l)`, `last(l)` | `l[0]`, `l[-1]` |
+| `first(l)`, `last(l)` | `l[0]`, `l[-1]`; `first(l[*])` skips null items |
+| `l[i - 1]` with a negative index | null: only a written `l[-1]` counts from the end |
 | `join(l)` | `join(l[*], ",")` |
 | `replace` of the first occurrence, `replaceall` | `replace` replaces all |
-| `left(t, n)`, `right(t, n)` | `substring(t, 0, n)`, `substring(t, -n, n)` |
+| `left(t, n)`, `right(t, n)` | `substring(t, 0, n)`, `right(t, n)` |
 | `tonumber(t)` | `number(t)` |
 | `toboolean(t)` | `t == "true"` |
 | `sign(x)` | `if(x > 0, 1, x < 0, -1, 0)` |
 | `MAX`, `Upper` | lower case only |
+| — | `format(x, 2)`, `find(t, part)`, `nullif(x, y)` |
 | — | `@key`, `keys(d)`, `rates[currency]`, whole numbers apart from numbers |
 
 ## API

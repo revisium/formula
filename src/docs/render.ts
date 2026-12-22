@@ -32,7 +32,10 @@ export interface DocumentedRule {
   readonly rule: string;
   readonly explains: readonly string[];
   readonly field?: string;
-  readonly fields?: unknown;
+  readonly given?: Readonly<
+    Record<string, readonly [type: unknown, value?: unknown]>
+  >;
+  readonly fields?: Readonly<Record<string, unknown>>;
   readonly cases: readonly (readonly [
     source: string,
     expected: unknown,
@@ -204,10 +207,13 @@ const LONGEST_SHOWN = 80;
 function renderRule({
   rule,
   explains,
-  fields,
+  given = {},
+  fields = {},
   field,
   cases,
 }: DocumentedRule): string {
+  const own = Object.entries(given).map(([name, [type]]) => [name, type]);
+  const types = { ...fields, ...Object.fromEntries(own) } as object;
   const shown = cases
     .filter(([source]) => source.length <= LONGEST_SHOWN)
     .slice(0, CASES_SHOWN)
@@ -215,7 +221,9 @@ function renderRule({
   return [
     `### ${rule}`,
     ...explains,
-    ...(fields ? [`Fields: ${code(JSON.stringify(fields))}`] : []),
+    ...(Object.keys(types).length > 0
+      ? [`Fields: ${code(JSON.stringify(types))}`]
+      : []),
     ...(field ? [`The formula is at ${code(field)}.`] : []),
     table(['Formula', 'Gives'], shown),
   ].join('\n\n');

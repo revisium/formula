@@ -14,18 +14,30 @@ import {
   type LanguageRule,
 } from './language-spec';
 
-type Given = Pick<LanguageRule, 'fields' | 'data' | 'field' | 'limits'>;
+type Given = Required<Pick<LanguageRule, 'fields' | 'data'>> &
+  Pick<LanguageRule, 'field' | 'limits'>;
 
 interface Outcome {
   readonly value: Expected;
   readonly kind?: ExpectedKind;
 }
 
+/** A field given without a value is absent from the row. */
+function givenBy({ given = {}, ...rule }: Omit<LanguageRule, 'cases'>): Given {
+  const entries = Object.entries(given);
+  const present = entries.filter(([, field]) => field.length > 1);
+  return {
+    fields: Object.fromEntries(entries.map(([name, [type]]) => [name, type])),
+    data: Object.fromEntries(present.map(([name, [, value]]) => [name, value])),
+    ...rule,
+  };
+}
+
 const kindOf = ({ kind, nullable }: Formula) =>
   `${kind}${nullable ? '?' : ''}` as ExpectedKind;
 
 function outcomeOf(source: string, given: Given): Outcome {
-  const { fields = {}, data = {}, field, limits } = given;
+  const { fields, data, field, limits } = given;
   const compiled = compile(source, fieldTypes(fields, field), { limits });
   if (!compiled.ok) {
     const [{ reason, offset } = { reason: 'syntax', offset: -1 } as const] =
@@ -44,7 +56,9 @@ function outcomeOf(source: string, given: Given): Outcome {
 const named = (cases: LanguageRule['cases']) =>
   cases.map(([source, expected, kind]) => ({ source, expected, kind }));
 
-describe.each(languageRules)('$rule', ({ cases, ...given }) => {
+describe.each(languageRules)('$rule', ({ cases, ...rule }) => {
+  const given = givenBy(rule);
+
   it.each(named(cases))('$source', ({ source, expected, kind }) => {
     const outcome = outcomeOf(source, given);
 
@@ -53,21 +67,29 @@ describe.each(languageRules)('$rule', ({ cases, ...given }) => {
   });
 });
 
-/** These fields are declared and absent: without a declaration they do not exist. */
-const ABSENT = /absent|lostList/;
+/** Without a declaration a field that is absent from the data does not exist. */
+function readsAbsent(source: string, { fields, data }: Given): boolean {
+  return Object.keys(fields).some(
+    (name) => !(name in data) && source.includes(name),
+  );
+}
 
 /** Types taken from the data must not change what a formula gives. */
 describe('run', () => {
   const computed = languageRules
     .filter(({ rule, limits }) => rule !== 'Data of another kind' && !limits)
-    .flatMap(({ cases, ...given }) =>
-      cases.map(([source, expected]) => ({ source, expected, given })),
+    .flatMap(({ cases, ...rule }) =>
+      cases.map(([source, expected]) => ({
+        source,
+        expected,
+        given: givenBy(rule),
+      })),
     )
     .filter(({ expected }) => !isProblem(expected))
-    .filter(({ source }) => !ABSENT.test(source));
+    .filter(({ source, given }) => !readsAbsent(source, given));
 
   it.each(computed)('$source', ({ source, expected, given }) => {
-    const { data = {}, field } = given;
+    const { data, field } = given;
     const outcome = run(source, data, { field });
 
     expect(
@@ -105,6 +127,7 @@ describe('the specification', () => {
       'arity',
       'data-mismatch',
       'division-by-zero',
+      'invalid-input',
       'invalid-value',
       'limit',
       'mixed-lists',
@@ -116,6 +139,7 @@ describe('the specification', () => {
       'unknown-context',
       'unknown-field',
       'unknown-function',
+      'unsupported-type',
     ]);
   });
 });

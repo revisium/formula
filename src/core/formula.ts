@@ -1,6 +1,5 @@
 import {
   Budget,
-  Failure,
   failureOf,
   invalidInput,
   limitsOf,
@@ -18,14 +17,10 @@ import { dataTypes } from './data-types';
 import { readsOf, type Read } from './dependencies';
 import { Evaluation } from './evaluation';
 import { jsonValues, type JsonContext } from './json-values';
-import type { Checked } from './operation';
+import { BOOLEAN, INTEGER, NUMBER, TEXT } from './functions';
+import { requireFit, type Checked, type Parameter } from './operation';
 import { Renaming, type SchemaChange } from './rename';
-import {
-  nameOfKind,
-  type ScalarKind,
-  type TypeSource,
-  type ValueSource,
-} from './types';
+import type { ScalarKind, TypeSource, ValueSource } from './types';
 
 export type FormulaValue = number | string | boolean | null;
 
@@ -153,34 +148,19 @@ export function compile(
   return parsed.ok ? check(parsed.tree, types, options) : parsed;
 }
 
-const RESULTS: ReadonlySet<unknown> = new Set<ScalarKind>([
-  'integer',
-  'number',
-  'text',
-  'boolean',
+const RESULTS: ReadonlyMap<unknown, Parameter> = new Map([
+  ['integer', INTEGER],
+  ['number', NUMBER],
+  ['text', TEXT],
+  ['boolean', BOOLEAN],
 ]);
 
-/** A whole number is a number too. */
-function requireResult(
-  { type: { kind }, node }: Checked,
-  wanted: ScalarKind | undefined,
-): void {
-  if (wanted === undefined) {
-    return;
-  }
-  if (!RESULTS.has(wanted)) {
+function requireResult(formula: Checked, wanted: unknown): void {
+  const result = RESULTS.get(wanted);
+  if (result) {
+    requireFit(result, formula);
+  } else if (wanted !== undefined) {
     throw invalidInput('There is no such kind of a result');
-  }
-  const fits =
-    kind === wanted ||
-    kind === 'null' ||
-    (kind === 'integer' && wanted === 'number');
-  if (!fits) {
-    throw new Failure(
-      'type-mismatch',
-      `The formula must give ${nameOfKind(wanted)}, not ${nameOfKind(kind)}`,
-      { span: node },
-    );
   }
 }
 

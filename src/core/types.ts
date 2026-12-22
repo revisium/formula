@@ -2,7 +2,14 @@ import type { Origin } from '../syntax';
 
 export type ScalarKind = 'integer' | 'number' | 'text' | 'boolean';
 
-export type ValueKind = ScalarKind | 'object' | 'list' | 'dictionary' | 'null';
+export type ValueKind =
+  | ScalarKind
+  | 'object'
+  | 'list'
+  | 'dictionary'
+  | 'null'
+  /** There is such a field, but formulas cannot read it. */
+  | 'unsupported';
 
 export interface ValueType {
   /** `null` for what is always null: it fits wherever a value may be missing. */
@@ -38,6 +45,7 @@ const KIND_NAMES: Readonly<Record<ValueKind, string>> = {
   list: 'a list',
   dictionary: 'a dictionary',
   null: 'null',
+  unsupported: 'of a type formulas cannot read',
 };
 
 export function nameOfKind(kind: ValueKind): string {

@@ -24,6 +24,7 @@ Read from `plugins/formulas/src/formulas.ts`; nothing here was run against the e
 | `size`, `budget` | `limit` |
 | `needs-narrowing` | none: null gives null |
 | `absent` | none: a missing item or neighbour is null |
+| — | `unsupported-type`: a field whose type the source gives as `unsupported` is read |
 
 Links fit without a change of the library as long as rows are fetched first: `customer.discount` asks
 `typeOf` for the row and that type for `customer`, then `discount`. `@referrers(orders.customer)[*].amount`
@@ -41,7 +42,7 @@ of the host answers `typeOf` for the origin `referrers`, and then `read` gives t
 | 5 | Outcomes, no throws | met | `failedRead(origin)` in the data fails the formula with `upstream` and gives the origin back. An exception of the host's own source is `invalid-input`, without its text |
 | 6 | Narrowing facts | met | `isnull`, `and`, `or`, `not`, `if` and `@index != 0` narrow what may be null; the facts are given to `typeOf` |
 | 7 | Strict, integer apart | met | `integer` is a kind: `/` gives a number, `+ - * %` of whole numbers a whole one, beyond the exact range is `out-of-range`. `{ result: 'integer' }` refuses a number |
-| 8 | Deterministic and pure | met | `upper` and `lower` follow the Unicode version of the runtime |
+| 8 | Deterministic and pure | met, but for four forms | `^`, `exp`, `ln` and `log10` use the `Math` of the runtime: identical within one runtime version, the last digit may differ between versions. Everything else is bit-identical everywhere. `upper` and `lower` follow the Unicode version of the runtime |
 | 9 | Safe | met | Table functions only, own enumerable data of plain objects only, bounded length, nesting and work |
 | 10 | Small, typed, ESM | met | No runtime dependencies; ESM and CommonJS |
 

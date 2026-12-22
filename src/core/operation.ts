@@ -36,8 +36,8 @@ export interface Parameter {
   /** Whether `null` may be written there. */
   readonly takesNull?: true;
   readonly range?: readonly [least: number, most: number];
-  /** What to write when the argument does not fit. */
-  readonly hint?: string;
+  /** What to do about an argument of another kind. */
+  readonly hints?: Partial<Readonly<Record<ValueKind, string>>>;
 }
 
 /** Applied to every number a form computes. */
@@ -134,16 +134,31 @@ function walkOfKeys({ node, evaluate, walk }: Checked): Walk {
   return walkInto(`${printNode(node)}[*]`, evaluate, walk);
 }
 
+const OR_DECLARE = ' or declare the field a whole number';
+export const ITEMS_HINT = 'the items of a list are written with `[*]`';
+export const FOLD_HINT =
+  'a list is not a value; fold it with `count`, `sum`, `avg`, `min`, `max`, `join`, `includes` or `first`';
+
+const HINTS: NonNullable<Parameter['hints']> = {
+  list: FOLD_HINT,
+  dictionary: FOLD_HINT,
+};
+
 export function requireFit(
   parameter: Parameter,
   argument: Checked,
   isAggregate = false,
 ): void {
   const { node, type, walk } = argument;
-  const refuse = (given: string, hint = parameter.hint) => {
-    const message = `Expected ${parameter.name}, this is ${given}`;
-    return new Failure('type-mismatch', message, { hint, span: node });
-  };
+  const refuse = (given: string, hint?: string) =>
+    new Failure(
+      'type-mismatch',
+      `Expected ${parameter.name}, this is ${given}`,
+      {
+        hint,
+        span: node,
+      },
+    );
 
   if (isNullLiteral(node)) {
     if (parameter.takesNull) {
@@ -152,20 +167,31 @@ export function requireFit(
     throw refuse('null', '`null` is only a result of `if`');
   }
   if (walk && isAggregate && !parameter.isList) {
-    throw refuse('a value for each item');
+    throw refuse('a value for each item', FOLD_HINT);
   }
-  if (parameter.isList && !walk && !type.item) {
-    throw refuse('a single value');
+  if (parameter.isList && !walk) {
+    throw type.item
+      ? refuse(nameOfKind(type.kind), ITEMS_HINT)
+      : refuse('a single value');
   }
-  const isListAsItIs = parameter.isList && !walk;
-  if (isListAsItIs || !isOfKind(type, parameter.kinds)) {
-    const isContainer =
-      (type.kind === 'list' || type.kind === 'dictionary') &&
-      !parameter.kinds.includes('dictionary');
-    const hint = `write \`${printNode(node)}[*]\``;
-    throw refuse(nameOfKind(type.kind), isContainer ? hint : parameter.hint);
+  if (!isOfKind(type, parameter.kinds)) {
+    const hint = parameter.hints?.[type.kind] ?? HINTS[type.kind];
+    throw withFloor(refuse(nameOfKind(type.kind), hint), parameter, argument);
   }
   requireRange(parameter, node);
+}
+
+/** A number stands for a whole one only when the author says how. */
+function withFloor(
+  failure: Failure,
+  { kinds }: Parameter,
+  { node, type }: Checked,
+): Failure {
+  if (type.kind === 'number' && kinds.includes('integer')) {
+    const note = node.type === 'Path' ? OR_DECLARE : undefined;
+    failure.suggest(`floor(${printNode(node)})`, node, note);
+  }
+  return failure;
 }
 
 export function isNullLiteral(node: Node): boolean {

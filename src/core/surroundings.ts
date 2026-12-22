@@ -1,8 +1,9 @@
 import {
   asPlainStep,
   defaultLimits,
-  invalidInput,
+  Failure,
   parseFormula,
+  shorten,
   type Node,
   type Origin,
   type PathStep,
@@ -22,12 +23,10 @@ export class Surroundings {
 
   constructor(field: string | undefined) {
     this.field = field === undefined ? [] : parsePath(field);
-    this.objects = [...this.field.keys()].filter((index) =>
-      isField(this.field[index]),
-    );
-    this.containers = [...this.field.keys()].filter(
-      (index) => !isField(this.field[index]),
-    );
+    const isField = (index: number) => this.field[index]?.kind === 'field';
+    const indexes = [...this.field.keys()];
+    this.objects = indexes.filter(isField);
+    this.containers = indexes.filter((index) => !isField(index));
   }
 
   /** From the row to where a read starts; `undefined` when there is no such place. */
@@ -41,8 +40,15 @@ export class Surroundings {
         const end = this.objects.at(-1 - origin.levels);
         return end === undefined ? undefined : this.field.slice(0, end);
       }
-      case 'neighbour':
-        return this.pathToNeighbour(origin);
+      case 'neighbour': {
+        const { container, step } = this.enclosing(origin) ?? {};
+        const at = step?.kind === 'entry' ? step.at : null;
+        const isKnown = typeof at === 'number';
+        const next: PathStep = isKnown
+          ? { kind: 'entry', at: at + origin.offset }
+          : { kind: 'each' };
+        return container && [...container, next];
+      }
       default:
         return undefined;
     }
@@ -58,36 +64,18 @@ export class Surroundings {
           step: this.field[index] as PathStep,
         };
   }
-
-  private pathToNeighbour(
-    origin: Extract<Origin, { kind: 'neighbour' }>,
-  ): Steps | undefined {
-    const enclosing = this.enclosing(origin);
-    if (!enclosing) {
-      return undefined;
-    }
-    const { container, step } = enclosing;
-    const isKnown = step.kind === 'entry' && typeof step.at === 'number';
-    return [
-      ...container,
-      isKnown
-        ? { kind: 'entry', at: step.at + origin.offset }
-        : { kind: 'each' },
-    ];
-  }
 }
 
-export function isField(
-  step: PathStep | undefined,
-): step is Extract<PathStep, { kind: 'field' }> {
-  return step?.kind === 'field';
-}
+/** What is wrong with a place is not shown at a fragment of the formula. */
+const NOT_IN_FORMULA = { start: 0, end: 0 };
 
 /** Reads a path from the row, written as in a formula of the row. */
 export function parsePath(text: unknown): Steps {
   const path = typeof text === 'string' ? pathNodeOf(text) : undefined;
   if (path?.type !== 'Path' || path.origin.kind !== 'own') {
-    throw invalidInput('A path must look like `orders[0].lines[*].price`');
+    const place = typeof text === 'string' ? ` \`${shorten(text)}\`` : '';
+    const message = `The place${place} must be like \`orders[0].lines[*].price\`, from a field of the row`;
+    throw new Failure('invalid-input', message, { span: NOT_IN_FORMULA });
   }
   return path.steps.map(asPlainStep);
 }

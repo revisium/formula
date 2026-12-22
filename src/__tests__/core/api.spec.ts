@@ -106,19 +106,13 @@ describe('compile', () => {
         },
         {
           reason: 'unknown-function',
-          message: 'There is no such function: `foo`',
+          message: expect.stringMatching(
+            /^There is no such function: `foo`; there are `if`,/,
+          ) as unknown,
           offset: 15,
         },
       ],
     });
-  });
-
-  it('should shorten a long fragment in a message', () => {
-    const outcome = compile(`1 + a${'y'.repeat(200)}`, noFields);
-
-    expect(outcome.ok ? '' : outcome.problems[0]?.message).toBe(
-      `There is no such field: \`a${'y'.repeat(79)}…\``,
-    );
   });
 
   it.each<[string, CheckOptions['result'], boolean]>([
@@ -143,7 +137,7 @@ describe('compile', () => {
       problems: [
         {
           message:
-            'The formula must give a whole number, not a number: `1 / 2`',
+            'Expected a whole number, this is a number: `1 / 2`; write `floor(1 / 2)`',
         },
       ],
     });
@@ -493,8 +487,8 @@ describe('run', () => {
 });
 
 describe('what is exported', () => {
-  it('should have 29 functions', () => {
-    expect([...formulaFunctions.keys()]).toHaveLength(29);
+  it('should have 34 functions', () => {
+    expect([...formulaFunctions.keys()]).toHaveLength(34);
   });
 
   it('should not let the limits be changed for everyone', () => {

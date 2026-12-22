@@ -1,47 +1,55 @@
 import { SLOW_OPERATION, type Budget } from '../syntax';
-import { changeCase, contains, joined, replaceEvery } from './text';
-import { compareTexts, countCharacters, substring } from './characters';
+import {
+  contains,
+  endsWith,
+  find,
+  joined,
+  lower,
+  replaceEvery,
+  startsWith,
+  trim,
+  upper,
+} from './text';
+import { compareTexts, countCharacters, right, substring } from './characters';
 import type { Evaluator } from './evaluation';
-import { decimalLog, naturalExp, naturalLog } from './math/exponentials';
-import { parseNumber, round } from './numbers';
+import { format, parseNumber, round } from './numbers';
 import { strict, type Build, type Form, type Parameter } from './operation';
+import type { ValueKind } from './types';
 
-export const NUMBER: Parameter = {
-  kinds: ['integer', 'number'],
-  name: 'a number',
-};
-export const INTEGER: Parameter = {
-  kinds: ['integer'],
-  name: 'a whole number',
-};
-export const TEXT: Parameter = { kinds: ['text'], name: 'text' };
-export const BOOLEAN: Parameter = {
-  kinds: ['boolean'],
-  name: 'a true/false value',
-};
-export const SCALAR: Parameter = {
-  kinds: ['integer', 'number', 'text', 'boolean'],
-  name: 'a number, text or true/false',
-};
+const takes = (name: string, ...kinds: ValueKind[]): Parameter => ({
+  name,
+  kinds,
+});
+
+export const NUMBER = takes('a number', 'integer', 'number');
+export const INTEGER = takes('a whole number', 'integer');
+export const TEXT = takes('text', 'text');
+export const BOOLEAN = takes('a true/false value', 'boolean');
+export const SCALAR = takes(
+  'a number, text or true/false',
+  ...(['integer', 'number', 'text', 'boolean'] as const),
+);
 export const SAME: Parameter = { ...SCALAR, isShared: true };
 export const ORDERED: Parameter = {
-  kinds: ['integer', 'number', 'text'],
-  name: 'a number or text',
+  ...takes('a number or text', 'integer', 'number', 'text'),
   isShared: true,
 };
 const RESULT: Parameter = { ...SAME, takesNull: true };
-const DIGITS: Parameter = { ...INTEGER, range: [-15, 15] };
-const DICTIONARY: Parameter = { kinds: ['dictionary'], name: 'a dictionary' };
-const ANYTHING: Parameter = {
-  kinds: [...SCALAR.kinds, 'object', 'list', 'dictionary'],
-  name: 'a value',
-};
+const ROUNDED: Parameter = { ...INTEGER, range: [-15, 15] };
+const DECIMALS: Parameter = { ...INTEGER, range: [0, 15] };
+const CONTAINERS = ['object', 'list', 'dictionary'] as const;
+const DICTIONARY = takes('a dictionary', 'dictionary');
+const ANYTHING = takes('a value', ...SCALAR.kinds, ...CONTAINERS);
 const COUNTABLE: Parameter = {
-  kinds: ['integer', 'number', 'text', 'object', 'list', 'dictionary'],
-  name: 'items of a list that are not true/false',
+  ...takes(
+    'items of a list that are not true/false',
+    ...ORDERED.kinds,
+    ...CONTAINERS,
+  ),
   isList: true,
-  hint: 'to count where a condition holds write `sum(if(…, 1, 0))`',
 };
+
+export const TEMPLATE_HINT = 'text is joined in a template: `"{a}{b}"`';
 
 function listOf(parameter: Parameter, name: string): Parameter {
   return { ...parameter, isList: true, name };
@@ -49,9 +57,13 @@ function listOf(parameter: Parameter, name: string): Parameter {
 
 const NUMBERS = listOf(NUMBER, 'numbers of a list');
 const TEXTS = listOf(TEXT, 'texts of a list');
+const PAIR = [TEXT, TEXT];
 const VALUES = listOf(SAME, 'values of a list');
 
 type Options = Partial<Pick<Form, 'nullable' | 'isWalk'>>;
+
+const ALWAYS_NULLABLE: Options = { nullable: () => true };
+const NEVER_NULLABLE: Options = { nullable: () => false };
 
 /** A `…` in the text of a form lets the last parameter take any number of arguments. */
 export function form(
@@ -73,6 +85,17 @@ export function form(
     build,
     ...options,
   };
+}
+
+/** A form that is computed from its values, and gives null when one of them is null. */
+export function strictForm<Values extends unknown[]>(
+  text: string,
+  parameters: readonly Parameter[],
+  result: Form['result'],
+  apply: (budget: Budget, ...values: Values) => unknown,
+  options?: Options,
+): Form {
+  return form(text, parameters, result, strict(apply), options);
 }
 
 /** Stops at the first argument that decides; a null leaves the result open. */
@@ -151,56 +174,52 @@ export function compare(
     : one - (other as number);
 }
 
-function extreme(name: string, choice: (...values: number[]) => number) {
-  const choose = ([first = 0, ...others]: number[]) =>
-    others.reduce((best, value) => choice(best, value), first);
-  const ofItems = (_: Budget, items: number[]) =>
-    items.length === 0 ? null : choose(items);
+type Calculation = (...values: number[]) => number;
+
+function extreme(name: string, choice: Calculation): Form[] {
+  const best = (_: Budget, [first, ...others]: number[]) =>
+    others.reduce<number | null>(
+      (chosen, value) => choice(chosen as number, value),
+      first ?? null,
+    );
   return [
-    form(`${name}(list)`, [NUMBERS], 'numeric', strict(ofItems), {
-      nullable: () => true,
-    }),
-    form(
+    strictForm(`${name}(list)`, [NUMBERS], 'numeric', best, ALWAYS_NULLABLE),
+    strictForm(
       `${name}(a, b, …)`,
       [NUMBER, NUMBER],
       'numeric',
-      strict((_, ...values: number[]) => choose(values)),
+      (budget, ...values: number[]) => best(budget, values),
     ),
   ];
-}
-
-/** Slow ones are charged for the time they take. */
-export function charged<Values extends unknown[]>(
-  steps: number,
-  calculate: (...values: Values) => unknown,
-): Build {
-  return strict((budget: Budget, ...values: Values) => {
-    budget.spend(steps);
-    return calculate(...values);
-  });
 }
 
 function ofNumber(
   text: string,
   result: Form['result'],
-  calculate: (value: number) => number,
-  steps = 0,
+  calculate: Calculation,
 ): Form {
-  return form(text, [NUMBER], result, charged(steps, calculate));
+  return strictForm(text, [NUMBER], result, (_, value: number) =>
+    calculate(value),
+  );
 }
 
-function ofTexts(
-  text: string,
-  result: Form['result'],
-  apply: (budget: Budget, ...texts: string[]) => unknown,
-): Form {
-  const [, names = ''] = text.split('(');
-  return form(
-    text,
-    names.split(',').map(() => TEXT),
-    result,
-    strict(apply),
-  );
+/** The decimal digits of a number take the time of so many reads. */
+const ROUNDING = 20;
+
+function rounded(budget: Budget, value: number, digits?: number): number {
+  budget.spend(ROUNDING);
+  return round(value, digits);
+}
+
+function formatted(budget: Budget, value: number, digits: number): string {
+  budget.spend(ROUNDING + SLOW_OPERATION);
+  return joined(budget, [format(value, digits)]);
+}
+
+function numberIn(budget: Budget, text: string): number {
+  budget.spend(SLOW_OPERATION);
+  budget.spendOnText(text.length);
+  return parseNumber(text);
 }
 
 const forms: readonly Form[] = [
@@ -210,103 +229,102 @@ const forms: readonly Form[] = [
     parameterAt: (index, count) =>
       index % 2 === 0 && index < count - 1 ? BOOLEAN : RESULT,
   },
-  form('isnull(x)', [ANYTHING], 'boolean', isNull, { nullable: () => false }),
+  form('isnull(x)', [ANYTHING], 'boolean', isNull, NEVER_NULLABLE),
   form('coalesce(a, b, …)', [SAME, SAME], 'shared', firstPresent, {
     nullable: (args) => args.every(Boolean),
   }),
+  strictForm(
+    'nullif(value, nothing)',
+    [SAME, SAME],
+    'shared',
+    (budget, value, nothing) =>
+      isEqual(budget, value, nothing) ? null : value,
+    ALWAYS_NULLABLE,
+  ),
 
-  ofNumber('round(x)', 'integer', (value) => round(value), 20),
-  form('round(x, digits)', [NUMBER, DIGITS], 'number', charged(20, round)),
+  strictForm('round(x)', [NUMBER], 'integer', rounded),
+  strictForm('round(x, digits)', [NUMBER, ROUNDED], 'number', rounded),
   ofNumber('floor(x)', 'integer', Math.floor),
   ofNumber('ceil(x)', 'integer', Math.ceil),
   ofNumber('abs(x)', 'numeric', Math.abs),
   ofNumber('sqrt(x)', 'number', Math.sqrt),
-  ofNumber('exp(x)', 'number', naturalExp, SLOW_OPERATION),
-  ofNumber('ln(x)', 'number', naturalLog, SLOW_OPERATION),
-  ofNumber('log10(x)', 'number', decimalLog, SLOW_OPERATION),
+  ofNumber('exp(x)', 'number', Math.exp),
+  ofNumber('ln(x)', 'number', Math.log),
+  ofNumber('log10(x)', 'number', Math.log10),
   ...extreme('min', Math.min),
   ...extreme('max', Math.max),
 
-  ofTexts('length(text)', 'integer', countCharacters),
-  ofTexts(
-    'upper(text)',
-    'text',
-    changeCase((text) => text.toUpperCase()),
-  ),
-  ofTexts(
-    'lower(text)',
-    'text',
-    changeCase((text) => text.toLowerCase()),
-  ),
-  ofTexts('trim(text)', 'text', (budget, text = '') => {
-    budget.spendOnText(text.length);
-    return text.trim();
-  }),
-  form(
+  strictForm('length(text)', [TEXT], 'integer', countCharacters),
+  strictForm('upper(text)', [TEXT], 'text', upper),
+  strictForm('lower(text)', [TEXT], 'text', lower),
+  strictForm('trim(text)', [TEXT], 'text', trim),
+  strictForm('substring(text, start)', [TEXT, INTEGER], 'text', substring),
+  strictForm(
     'substring(text, start, n)',
     [TEXT, INTEGER, INTEGER],
     'text',
-    strict(substring),
+    substring,
   ),
-  ofTexts('replace(text, find, with)', 'text', replaceEvery),
-  ofTexts('contains(text, part)', 'boolean', contains),
-  ofTexts(
-    'startswith(text, part)',
-    'boolean',
-    (budget, text = '', part = '') => {
-      budget.spendOnText(part.length);
-      return text.startsWith(part);
-    },
+  strictForm('right(text, n)', [TEXT, INTEGER], 'text', right),
+  strictForm('find(text, part)', PAIR, 'integer', find, ALWAYS_NULLABLE),
+  strictForm(
+    'replace(text, find, with)',
+    [...PAIR, TEXT],
+    'text',
+    replaceEvery,
   ),
-  ofTexts('endswith(text, part)', 'boolean', (budget, text = '', part = '') => {
-    budget.spendOnText(part.length);
-    return text.endsWith(part);
-  }),
-  ofTexts('number(text)', 'number', (budget, text = '') => {
-    budget.spend(SLOW_OPERATION);
-    budget.spendOnText(text.length);
-    return parseNumber(text);
-  }),
+  strictForm('contains(text, part)', PAIR, 'boolean', contains),
+  strictForm('startswith(text, part)', PAIR, 'boolean', startsWith),
+  strictForm('endswith(text, part)', PAIR, 'boolean', endsWith),
+  strictForm('number(text)', [TEXT], 'number', numberIn),
+  strictForm('format(x, digits)', [NUMBER, DECIMALS], 'text', formatted),
 
   form('sum(list)', [NUMBERS], 'numeric', sum),
-  form('avg(list)', [NUMBERS], 'number', strict(average), {
-    nullable: () => true,
-  }),
-  form(
+  strictForm('avg(list)', [NUMBERS], 'number', average, ALWAYS_NULLABLE),
+  strictForm(
     'count(list)',
     [COUNTABLE],
     'integer',
-    strict((_, items: unknown[]) => items.length),
+    (_, items: unknown[]) => items.length,
   ),
-  form('join(list, separator)', [TEXTS, TEXT], 'text', strict(joined)),
-  form(
+  strictForm('join(list, separator)', [TEXTS, TEXT], 'text', joined),
+  strictForm(
     'includes(list, value)',
     [VALUES, SAME],
     'boolean',
-    strict((budget, items: unknown[], value) =>
+    (budget, items: unknown[], value) =>
       items.some((item) => isEqual(budget, item, value)),
-    ),
+  ),
+  strictForm(
+    'first(list)',
+    [VALUES],
+    'shared',
+    (_, [first = null]: unknown[]) => first,
+    ALWAYS_NULLABLE,
   ),
   form(
     'keys(dictionary)',
     [DICTIONARY],
     'text',
-    () => (evaluation) => evaluation.key,
-    { nullable: () => false, isWalk: true },
+    () =>
+      ({ key }) =>
+        key,
+    {
+      ...NEVER_NULLABLE,
+      isWalk: true,
+    },
   ),
 ];
 
-function byName(all: readonly Form[]): ReadonlyMap<string, readonly Form[]> {
-  const found = new Map<string, Form[]>();
-  for (const each of all) {
-    const name = each.text.slice(0, each.text.indexOf('('));
-    found.set(name, [...(found.get(name) ?? []), each]);
-  }
-  return found;
-}
+const nameOf = ({ text }: Form) => text.slice(0, text.indexOf('('));
 
 /** Every function by its name, with the ways to call it. */
-export const formulaFunctions = byName(forms);
+export const formulaFunctions: ReadonlyMap<string, readonly Form[]> = new Map(
+  forms.map((each) => {
+    const name = nameOf(each);
+    return [name, forms.filter((other) => nameOf(other) === name)];
+  }),
+);
 
 export const conjunction = decidedBy(false);
 export const disjunction = decidedBy(true);

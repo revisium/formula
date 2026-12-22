@@ -1,18 +1,14 @@
 import type { ExampleGroup } from './product-examples';
 
-/** The month and the day may start with a zero, which `number` refuses: `09` becomes `109`. */
-const twoDigits = (date: string, at: number) =>
-  `(number("1{substring(${date}, ${at}, 2)}") - 100)`;
-
 /** Days from the year 0 of a date such as 2026-12-22, for years that start in March. */
 const dayNumber = (date: string) => {
-  const month = twoDigits(date, 5);
+  const month = `number(substring(${date}, 5, 2))`;
   const year = `(number(substring(${date}, 0, 4)) - if(${month} <= 2, 1, 0))`;
   return [
     `365 * ${year}`,
     `floor(${year} / 4) - floor(${year} / 100) + floor(${year} / 400)`,
     `floor(((${month} + 9) % 12 * 306 + 5) / 10)`,
-    twoDigits(date, 8),
+    `number(substring(${date}, 8, 2))`,
   ].join(' + ');
 };
 
@@ -49,7 +45,6 @@ const product: ExampleGroup = {
         price: 'number',
         stock: 'integer',
         active: 'boolean',
-        nth: 'integer',
         alike: 'integer',
       },
     ],
@@ -101,30 +96,22 @@ const product: ExampleGroup = {
     ],
     [
       'price label with two decimals: $12.50',
-      '"{symbols[currency]}{floor(round(price * 100) / 100)}.{substring("0{round(price * 100) % 100}", -2, 2)}"',
+      '"{symbols[currency]}{format(price, 2)}"',
       '$12.50',
-      {
-        as: 'format',
-        given: { price: 12.5 },
-        why: '`"{symbols[currency]}{format(price, 2)}"` is enough; this fails below zero',
-      },
+      { given: { price: 12.5 } },
     ],
     [
       'average rating with one decimal: 4.0 (3)',
-      '"{floor(round(avg(ratings[*]) * 10) / 10)}.{round(avg(ratings[*]) * 10) % 10} ({count(ratings[*])})"',
+      '"{format(avg(ratings[*]), 1)} ({count(ratings[*])})"',
       '4.0 (3)',
-      {
-        as: 'format',
-        why: '`"{format(avg(ratings[*]), 1)} ({count(ratings[*])})"` is enough',
-      },
     ],
     [
       'number with thousands separators: 1,204,050',
-      'if(revenue >= 1000000, "{floor(revenue / 1000000)},{substring("00{floor(revenue / 1000) % 1000}", -3, 3)},{substring("00{revenue % 1000}", -3, 3)}", revenue >= 1000, "{floor(revenue / 1000)},{substring("00{revenue % 1000}", -3, 3)}", "{revenue}")',
+      'if(revenue >= 1000000, "{floor(revenue / 1000000)},{right("00{floor(revenue / 1000) % 1000}", 3)},{right("00{revenue % 1000}", 3)}", revenue >= 1000, "{floor(revenue / 1000)},{right("00{revenue % 1000}", 3)}", "{revenue}")',
       '1,204,050',
       {
-        as: 'format',
-        why: '`format` is not enough: it wants separators; this ends at 999,999,999',
+        as: 'reshaped',
+        why: 'every group is cut out by hand; this ends at 999,999,999',
         missing: 'thousands separators',
       },
     ],
@@ -159,7 +146,7 @@ const product: ExampleGroup = {
       'SEO description cut at the end of a word',
       null,
       null,
-      { missing: 'position of a part in a text' },
+      { missing: 'the last occurrence of a part in a text' },
     ],
     [
       'status label from several flags',
@@ -173,37 +160,19 @@ const product: ExampleGroup = {
     ],
     [
       'label of the price break that a quantity reaches',
-      'join(if(tiers[*].minQty == max(if(tiers[*].minQty <= qty, tiers[*].minQty, null)), tiers[*].label, null), "")',
+      'first(if(tiers[*].minQty == max(if(tiers[*].minQty <= qty, tiers[*].minQty, null)), tiers[*].label, null))',
       'Trade',
-      {
-        as: 'reshaped',
-        why: '`join` stands in for taking one text; two matches would run together',
-        missing: 'the first of many values',
-      },
     ],
     [
       'name of the cheapest active variant',
-      'join(if(variants[*].active and variants[*].price == min(if(variants[*].active, variants[*].price, null)), variants[*].name, null), ", ")',
+      'first(if(variants[*].active and variants[*].price == min(if(variants[*].active, variants[*].price, null)), variants[*].name, null))',
       'M',
-      {
-        as: 'reshaped',
-        why: 'the condition is written twice, and equal prices give several names',
-        missing: 'the first of many values',
-      },
+      { as: 'reshaped', why: 'the condition is written twice' },
     ],
     [
       'name of the first active variant',
-      'join(if(variants[*].active and variants[*].nth == 1, variants[*].name, null), "")',
+      'first(if(variants[*].active, variants[*].name, null))',
       'M',
-      {
-        as: 'helper',
-        missing: 'the first of many values',
-        helper: {
-          list: 'variants',
-          name: 'nth',
-          formula: 'coalesce(@prev.nth, 0) + if(active, 1, 0)',
-        },
-      },
     ],
     [
       'number of different colors',
@@ -289,7 +258,7 @@ const order: ExampleGroup = {
     ],
     [
       'address line where any part may be missing',
-      'substring("{coalesce(", {address.company}", "")}{coalesce(", {address.street}", "")}{coalesce(", {address.unit}", "")}{coalesce(", {address.city}", "")}", 2, 1000)',
+      'substring("{coalesce(", {address.company}", "")}{coalesce(", {address.street}", "")}{coalesce(", {address.unit}", "")}{coalesce(", {address.city}", "")}", 2)',
       'Main st. 1, Riga',
       {
         as: 'reshaped',
@@ -304,13 +273,12 @@ const order: ExampleGroup = {
     ],
     [
       'domain of an email',
-      null,
-      null,
-      { missing: 'position of a part in a text' },
+      'substring(customer.email, find(customer.email, "@") + 1)',
+      'example.com',
     ],
     [
       'order number padded with zeros: ORD-000042',
-      '"ORD-{substring("00000{number}", -6, 6)}"',
+      '"ORD-{right("00000{number}", 6)}"',
       'ORD-000042',
       {
         as: 'reshaped',

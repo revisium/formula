@@ -87,13 +87,13 @@ function readCharacters(
       throw syntaxFailure(
         'A closing brace without an opening one',
         at,
-        'write `\\}`',
+        'the brace itself is written `\\}`',
       );
     default:
       throw syntaxFailure(
         'A text cannot hold a line break or a control character',
         at,
-        'write `\\n`, `\\t`, `\\r` or `\\u{…}`',
+        'it is written `\\n`, `\\t`, `\\r` or `\\u{…}`',
       );
   }
 }

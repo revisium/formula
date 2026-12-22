@@ -3,10 +3,10 @@ import { compile, fieldTypes, jsonValues } from '../../core';
 import { exampleFields, workedExamples } from './worked-examples';
 
 describe('the worked examples of LANGUAGE.md', () => {
-  it('should be all there: 75 of section 7 and 13 of Amendment 1', () => {
+  it('should be all there: 75 of section 7, 13 of Amendment 1 and 6 of Amendment 2', () => {
     const ids = new Set(workedExamples.map(({ id }) => id.split(' ')[0]));
 
-    expect(ids.size).toBe(88);
+    expect(ids.size).toBe(94);
   });
 
   it.each(workedExamples)(

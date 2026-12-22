@@ -78,6 +78,8 @@ export class TypedFormulas {
       () => `if(${test()}, ${value()}, ${value()})`,
       () => `if(${test()}, ${value()}, ${test()}, null, ${value()})`,
       () => `coalesce(${value()}, ${value()})`,
+      () => `nullif(${value()}, ${value()})`,
+      () => `first(${this.each(kind)})`,
       () => {
         const tested = read();
         return `if(isnull(${tested}), ${value()}, ${tested})`;
@@ -108,6 +110,7 @@ export class TypedFormulas {
       () => `${this.pick('round', 'floor', 'ceil')}(${this.of('number')})`,
       () => `${this.pick('min', 'max')}(${n()}, ${n()})`,
       () => `length(${this.of('text')})`,
+      () => `find(${this.of('text')}, ${this.of('text')})`,
       () => `count(${this.each(this.pick('text', 'integer') as ScalarKind)})`,
       () => `${this.pick('sum', 'min', 'max')}(${list()})`,
       () => `sum(if(${this.each('boolean')}, 1, 0))`,
@@ -134,6 +137,8 @@ export class TypedFormulas {
       () => `'{${s()}}'`,
       () => `${this.pick('upper', 'lower', 'trim')}(${s()})`,
       () => `substring(${s()}, ${n()}, ${n()})`,
+      () => `${this.pick('substring', 'right')}(${s()}, ${n()})`,
+      () => `format(${this.of('number')}, ${this.pick('0', '2', '15', n())})`,
       () => `replace(${s()}, ${s()}, ${s()})`,
       () => `join(${this.each('text')}, ${s()})`,
     ];
