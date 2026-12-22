@@ -47,6 +47,7 @@ const reads = plant('dependencies');
 const renaming = plant('rename');
 const printing = plant('print');
 const graph = plant('dependency graph');
+const rows = plant('formulas of a row');
 
 export const mutants: readonly Mutant[] = [
   ...parsing(
@@ -270,7 +271,7 @@ export const mutants: readonly Mutant[] = [
   ]),
   ...dictionaries(
     'evaluation/walk',
-    ['return compareTexts(evaluation.budget, one, other);', 'return 0;'],
+    ['return compareTexts(budget, one, other);', 'return 0;'],
     ['    evaluation.key = key;\n    return visit();', '    return visit();'],
   ),
   ...dictionaries('check/path-checker', [
@@ -592,4 +593,106 @@ export const mutants: readonly Mutant[] = [
     ['        path.delete(node);\n', ''],
     ['visited.has(start) ? [] : [enter(start)]', '[enter(start)]'],
   ),
+  ...rows(
+    'document/plan',
+    ['Math.min(least, shared)', 'Math.max(least, shared)'],
+    ['shift === undefined || !isOneWay', '!isOneWay'],
+    ['shift === undefined || !isOneWay', 'shift === undefined'],
+    ['isBackward: shift === 1', 'isBackward: shift === -1'],
+    ['({ shared }) => shared > list', '({ shared }) => shared >= list'],
+    ['({ shared }) => shared > list', '() => false'],
+    ['.filter(({ to }) => members.has(to))', ''],
+    ['return mutual.length === 0 ? group', 'return group.length === 1 ? group'],
+    ['containers[list] ?? 0', 'containers[0] ?? 0'],
+    ['met.set(member, Infinity)', 'met.set(member, own)'],
+    ['met.set(member, Infinity)', 'met.delete(member)'],
+    ['met.get(to) ?? earliestFrom(to)', 'earliestFrom(to)'],
+    ['waiting.splice(position)', 'waiting.splice(0)'],
+    [
+      'return circle.length > 0 ? circle : circleAlong(reads)',
+      'return circleAlong(reads)',
+    ],
+    ['return circle.length > 0 ? circle : circleAlong(reads)', 'return circle'],
+    ['this.budget.spend(formulas.length + reads.length);', ''],
+  ),
+  ...rows(
+    'document/compile',
+    ['this.problems.length < MOST_PROBLEMS', 'true'],
+    ['this.problems.slice(0, MOST_PROBLEMS)', 'this.problems'],
+    ['if (this.problems.length > 0) {', 'if (this.problems.length > 1) {'],
+    ['budget.spent * STEP_OF_CHECK', 'budget.spent'],
+    ['if (this.placed.has(place)) {', 'if (false) {'],
+    [
+      'compileWithin(source, types, budget, kind)',
+      'compileWithin(source, types, budget, undefined)',
+    ],
+    ['if (!kind) {', 'if (type === undefined) {'],
+    ['        field: place,\n', '        field: declared.field,\n'],
+    ['planner.circles.forEach((circle) => this.refuseCircle(circle));', ''],
+    ['      this.budget.spend(1);\n', ''],
+    ['this.budget.spendOnCharacters(place.length);', ''],
+    ['circle.length > 1', 'true'],
+    ['[...places, places[0]]', 'places'],
+    ['LONGEST_WAY);', '1e9);'],
+    ['{ span: { start, end } }', '{}'],
+    ['given.length === limits.rowFormulas', 'false'],
+    ['.sort(([one], [other]) => (one < other ? -1 : 1))', ''],
+    ["steps.some(({ kind }) => kind === 'entry')", 'false'],
+    ['containers.length - 1 - origin.outer', 'containers.length - 1'],
+    ['shift: origin.offset', 'shift: -1'],
+    ['(index) => index < start', '() => true'],
+    ['(index) => index < start', '() => false'],
+    [
+      'Object.freeze(planned.map(({ place }) => place))',
+      'planned.map(({ place }) => place)',
+    ],
+  ),
+  ...rows(
+    'document/evaluate',
+    ['      container[key] = null;\n', ''],
+    [
+      'return isFit ? (value as Container) : undefined;',
+      'return value as Container;',
+    ],
+    ['this.copies.has(value)', 'false'],
+    ['this.copies.has(value)', 'true'],
+    [
+      "kind === 'list' ? Array.isArray(value) : isPlainObject(value)",
+      "typeof value === 'object' && value !== null",
+    ],
+    [
+      'Object.hasOwn(container, key) ? container[key] : undefined',
+      'container[key]',
+    ],
+    ['      this.budget.spend(value.length);\n', ''],
+    ['    keysOf(value, (steps) => this.budget.spend(steps));\n', ''],
+    ['    this.budget.spend(SLOW_OPERATION);\n', ''],
+    ['this.budget.spendOnCharacters(place.length);', ''],
+    ['this.computed === limits.rowValues', 'false'],
+    ['budget.spent + SLOW_OPERATION', 'SLOW_OPERATION'],
+    ['budget.spent + SLOW_OPERATION', 'budget.spent'],
+    [
+      'const budget = this.budget.forFormula();',
+      'const budget = new Budget(limits);',
+    ],
+    ['isPassedOn ? cause : { place, reason }', 'cause'],
+    ['isPassedOn ? cause : { place, reason }', '{ place, reason }'],
+    ['failedRead(isPassedOn ? cause : { place, reason })', 'null'],
+    ['      slot.container[slot.key] = outcome.value;\n', ''],
+    ['length - 1 - index : index', 'index : index'],
+    ['length - 1 - index : index', 'length - 1 - index : length - 1 - index'],
+    ['if (!isPlainObject(row)) {', 'if (false) {'],
+  ),
+  ...limits(
+    'base/budget',
+    ['Math.min(this.limits.work, this.remaining)', 'this.limits.work'],
+    [
+      'limitFailure(this.name, this.limits)',
+      "limitFailure('work', this.limits)",
+    ],
+  ),
+  ...limits('base/limits', [
+    "name.startsWith('row') ? 'row' : 'formula'",
+    "'formula'",
+  ]),
 ];
