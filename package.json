@@ -1,6 +1,6 @@
 {
   "name": "@revisium/formula",
-  "version": "0.10.0",
+  "version": "1.0.0-alpha.0",
   "description": "Formulas of computed fields: parsed, checked against types and computed",
   "keywords": [
     "formula",
