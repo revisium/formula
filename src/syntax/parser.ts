@@ -244,7 +244,12 @@ class Parser {
     if (words === undefined) {
       throw this.scanner.unexpected('a value');
     }
-    const origin = frozen(this.origin(words.split(/\s*\.\s*/), start));
+    const origin = frozen(
+      this.origin(
+        words.split('.').map((word) => word.trim()),
+        start,
+      ),
+    );
     return this.node(start, { type: 'Path', origin, steps: this.steps() });
   }
 

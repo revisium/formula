@@ -36,7 +36,10 @@ export function match(form: Form, args: readonly Checked[]): Match {
   const kind = resultKindOf(form, args, sharedKindOf(shared));
   const walk = isAggregate
     ? undefined
-    : args.reduce<Walk | undefined>(commonWalk, undefined);
+    : args.reduce<Walk | undefined>(
+        (walk, argument) => commonWalk(walk, argument),
+        undefined,
+      );
   const singles = args.filter((_, index) => !parameters[index]?.isList);
   return {
     type: { kind, nullable: true },
