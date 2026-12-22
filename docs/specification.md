@@ -83,7 +83,7 @@ An expression that reads `[*]` is computed for each item, and an aggregate folds
 
 ### Where the formula is
 
-`@row.x` reads a field of the whole row and `@parent.x` one of the object a level up; lists and dictionaries are not levels. Inside a list, `@index` counts from 0, `@count` is the size, `@prev` and `@next` are the neighbours, null at the ends. Inside a dictionary there is `@key`. `@outer.@index` asks the same about the next list out.
+`@row.x` reads a field of the whole row and `@parent.x` one of the object a level up; lists and dictionaries are not levels. Inside a list, `@index` counts from 0, `@count` is the size, `@prev` and `@next` are the neighbours, null at the ends. Inside a dictionary there is `@key`. `@outer.@index` asks the same about the next list or dictionary out.
 
 In `items[1].total`:
 

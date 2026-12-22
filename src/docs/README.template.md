@@ -1,5 +1,7 @@
 {{generated}}
 
+<div align="center">
+
 # @revisium/formula
 
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=revisium_formula&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=revisium_formula)
@@ -7,111 +9,122 @@
 [![GitHub License](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/revisium/formula/blob/master/LICENSE)
 [![GitHub Release](https://img.shields.io/github/v/release/revisium/formula)](https://github.com/revisium/formula/releases)
 
-Formulas of computed fields for [Revisium](https://revisium.io): checked against the types of the
-fields before any row is read, then computed the same way everywhere. No dependencies.
+Formula expression parser and evaluator for [Revisium](https://revisium.io).
 
-[Specification](./SPEC.md)
+[**Specification**](./docs/specification.md) • [**API Reference**](./docs/integration.md)
+
+</div>
+
+## Overview
+
+A formula computes one field of a row from its other fields: `price * qty`. The library checks it
+against the types of the fields before any row is read, then computes it for every row. What is wrong
+comes back as a value with a reason, a message and an offset. A formula is never turned into code.
+
+## Features
+
+- Types checked before the first row
+- Paths through objects, lists and dictionaries, to the row, the parent and the neighbours of an item
+- Aggregates over an expression for each item: `sum(items[*].price * items[*].qty)`
+- {{functionCount}} functions, texts with values in braces, messages that say what to write instead
+- What a formula reads, and its text after fields are renamed or moved
+- Limits on length, nesting and work; no dependencies; ESM and CommonJS
+
+## Installation
 
 ```bash
 npm install @revisium/formula
 ```
 
-## Use
+## Usage
+
+Compile once, evaluate for every row:
 
 ```ts
 import { compile, fieldTypes, jsonValues } from '@revisium/formula';
 
-const types = fieldTypes({ price: 'number', quantity: 'integer', discount: 'number?' });
-const compiled = compile('price * quantity * (1 - coalesce(discount, 0))', types, {
-  result: 'number',
-});
-
+const types = fieldTypes({ price: 'number', qty: 'integer', discount: 'number?' });
+const compiled = compile('price * qty * (1 - coalesce(discount, 0))', types);
 if (!compiled.ok) {
-  throw new Error(compiled.problems.map((problem) => problem.message).join('\n'));
+  throw new Error(compiled.problems.map(({ message }) => message).join('\n'));
 }
-const { formula } = compiled;
-const fields = formula.reads.map((read) => read.path); // price, quantity, discount
 
-const rows = [{ price: 10, quantity: 3 }, { price: 20, quantity: 1, discount: 0.5 }];
-const totals = rows.map((rootData) => formula.evaluate(jsonValues({ rootData }))); // 30, 10
+const rows = [{ price: 10, qty: 3 }, { price: 20, qty: 1, discount: 0.5 }];
+rows.map((rootData) => compiled.formula.evaluate(jsonValues({ rootData })));
+// => [{ ok: true, value: 30 }, { ok: true, value: 10 }]
 ```
 
-`compile` once, `evaluate` for every row. Nothing is thrown: an outcome is `{ ok: true, value }` or
-`{ ok: false, reason, message, offset }`, and `compile` gives a list of `problems`. What is given out is
-frozen or a copy.
+Or compute over plain data in one call. An error is a value too:
 
-| Function | What it does |
+```ts
+import { run } from '@revisium/formula';
+
+run('price * qty', { price: 10, qty: 3 }); // => { ok: true, value: 30 }
+
+const outcome = run('price / stock', { price: 10, stock: 0 });
+if (!outcome.ok) {
+  outcome.reason; // => 'division-by-zero'
+  outcome.message; // => 'Division by zero: `price / stock`'
+}
+```
+
+## Language at a glance
+
+Over this row:
+
+{{packedRow}}
+
+| Formula | Gives |
 | --- | --- |
-| `compile(source, types, options?)` | Reads and checks a formula, for any number of rows |
-| `run(source, data, options?)` | Computes a formula over plain data in one call, with the types taken from the data |
-| `parse(source, options?)`, `check(tree, types, options?)` | The two stages `compile` consists of |
-| `fieldTypes(fields, field?, options?)`, `jsonValues({ rootData, field?, limits? })` | Types and values from plain data; any object with `typeOf` or `read` will do instead. `field` tells where the formula is: `orders[0].total` |
-| `failedRead(origin?)` | Stands in the data for a value that is itself an error: the formula fails with `upstream` |
-| `dependencies(tree, field?, options?)` | What a formula reads: origin, steps, path, place in the text |
-| `pathText(steps)` | The text of a path |
-| `rename(tree, { field, moves }, options?)` | The formula after fields were renamed or moved; the rest of its text stays |
-| `print(tree)` | The formula in the canonical form |
-| `buildDependencyGraph`, `detectCircularDependencies`, `getTopologicalOrder` | Order the fields that depend on each other |
-| `formulaFunctions`, `defaultLimits` | The function table and the limits |
+| `price * qty` | `37.5` |
+| `` `unit-price` * 2 `` | `10` |
+| `"{title}: {price * qty}"` | `"Lamp: 37.5"` |
+| `"{format(price, 2)} {currency}"` | `"12.50 EUR"` |
+| `if(qty > 2, "many", "few")` | `"many"` |
+| `active and not (stock > 0 or qty > 5)` | `true` |
+| `items[0].price` | `10` |
+| `sum(items[*].price * items[*].qty)` | `40` |
+| `join(tags[*], ", ")` | `"new, sale"` |
+| `rates[currency]` | `1.5` |
+| `"{title} {note}"` | `null` |
+| `coalesce(note, "none")` | `"none"` |
 
-The language as data for programs is `formulaSpec` of `@revisium/formula/spec`.
+In `items[1].total`:
 
-## The language
+| Formula | Gives |
+| --- | --- |
+| `price * @parent.qty` | `60` |
+| `price - @prev.price` | `10` |
+| `"{@index + 1} of {@count}"` | `"2 of 2"` |
 
-Every example is computed over this row:
+## Guarantees
 
-{{row}}
+The library bounds each call, by [limits](./docs/integration.md#limits) you can change:
 
-{{guide}}
+- a formula to {{limit sourceLength}} characters, {{limit nestingDepth}} levels of nesting and {{limit treeNodes}} parts;
+- a text it builds to {{limit stringLength}} characters;
+- a check, an evaluation or a rename to {{limit work}} steps of work, with one exception below.
 
-### Functions
+It calls only its own functions, reads only own fields of plain objects, never changes the row, and puts
+no value of the row into a message.
 
-{{functionCount}} functions, described in the [specification](./SPEC.md#functions):
+You bound:
 
-{{functionNames}}
+- the keys of a dictionary: the runtime lists all of them before they are counted as work, about a
+  third of a second for a million keys;
+- the number of evaluations: the limits are for one call;
+- the size of a dependency graph.
 
-## Limits
+`^`, `exp`, `ln` and `log10` may differ in the last digit between versions of the runtime, and `upper`
+and `lower` follow its version of Unicode. Everything else gives the same result everywhere.
 
-{{limits}}
+## Reference
 
-Any of them is changed by a call: `run(source, data, { limits: { work: 10_000 } })`. A formula over a
-limit is refused with the reason `limit`. Every call keeps its own limits: a tree parsed with a higher
-one needs it again in `check`, `dependencies` and `rename`.
+- [Language](./docs/language.md): how to write a formula
+- [Integration](./docs/integration.md): every export, reasons, limits, what the caller must do
+- [Specification](./docs/specification.md): every rule with its cases
+- `formulaSpec` of `@revisium/formula/spec`: the language as data for programs
 
-- A refusal tells of the first {{mostProblems}} problems, a message has at most {{longestMessage}} characters.
-- `rename` refuses a result longer than `sourceLength`. `print` has no limit: its text may be longer than
-  the source, in proportion to it.
-- `stringLength` is about texts a formula builds; a text of the row or a literal given back as it is is
-  not measured.
+## License
 
-## Security
-
-- A formula is data: it is never turned into code.
-- Only the functions of the table can be called, never a function found in a row.
-- Only own enumerable fields of plain objects are read, never `__proto__` or anything inherited.
-- The row is never changed, and no message holds a value of it.
-- Length, nesting and work are bounded, so a formula of any text ends: `work` stops it after a time
-  proportional to that limit, however large the row is, with one exception. The runtime lists all the
-  keys of a dictionary at once, before they can be charged: that takes a time proportional to the number
-  of keys, a third of a second for a million, once for each evaluation or walk that is then refused.
-
-For the caller to bound and to know:
-
-- The number of keys in one dictionary of a row, and the size of a dependency graph: the time of the
-  graph functions is proportional to its nodes and edges.
-- The number of evaluations: the limits are for one call, so formulas times rows multiply the time.
-- A message is plain text. Control, invisible and direction-changing characters are shown in it as
-  escapes such as `\u{202e}`; HTML and markdown are not escaped, so do it for the place it is shown in.
-- Names are compared character by character: `` `рrice` `` with a Cyrillic letter is another field that
-  looks the same. An editor may warn of names in backticks with mixed alphabets.
-- A type or value source of your own is trusted. A type of the kind `object`, `list` or `dictionary` has
-  to have `field` or `item`: without them a formula could give the object itself as its value.
-- With almost no call stack left, any call may throw an error of the runtime, such as `RangeError`. `print` throws for a
-  tree that did not come from `parse` or `rename`.
-
-## The same result everywhere
-
-Everything but four forms gives the same result to the last digit on every server and browser: `+`,
-`-`, `*`, `/`, `%`, `sqrt`, `round`, `format`, comparisons, numbers in a text. `^`, `exp`, `ln` and
-`log10` use the `Math` of the runtime, so their last digit may differ between two runtimes: where it
-matters, round the result. `upper` and `lower` follow the Unicode version of the runtime.
+MIT

@@ -54,7 +54,8 @@ export const contextWords = {
   '@key': 'The key in the dictionary',
   '@prev': 'The item before, null for the first one',
   '@next': 'The item after, null for the last one',
-  '@outer': 'Before the five words above: the same about the next list out',
+  '@outer':
+    'Before the five words above: the same about the next list or dictionary out',
   '@referrers':
     'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host reads them',
 } as const;
@@ -121,7 +122,7 @@ export const guide: readonly GuideSection[] = [
   {
     title: 'Where the formula is',
     name: 'place',
-    text: '`@row.x` reads a field of the whole row and `@parent.x` one of the object a level up; lists and dictionaries are not levels. Inside a list, `@index` counts from 0, `@count` is the size, `@prev` and `@next` are the neighbours, null at the ends. Inside a dictionary there is `@key`. `@outer.@index` asks the same about the next list out.',
+    text: '`@row.x` reads a field of the whole row and `@parent.x` one of the object a level up; lists and dictionaries are not levels. Inside a list, `@index` counts from 0, `@count` is the size, `@prev` and `@next` are the neighbours, null at the ends. Inside a dictionary there is `@key`. `@outer.@index` asks the same about the next list or dictionary out.',
     isInItem: true,
     examples: [
       ['price * @row.qty', '60'],

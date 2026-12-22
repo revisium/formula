@@ -1,57 +1,58 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from '@jest/globals';
-import ts from 'typescript';
+import { existsSync, readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from '@jest/globals';
 import * as api from '../index';
 import { functionDocs } from '../docs/function-docs';
 import { guide } from '../docs/guide';
+import { readPublicApi } from '../docs/public-api';
 import {
-  sampleFields,
-  sampleField,
-  sampleRow,
-  type Example,
-} from '../docs/sample';
+  limitsOfCalls,
+  pricedFields,
+  pricedRow,
+  prices,
+} from '../docs/reference';
+import { sampleOutcome } from '../docs/sample-outcome';
+import { sampleField, type Example } from '../docs/sample';
 import { formulaSpec } from '../formula-spec';
+import {
+  formulaExamplesIn,
+  namesDeclaredIn,
+  programsIn,
+  resultOf,
+  runProgram,
+  typeErrorsIn,
+} from './support/document-examples';
 import { generatedFiles, ROOT } from './support/generated-files';
+import { treeOf } from './support/tree-of';
 
 const read = (name: string) => readFileSync(new URL(name, ROOT), 'utf8');
 
-function resultOf(source: string, isInItem = false): string {
-  const field = isInItem ? sampleField : undefined;
-  const compiled = api.compile(source, api.fieldTypes(sampleFields, field));
-  if (!compiled.ok) {
-    return compiled.problems[0]?.reason ?? '';
-  }
-  const values = api.jsonValues({ rootData: sampleRow, field });
-  const outcome = compiled.formula.evaluate(values);
+const SLOW_MS = 60_000;
+
+const compare = (a: string, b: string) => a.localeCompare(b);
+
+const DOCUMENTS = ['README.md', 'docs/language.md', 'docs/integration.md'];
+
+const FILES = [...DOCUMENTS, 'docs/specification.md', 'src/formula-spec.ts'];
+
+function sampleResult(source: string, isInItem = false): string {
+  const outcome = sampleOutcome(source, isInItem ? sampleField : undefined);
   return outcome.ok ? JSON.stringify(outcome.value) : outcome.reason;
 }
 
-/** Runs the code of a document as it is written, and gives the variables asked for. */
-function runCode(code: string, variables: readonly string[]): unknown[] {
-  const { outputText } = ts.transpileModule(
-    `${code}\nreturn [${variables.join(', ')}];`,
-    {
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-      },
-    },
-  );
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval, sonarjs/code-eval
-  const execute = new Function('require', 'exports', outputText) as (
-    require: () => unknown,
-    exports: object,
-  ) => unknown[];
-  return execute(() => api, {});
-}
-
 describe('the generated files', () => {
-  it.each(['README.md', 'SPEC.md', 'src/formula-spec.ts'])(
-    '%s should be what `pnpm run generate:spec` gives',
-    async (name) => {
-      expect(read(name)).toBe((await generatedFiles())[name]);
-    },
-  );
+  let generated: Record<string, string>;
+
+  beforeAll(async () => {
+    generated = await generatedFiles();
+  }, SLOW_MS);
+
+  it('should be all there are', () => {
+    expect(Object.keys(generated)).toEqual(FILES);
+  });
+
+  it.each(FILES)('%s should be what `pnpm run generate:spec` gives', (name) => {
+    expect(read(name)).toBe(generated[name]);
+  });
 
   it('should describe every function and no other', () => {
     expect(Object.keys(functionDocs).sort(compare)).toEqual(
@@ -60,15 +61,13 @@ describe('the generated files', () => {
   });
 });
 
-const compare = (a: string, b: string) => a.localeCompare(b);
-
-describe('the examples of the documents', () => {
+describe('the examples of the specification', () => {
   it.each(
     Object.values(functionDocs).flatMap(({ examples }): Example[] => [
       ...examples,
     ]),
   )('%s is %s', (source, result) => {
-    expect(resultOf(source)).toBe(result);
+    expect(sampleResult(source)).toBe(result);
   });
 
   it.each(
@@ -76,30 +75,174 @@ describe('the examples of the documents', () => {
       examples.map((example) => [...example, isInItem] as const),
     ),
   )('%s gives %s', (source, result, isInItem) => {
-    expect(resultOf(source, isInItem)).toBe(result);
+    expect(sampleResult(source, isInItem)).toBe(result);
+  });
+});
+
+describe('the formulas in the tables of the documents', () => {
+  const examples = DOCUMENTS.flatMap((name) =>
+    formulaExamplesIn(read(name)).map((example) => ({ name, ...example })),
+  );
+
+  it.each(examples)('$name: $source gives $gives', (example) => {
+    expect(resultOf(example)).toBe(example.gives);
   });
 
-  it('should run the code of the README', () => {
-    const [, code = ''] = /```ts\n([^]*?)```/.exec(read('README.md')) ?? [];
-    const [fields, totals] = runCode(code, ['fields', 'totals']);
+  it.each([
+    ['README.md', 15],
+    ['docs/language.md', 140],
+  ])('should be found in %s', (name, least) => {
+    const found = examples.filter((example) => example.name === name);
 
-    expect(fields).toEqual(['price', 'quantity', 'discount']);
-    expect(totals).toEqual([
-      { ok: true, value: 30 },
-      { ok: true, value: 10 },
-    ]);
+    expect(found.length).toBeGreaterThanOrEqual(least);
+  });
+});
+
+describe('the code of the documents', () => {
+  const programs = DOCUMENTS.flatMap((name) =>
+    programsIn(read(name)).map((program) => ({ name, program })),
+  );
+
+  it.each(programs)('$name: $program', ({ program }) => {
+    const values = runProgram(program);
+
+    expect(values.length).toBeGreaterThan(0);
+    expect(values.map(({ given }) => given)).toEqual(
+      values.map(({ shown }) => shown),
+    );
   });
 
-  it('should name only what is exported', () => {
-    const [table = ''] =
-      /\| Function \|[^]*?\n\n/.exec(read('README.md')) ?? [];
-    const named = [...table.matchAll(/^\| (.*?) \| /gm)].flatMap(([, cell]) =>
-      [...(cell ?? '').matchAll(/`(\w+)/g)].map(([, name]) => name),
+  it(
+    'should be accepted by the compiler',
+    () => {
+      expect(typeErrorsIn(programs.map(({ program }) => program))).toEqual([]);
+    },
+    SLOW_MS,
+  );
+});
+
+describe('the reference', () => {
+  it(
+    'should declare everything that is exported, once',
+    async () => {
+      const { values, types } = await readPublicApi();
+      const declared = namesDeclaredIn(read('docs/integration.md'));
+
+      expect([...values.keys()].sort(compare)).toEqual(
+        Object.keys(api).sort(compare),
+      );
+      expect([...declared].sort(compare)).toEqual(
+        [...values.keys(), ...types.keys()].sort(compare),
+      );
+    },
+    SLOW_MS,
+  );
+
+  const types = api.fieldTypes(pricedFields);
+
+  function evaluated(source: string, work: number, field?: string) {
+    const compiled = api.compile(source, api.fieldTypes(pricedFields, field));
+    const values = api.jsonValues({ rootData: pricedRow, field });
+    return (
+      compiled.ok && compiled.formula.evaluate(values, { limits: { work } }).ok
+    );
+  }
+
+  it.each(prices)('should tell the work of $what', ({ example, field }) => {
+    const [source, steps] = example;
+
+    expect(evaluated(source, steps, field)).toBe(true);
+    expect(evaluated(source, steps - 1, field)).toBe(false);
+  });
+
+  it('should tell the work of a check: one step for each part', () => {
+    const checked = (work: number) =>
+      api.check(treeOf('n + n'), types, { limits: { work } }).ok;
+
+    expect([checked(3), checked(2)]).toEqual([true, false]);
+  });
+
+  /** Longer than 1 in everything, so that a limit of 1 refuses it. */
+  const source = '"{(n)}{s}"';
+  const field = 'o.total';
+  const data = { o: { n: 1, s: 'a' } };
+  const typesWithin = (options?: api.LimitOptions) =>
+    api.fieldTypes({ o: { n: 'integer', s: 'text' } }, field, options);
+  const moves = [
+    { from: 'o.n', to: 'o.m' },
+    { from: 'o.s', to: 'o.t' },
+  ];
+  const calls: Record<
+    keyof typeof limitsOfCalls,
+    (options: api.LimitOptions) => { ok: boolean }
+  > = {
+    parse: (options) => api.parse(source, options),
+    check: (options) => api.check(treeOf(source), typesWithin(), options),
+    compile: (options) => api.compile(source, typesWithin(), options),
+    'formula.evaluate': (options) =>
+      formula().evaluate(api.jsonValues({ rootData: data, field }), options),
+    run: (options) => api.run(source, data, { field, ...options }),
+    fieldTypes: (options) => api.compile(source, typesWithin(options)),
+    jsonValues: (options) =>
+      formula().evaluate(api.jsonValues({ rootData: data, field, ...options })),
+    dependencies: (options) => api.dependencies(treeOf(source), field, options),
+    rename: (options) => api.rename(treeOf(source), { field, moves }, options),
+  };
+
+  function formula(): api.Formula {
+    const compiled = api.compile(source, typesWithin());
+    if (!compiled.ok) {
+      throw new Error(compiled.problems[0]?.message);
+    }
+    return compiled.formula;
+  }
+
+  it.each(Object.entries(calls))(
+    'should tell which limits %s keeps',
+    (call, within) => {
+      const names = Object.keys(api.defaultLimits);
+      const kept = names.filter(
+        (name) => !within({ limits: { [name]: 1 } }).ok,
+      );
+
+      expect(within({}).ok).toBe(true);
+      expect(kept).toEqual(
+        names.filter((name) =>
+          (
+            limitsOfCalls[call as keyof typeof limitsOfCalls] as string[]
+          ).includes(name),
+        ),
+      );
+    },
+  );
+});
+
+describe('the links of the documents', () => {
+  const anchorOf = (heading: string) =>
+    heading
+      .toLowerCase()
+      .replaceAll(/[^\w\- ]/g, '')
+      .replaceAll(' ', '-');
+  const anchorsIn = (document: string) =>
+    [...document.matchAll(/^#+ (.*)$/gm)].map(([, text = '']) =>
+      anchorOf(text),
     );
 
-    expect(named.map(String).sort(compare)).toEqual(
-      Object.keys(api).sort(compare),
-    );
+  it.each([...DOCUMENTS, 'docs/specification.md'])('of %s', (name) => {
+    const links = [...read(name).matchAll(/\]\(([^)\s]+)\)/g)]
+      .map(([, link = '']) => link)
+      .filter((link) => /^[.#]/.test(link));
+    const broken = links.filter((link) => {
+      const [path = '', anchor] = link.split('#');
+      const target = path ? new URL(path, new URL(name, ROOT)) : undefined;
+      if (target && !existsSync(target)) {
+        return true;
+      }
+      const document = readFileSync(target ?? new URL(name, ROOT), 'utf8');
+      return anchor !== undefined && !anchorsIn(document).includes(anchor);
+    });
+
+    expect(broken).toEqual([]);
   });
 });
 
