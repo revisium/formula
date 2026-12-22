@@ -7,7 +7,7 @@ import {
   type Path,
   type PathStep,
 } from '../syntax/ast';
-import { pathText, stepText } from '../syntax/print';
+import { originText, pathText, stepText } from '../syntax/print';
 import type { Crossing } from '../check/type-source';
 import { oncePerOrigin, type Steps, type Surroundings } from './surroundings';
 
@@ -38,7 +38,7 @@ export interface Leg {
   readonly place: string;
 }
 
-type Crossings = ReadonlyMap<Path, readonly Crossing[]>;
+export type Crossings = ReadonlyMap<Path, readonly Crossing[]>;
 
 /** Everything a formula reads, in the order of the text, for every time it is written. */
 export function readsOf(
@@ -76,6 +76,22 @@ function legsOf(
   });
   const legs = origin.kind === 'referrers' ? beyond : [own, ...beyond];
   return legs.map((leg) => Object.freeze(leg));
+}
+
+/** Where each path first leaves the row, by where the path is written. */
+export function exitsOf(
+  crossings: Crossings,
+): ReadonlyMap<number, (around: Surroundings) => string> {
+  return new Map(
+    [...crossings].map(([{ origin, steps, start }, [exit]]) => {
+      const taken = steps.slice(0, exit?.after);
+      const textFrom = (around: Surroundings) => {
+        const from = around.pathTo(origin);
+        return from ? pathText([...from, ...taken]) : originText(origin);
+      };
+      return [start, textFrom];
+    }),
+  );
 }
 
 type Start = Pick<Read, 'path' | 'place'>;

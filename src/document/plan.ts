@@ -1,5 +1,6 @@
 import type { Budget } from '../base/budget';
 import type { ValueKind } from '../values/kinds';
+import type { exitsOf } from '../context/reads';
 import type { Surroundings } from '../context/surroundings';
 import type { Compute, Formula } from '../formula/compile';
 import { orderOf } from './order';
@@ -12,6 +13,8 @@ export interface PlacedFormula {
   readonly containers: readonly (ValueKind | undefined)[];
   readonly formula: Formula;
   readonly compute: Compute;
+  /** Names the place in a row where a read first leaves it, by where the read is written. */
+  readonly exits: ReturnType<typeof exitsOf>;
 }
 
 /** One computed field reads another one, or itself. */

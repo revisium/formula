@@ -9,7 +9,7 @@ import { pathText } from '../syntax/print';
 import { failedRead } from '../evaluation/value-source';
 import { sortedKeysOf } from '../evaluation/walk';
 import { ValuesAround, type ValuesOptions } from '../context/json-values';
-import { Surroundings, type Steps } from '../context/surroundings';
+import { Surroundings } from '../context/surroundings';
 import type { EvaluationError } from '../formula/outcome';
 import { formulasIn, type Loop, type PlacedFormula, type Plan } from './plan';
 
@@ -19,6 +19,8 @@ export interface RowFailure extends Problem<ErrorReason> {
    * could not be.
    */
   readonly place?: string;
+  /** The same as the names, indexes and keys on the way from the row: `['items', 0, 'total']`. */
+  readonly pointer?: readonly (string | number)[];
 }
 
 export interface RowOutcome {
@@ -51,7 +53,7 @@ type Container = Record<string | number, unknown>;
 
 /** A place in the row: what it is in, and under which name, index or key. */
 interface Slot {
-  readonly steps: Steps;
+  readonly steps: readonly KnownStep[];
   readonly container: Container;
   readonly key: string | number;
 }
@@ -146,8 +148,8 @@ class RowEvaluation {
 
   private slotOf(around: Slot, container: Container, step: KnownStep): Slot {
     this.budget.spend(SLOW_OPERATION + around.steps.length);
-    const key = step.kind === 'field' ? step.name : step.at;
-    return { steps: [...around.steps, step], container, key };
+    const steps = [...around.steps, step];
+    return { steps, container, key: keyOf(step) };
   }
 
   /** What is there, as a copy to write to, when it is of the declared kind. */
@@ -175,7 +177,7 @@ class RowEvaluation {
     return { ...value };
   }
 
-  private compute({ compute }: PlacedFormula, slot: Slot): void {
+  private compute({ compute, exits }: PlacedFormula, slot: Slot): void {
     const { limits } = this.budget;
     if (this.computed === limits.rowValues) {
       throw limitFailure('rowValues', limits);
@@ -190,28 +192,42 @@ class RowEvaluation {
     if (outcome.ok) {
       slot.container[slot.key] = outcome.value;
     } else {
-      this.fail(slot, outcome);
+      const exit = outcome.reason === 'upstream' && exits.get(outcome.offset);
+      this.fail(slot, outcome, exit ? exit(around) : undefined);
     }
   }
 
-  /** Whoever reads the value fails too, with the cause where it all began. */
-  private fail(slot: Slot, error: EvaluationError): void {
+  /**
+   * Whoever reads the value fails too, with the cause where it all began. `through` is where the
+   * formula left the row, when it did.
+   */
+  private fail(slot: Slot, error: EvaluationError, through?: string): void {
     const { steps, container, key } = slot;
     const place = pathText(steps);
     this.budget.spend(STEPS_OF_FAILURE);
-    this.budget.spendOnCharacters(place.length);
-    const { reason, message, offset, cause } = error;
+    this.budget.spendOnCharacters(place.length + (through?.length ?? 0));
+    const { reason, message, offset, cause: told } = error;
+    const cause =
+      through === undefined
+        ? told
+        : { through, ...(told !== undefined && { cause: told }) };
     const isPassedOn = cause !== undefined;
     container[key] = failedRead(isPassedOn ? cause : { place, reason });
     this.failed.push(slot);
     this.failures.push({
       place,
+      pointer: steps.map(keyOf),
       reason,
       message,
       offset,
       ...(isPassedOn && { cause }),
     });
   }
+}
+
+// eslint-disable-next-line sonarjs/function-return-type -- a key is a number or a text
+function keyOf(step: KnownStep): string | number {
+  return step.kind === 'field' ? step.name : step.at;
 }
 
 function* indexesOf(

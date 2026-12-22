@@ -14,7 +14,12 @@ import {
   type ScalarKind,
   type ValueType,
 } from '../../index';
-import type { Columns, Row } from '../support/linked-tables';
+import {
+  LinkedTables,
+  linkTo,
+  type Columns,
+  type Row,
+} from '../support/linked-tables';
 import { shop, shopWithCap } from '../support/shop';
 import { createRandom, pickFrom } from '../support/random';
 import { expectValuesOfFormulas, valuesAt } from '../support/row-agreement';
@@ -223,6 +228,43 @@ describe('a formula that reads beyond its row', () => {
     expect(!compiled.ok && compiled.problems[0]?.message).toContain(
       '`@referrers(orders.customer)[*].amount`',
     );
+  });
+});
+
+describe('a list of links', () => {
+  const tables = new LinkedTables(
+    { posts: { tags: [linkTo('tags')] }, tags: { name: 'text' } },
+    {
+      posts: { p: { tags: ['t2', 't1'] } },
+      tags: { t1: { name: 'Old' }, t2: { name: 'New' } },
+    },
+  );
+
+  it.each([
+    ['join(tags[*].name, ", ")', '"New, Old"'],
+    ['tags[-1].name', '"Old"'],
+    ['count(tags[*])', '2'],
+    ['tags[5].name', 'null'],
+  ])('should be read by %s', (source, expected) => {
+    expect(tables.resultOf(source, 'posts', 'p')).toBe(expected);
+  });
+
+  it('should be read from the other side', () => {
+    const source = 'count(@referrers(posts.tags[*])[*])';
+
+    expect(tables.resultOf(source, 'tags', 't1')).toBe('1');
+  });
+
+  it('should have a mark in each item', () => {
+    const compiled = compile(
+      'join(tags[*].name, "")',
+      tables.typesAt('posts')(),
+    );
+
+    expect(compiled.ok && compiled.formula.reads[0]?.legs).toEqual([
+      { place: 'tags[*]' },
+      { via: { to: 'tags' }, place: 'name' },
+    ]);
   });
 });
 
@@ -465,6 +507,10 @@ describe('a host that cannot answer', () => {
         { place: 'flag', reason },
         { place: 'result', reason },
       ]);
+      expect(failures.map(({ cause }) => cause)).toEqual([
+        undefined,
+        undefined,
+      ]);
       expect(JSON.stringify(failures)).not.toContain('secret');
     },
   );
@@ -513,6 +559,157 @@ describe('a host that cannot answer', () => {
         { reason: 'invalid-input', message: 'The field is not in this row' },
       ],
     });
+  });
+});
+
+describe('the cause of a failure that began outside of the row', () => {
+  const cause = { reason: 'pending' };
+  const failed = () => failedRead(cause);
+  const line = { product: 'p1', qty: 1 };
+
+  it.each<[string, string, string, Row, string]>([
+    ['a link', 'result', 'customer.discount', {}, 'customer'],
+    ['two links', 'result', 'customer.tier.bonus', {}, 'customer'],
+    [
+      'a link of an item',
+      'result',
+      'lines[-1].product.price',
+      { lines: [line] },
+      'lines[-1].product',
+    ],
+    [
+      'a computed index',
+      'result',
+      'lines[qty - 1].product.price',
+      { lines: [line], qty: 1 },
+      'lines[qty - 1].product',
+    ],
+    [
+      'links of a walk',
+      'result',
+      '1 + sum(lines[*].product.price)',
+      { lines: [line] },
+      'lines[*].product',
+    ],
+    [
+      'a link beside the formula',
+      'lines[*].total',
+      'product.price * qty',
+      { lines: [{}, line] },
+      'lines[1].product',
+    ],
+    [
+      'a link of a neighbour',
+      'lines[*].total',
+      '@next.product.price',
+      { lines: [{}, line] },
+      'lines[1].product',
+    ],
+    [
+      'a link of the row',
+      'lines[*].total',
+      'qty + @row.customer.discount',
+      { lines: [line] },
+      'customer',
+    ],
+  ])('should tell of %s', (_name, place, source, row, through) => {
+    const compiled = compileRow(
+      new Map([[place, source]]),
+      shop.typesAt('orders', { ...RESULT, qty: 'integer' }),
+    );
+    const outcome =
+      compiled.ok &&
+      compiled.document.evaluate(
+        { customer: 'c1', ...row },
+        {
+          outside: (_via, value) => (value === undefined ? null : failed()),
+        },
+      );
+
+    expect(outcome).toMatchObject({
+      failures: [{ reason: 'upstream', cause: { through, cause } }],
+    });
+  });
+
+  it('should tell of the rows that link here', () => {
+    const source = 'sum(@referrers( orders . customer )[*].amount)';
+    const { evaluate } = documentOf('customers', { result: source });
+    const through = '@referrers(orders.customer)';
+
+    expect(evaluate({}, { outside: failed }).failures).toMatchObject([
+      { cause: { through, cause } },
+    ]);
+    expect(
+      evaluate({}, { outside: () => [{ amount: failed() }] }).failures,
+    ).toMatchObject([{ cause: { through, cause } }]);
+  });
+
+  it('should tell of a stored value that is itself an error', () => {
+    const { evaluate } = documentOf('orders', { result: 'customer.discount' });
+    const customer = { discount: failedRead('division') };
+
+    expect(evaluate({}, { outside: () => customer }).failures).toEqual([
+      {
+        place: 'result',
+        pointer: ['result'],
+        reason: 'upstream',
+        message: expect.any(String),
+        offset: 0,
+        cause: { through: 'customer', cause: 'division' },
+      },
+    ]);
+  });
+
+  it('should be told of without anything from the host', () => {
+    const { evaluate } = documentOf('orders', { result: 'customer.discount' });
+    const { failures } = evaluate({}, { outside: () => failedRead() });
+
+    expect(failures[0]?.cause).toEqual({ through: 'customer' });
+  });
+
+  it('should be the same for all that read the failed value', () => {
+    const { evaluate } = documentOf('orders', {
+      'lines[*].total': 'product.price * qty',
+      result: 'sum(lines[*].total)',
+      label: '"{result} {customer.name}"',
+    });
+    const { failures } = evaluate({ lines: [line] }, { outside: failed });
+    const through = 'lines[0].product';
+
+    expect(failures.map(({ place, cause: told }) => [place, told])).toEqual([
+      ['lines[0].total', { through, cause }],
+      ['result', { through, cause }],
+      ['label', { through, cause }],
+    ]);
+  });
+
+  it('should be only what the host said for a formula by itself', () => {
+    const compiled = compile('customer.discount', shop.typesAt('orders')());
+    const values = jsonValues({}, undefined, { outside: failed });
+
+    expect(compiled.ok && compiled.formula.evaluate(values)).toMatchObject({
+      reason: 'upstream',
+      cause,
+    });
+  });
+
+  it('should be the one of the row for what fails in the row', () => {
+    const { evaluate } = documentOf('orders', {
+      result: 'amount / 0',
+      label: '"{result}"',
+      flag: 'amount > 0',
+    });
+    const amount = failedRead('stored');
+
+    expect(evaluate({ amount: 1 }).failures).toMatchObject([
+      { reason: 'division-by-zero' },
+      { cause: { place: 'result', reason: 'division-by-zero' } },
+    ]);
+    expect(evaluate({ amount }).failures).toMatchObject([
+      { place: 'flag', cause: 'stored' },
+      { place: 'result', cause: 'stored' },
+      { place: 'label', cause: 'stored' },
+    ]);
   });
 });
 
@@ -581,7 +778,7 @@ describe('the work of reads beyond the row', () => {
     ]);
   });
 
-  it.each([-1, NaN, undefined, '5x', {}])(
+  it.each([-1, NaN, undefined, '5', '5x', {}])(
     'should not grow by a charge of %p',
     (steps) => {
       const outcome = discount((_via, _value, spend) => {
@@ -596,12 +793,48 @@ describe('the work of reads beyond the row', () => {
   );
 });
 
+describe('the work of a row that reads others', () => {
+  it('should have the length of the way to a failure', () => {
+    const name = 'x'.repeat(400);
+    const types = (place?: string) =>
+      typesOf(
+        {
+          kind: 'object',
+          nullable: false,
+          field: (field) => ({
+            kind: field === 'v' ? 'number' : 'object',
+            nullable: false,
+            field: () => ({ kind: 'number', nullable: false }),
+            ...(field !== 'v' && { outside: 'link' }),
+          }),
+        },
+        place,
+      );
+    const workOf = (link: string) => {
+      const compiled = compileRow(new Map([['v', `${link}.a`]]), types);
+      const isEnough = (rowWork: number) =>
+        compiled.ok &&
+        compiled.document.evaluate(
+          {},
+          { outside: () => failedRead(), limits: { rowWork } },
+        ).row !== null;
+      let work = 1;
+      while (!isEnough(work) && work < 1_000) {
+        work++;
+      }
+      return work;
+    };
+
+    expect(workOf(name) - workOf('x')).toBe(400 / 16);
+  });
+});
+
 describe('a host that fetches what it lacks', () => {
   /** Evaluates, notes what is lacking, fetches it, evaluates again. */
   function computed(table: string, sources: Sources, ids: readonly string[]) {
     const document = documentOf(table, sources);
     const cache = new Map<string, unknown>();
-    for (let fetches = 0; ; fetches++) {
+    for (let fetches = 0; fetches < 10; fetches++) {
       const lacking = new Map<string, () => unknown>();
       const outcomes = ids.map((id) =>
         document.evaluate(shop.row(table, id), {
@@ -623,6 +856,7 @@ describe('a host that fetches what it lacks', () => {
       }
       lacking.forEach((fetch, key) => cache.set(key, fetch()));
     }
+    throw new Error('It never has enough');
   }
 
   it('should ask for all the items of a list at once', () => {
@@ -663,7 +897,9 @@ describe('a host that fetches what it lacks', () => {
         { outside, limits: { work: 1_000 } },
       );
 
-      expect(failures).toMatchObject([{ reason: 'upstream', offset: 4 }]);
+      expect(failures).toMatchObject([
+        { reason: 'upstream', offset: 4, cause: { cause: 1 } },
+      ]);
       expect(asked).toBe(calls);
     },
   );

@@ -559,6 +559,7 @@ describe('a formula that cannot be computed', () => {
     const cause = { place: 'a', reason: 'division-by-zero' };
     const upstream = (place: string, read: string, offset: number) => ({
       place,
+      pointer: [place],
       reason: 'upstream',
       message: `The value read is itself an error: \`${read}\``,
       offset,
@@ -568,22 +569,34 @@ describe('a formula that cannot be computed', () => {
     expect(outcome).toEqual({
       row: { n: 1, a: null, b: null, c: null, d: 1 },
       failures: [
-        { ...cause, message: 'Division by zero: `n / 0`', offset: 2 },
+        {
+          ...cause,
+          pointer: ['a'],
+          message: 'Division by zero: `n / 0`',
+          offset: 2,
+        },
         upstream('b', 'a', 0),
         upstream('c', 'b', 9),
       ],
     });
   });
 
-  it.each<[string, FieldDescription, object, string]>([
-    ['item', [{ n: 'number', v: 'number' }], items(1, 0), 'items[1].v'],
+  it.each<[string, FieldDescription, object, string, unknown[]]>([
+    [
+      'item',
+      [{ n: 'number', v: 'number' }],
+      items(1, 0),
+      'items[1].v',
+      ['items', 1, 'v'],
+    ],
     [
       'key',
       { '[*]': { n: 'number', v: 'number' } },
       { a: { n: 1 }, 'b "c"': { n: 0 } },
       String.raw`items["b \"c\""].v`,
+      ['items', 'b "c"', 'v'],
     ],
-  ])('should be named by its %s', (_name, type, given, place) => {
+  ])('should be named by its %s', (_name, type, given, place, pointer) => {
     const outcome = evaluated(
       { total: 'number', items: type },
       { total: 'sum(items[*].v)', 'items[*].v': '1 / n' },
@@ -592,7 +605,7 @@ describe('a formula that cannot be computed', () => {
 
     expect(outcome.row?.total).toBeNull();
     expect(outcome.failures).toMatchObject([
-      { place, reason: 'division-by-zero' },
+      { place, pointer, reason: 'division-by-zero' },
       { place: 'total', reason: 'upstream', cause: { place } },
     ]);
   });

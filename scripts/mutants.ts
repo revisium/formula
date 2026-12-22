@@ -675,7 +675,7 @@ export const mutants: readonly Mutant[] = [
     ['SLOW_OPERATION + around.steps.length', 'SLOW_OPERATION'],
     ['SLOW_OPERATION + around.steps.length', 'around.steps.length'],
     ['spend(STEPS_OF_FAILURE)', 'spend(STEPS_OF_FAILURE * 0)'],
-    ['this.budget.spendOnCharacters(place.length);', ''],
+    ['spendOnCharacters(place.length + ', 'spendOnCharacters('],
     ['this.computed === limits.rowValues', 'false'],
     ['budget.spent + SLOW_OPERATION', 'SLOW_OPERATION'],
     ['budget.spent + SLOW_OPERATION', 'budget.spent'],
@@ -766,6 +766,21 @@ export const mutants: readonly Mutant[] = [
     "origin.kind === 'referrers'\n",
     'false\n',
   ]),
+  ...beyond(
+    'context/reads',
+    ['steps.slice(0, exit?.after)', 'steps.slice()'],
+    ['[...from, ...taken]', 'taken'],
+  ),
+  ...beyond(
+    'document/evaluate',
+    ["outcome.reason === 'upstream' && exits", 'exits'],
+    ['(through?.length ?? 0)', '0'],
+    [
+      '{ through, ...(told !== undefined && { cause: told }) }',
+      '{ through, cause: told }',
+    ],
+    ['pointer: steps.map(keyOf),', 'pointer: [place],'],
+  ),
   ...limits(
     'base/budget',
     ['Math.min(this.limits.work, this.remaining)', 'this.limits.work'],

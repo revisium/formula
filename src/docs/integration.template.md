@@ -482,9 +482,16 @@ if (compiled.ok) {
   row; // => { price: 9, parts: 0, share: null, label: null, double: 18 }
   failures;
   // => [
-  //      { place: 'share', reason: 'division-by-zero', message: 'Division by zero: `price / parts`', offset: 6 },
+  //      {
+  //        place: 'share',
+  //        pointer: ['share'],
+  //        reason: 'division-by-zero',
+  //        message: 'Division by zero: `price / parts`',
+  //        offset: 6,
+  //      },
   //      {
   //        place: 'label',
+  //        pointer: ['label'],
   //        reason: 'upstream',
   //        message: 'The value read is itself an error: `share`',
   //        offset: 2,
@@ -549,6 +556,10 @@ got, answer [`failedRead`](#failedread) and note what was lacking; fetch it and 
 | `null` | There is no such row: what is read through the link is null |
 | `failedRead(cause)` | It cannot be had, or not yet: whoever reads it fails with `upstream`, never with null |
 | `undefined`, null for the rows that link here, or an error thrown | A defect of the host: `invalid-input` |
+
+In [`compileRow`](#compilerow) the `cause` of such a failure tells also through which place of this row it came:
+`{ through: 'lines[1].product', cause }`, or `{ through: '@referrers(orders.customer)', cause }`. Where all the items are
+read, it is `lines[*].product`. A field that fails for another field of the row has the cause of that one, as always.
 
 ### An example of a host
 

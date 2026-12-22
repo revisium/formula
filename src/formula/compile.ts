@@ -9,7 +9,7 @@ import { parameterOf, SCALAR } from '../language/parameters';
 import { Checker } from '../check/checker';
 import { requireFit, type Checked } from '../check/fit';
 import type { TypeSource } from '../check/type-source';
-import { readsOf, type Read } from '../context/reads';
+import { readsOf, type Crossings, type Read } from '../context/reads';
 import { Surroundings } from '../context/surroundings';
 import {
   errorOf,
@@ -52,6 +52,7 @@ export type Compute = (values: ValueSource, budget: Budget) => ValueOutcome;
 type CompileOutcomeWithin = OrRefusal<{
   readonly formula: Formula;
   readonly compute: Compute;
+  readonly crossings: Crossings;
 }>;
 
 /** Types a formula against the fields it may read; no row is needed or read. */
@@ -90,7 +91,7 @@ function checkWithin(
     reads: readsOf(root, around, crossings),
     evaluate: evaluationOf(tree, compute),
   };
-  return { ok: true, formula: Object.freeze(formula), compute };
+  return { ok: true, formula: Object.freeze(formula), compute, crossings };
 }
 
 function withoutCompute(outcome: CompileOutcomeWithin): CompileOutcome {
@@ -133,7 +134,7 @@ export function typed(
   result?: unknown,
 ): OrRefusal<{
   readonly checked: Checked;
-  readonly crossings: Checker['crossings'];
+  readonly crossings: Crossings;
 }> {
   const checker = new Checker(types, budget);
   const checked = checker.check(root, source);

@@ -15,7 +15,7 @@ import { SCALAR } from '../language/parameters';
 import type { TypeSource } from '../check/type-source';
 import { typeAt } from '../context/field-types';
 import type { ValuesOptions } from '../context/json-values';
-import type { Read } from '../context/reads';
+import { exitsOf, type Read } from '../context/reads';
 import { parsePath, Surroundings, type Steps } from '../context/surroundings';
 import { compileWithin, type Formula } from '../formula/compile';
 import { MOST_PROBLEMS, refusalOf, type OrRefusal } from '../formula/outcome';
@@ -149,9 +149,10 @@ class RowCompiler {
       if (!outcome.ok) {
         return outcome;
       }
-      const { formula, compute } = outcome;
+      const { formula, compute, crossings } = outcome;
+      const exits = exitsOf(crossings);
       const around = new Surroundings(steps);
-      const placed = { place, around, containers, formula, compute };
+      const placed = { place, around, containers, formula, compute, exits };
       return { ok: true, placed };
     } catch (thrown) {
       return refusalOf(source, [thrown]);
