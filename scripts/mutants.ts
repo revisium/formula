@@ -301,7 +301,7 @@ export const mutants: readonly Mutant[] = [
       "return container ? scalar('text')",
     ],
     ['offset === -1 && facts.has', 'facts.has'],
-    ['nullable: item.nullable || !exists', 'nullable: item.nullable'],
+    ['nullable: type.nullable || !isSure', 'nullable: type.nullable'],
   ),
   ...characters(
     'core/characters',
@@ -338,7 +338,13 @@ export const mutants: readonly Mutant[] = [
     ["written.charAt(kept) >= '5'", "written.charAt(kept) > '5'"],
     ['return value < 0 ? -magnitude : magnitude;', 'return magnitude;'],
     ['const sign = rounded < 0', 'const sign = value < 0'],
-    ['padStart(digits + 1,', 'padStart(digits,'],
+    ['padStart(\n    digits + 1,', 'padStart(\n    digits,'],
+    [
+      'decimal.point + digits >= decimal',
+      'decimal.point + digits > decimal',
+      'nothing is cut then either',
+    ],
+    ["return written.padEnd(kept, '0');", 'return written;'],
     ['digits > MOST_DIGITS', 'digits >= MOST_DIGITS'],
     ['if (kept < 0) {', 'if (kept <= 0) {'],
     ['const fraction = digits > 0 ?', 'const fraction = digits >= 0 ?'],
@@ -395,7 +401,7 @@ export const mutants: readonly Mutant[] = [
       '  for (let index = 0; index < list.length; index++) {\n    evaluation.spend(1);',
       '  for (let index = 0; index < list.length; index++) {',
     ],
-    ['  evaluation.spend(keys.length * SLOW_OPERATION);\n', ''],
+    ['      this.starts.set(text, start);\n', ''],
     ['    this.spend(steps);\n', ''],
   ),
   ...limits(
@@ -428,7 +434,8 @@ export const mutants: readonly Mutant[] = [
       'const span = { start, end: start + name.length };',
       'const span = { start, end: start };',
     ],
-    ['      failure.locate(node);\n', ''],
+    ['    failure.locate(node);\n', ''],
+    ['      this.withdrawUnfit(source);\n', ''],
   ),
   ...places(
     'core/path-checker',
@@ -439,19 +446,36 @@ export const mutants: readonly Mutant[] = [
     ['      evaluation.place = this.path;\n', ''],
     ["if (kind === 'unsupported') {", 'if (false) {'],
   ),
-  ...places(
-    'syntax/failure',
-    ['this.place ??= place;', 'this.place = place;'],
-    [
-      'fragment.length > LONGEST_FRAGMENT',
-      'fragment.length >= LONGEST_FRAGMENT',
-    ],
-  ),
+  ...places('syntax/failure', ['this.place ??= place;', 'this.place = place;']),
   ...places('core/formula', [
     'one.offset - other.offset',
     'other.offset - one.offset',
   ]),
-  ...places('core/surroundings', [', { span: NOT_IN_FORMULA }', '']),
+  ...places(
+    'core/surroundings',
+    ['  failure.forgetPlace();\n', ''],
+    ['if (!found.has(text)) {', 'if (find) {'],
+  ),
+  ...safety(
+    'syntax/visible',
+    ['text.length > longest', 'text.length >= longest'],
+    [".replace(/[\\ud800-\\udbff]$/, '')", ''],
+    [
+      'return shorten(visible(text), LONGEST_MESSAGE - 1);',
+      'return visible(text);',
+    ],
+    [
+      'return shorten(visible(text), LONGEST_MESSAGE - 1);',
+      'return shorten(text, LONGEST_MESSAGE - 1);',
+    ],
+    [' && visible(formula) === formula', ''],
+  ),
+  ...safety('syntax/frozen', ['      frozen(part);\n', '']),
+  ...safety('core/data', ['  spend(keys.length * SLOW_OPERATION);\n', '']),
+  ...safety('syntax/limits', [
+    'const given = { ...objectOf(limits) };',
+    'const given = objectOf(limits);',
+  ]),
   ...hints(
     'core/hints',
     ['const added = Math.max(firstText - 1, 0);', 'const added = 0;'],
@@ -492,15 +516,16 @@ export const mutants: readonly Mutant[] = [
     'core/dependencies',
     ['[node, ...inside]', '[...inside, node]'],
     ['last.at === -1', 'false'],
-    ['path: pathText(whole)', 'path: pathText(steps)'],
+    ['path: pathText(from)', 'path: pathText(placeOf(from))'],
     ["step.kind === 'entry' ? { kind: 'each' } : step", 'step'],
   ),
   ...renaming(
     'core/rename',
-    [
-      'other.from.length - one.from.length',
-      'one.from.length - other.from.length',
-    ],
+    ['found = index?.move ?? found;', 'found = found ?? index?.move;'],
+    ['last.move ??= move;', 'last.move = move;'],
+    ['printNode(root) !== printNode(meant)', 'false'],
+    ["throw limitFailure('moves', limits);", 'return;'],
+    ['      this.known.set(path, now);\n', ''],
     ["step.kind === 'each' && written", 'false'],
     [
       "const preferred = origin.kind === 'parent' ? origin.levels : 0;",
@@ -522,13 +547,21 @@ export const mutants: readonly Mutant[] = [
   ),
   ...printing(
     'syntax/print',
-    ['tightnessOf(node) < expected ?', 'tightnessOf(node) <= expected ?'],
-    ['return inside(node.first, own + 1)', 'return inside(node.first, own)'],
+    [
+      'tightnessOf(node) < tightnessWanted',
+      'tightnessOf(node) <= tightnessWanted',
+    ],
+    ['? own : own + 1', '? own : own'],
     ["kind === 'number' && /^\\d+$/.test(text)", 'false'],
-    ['isNegation ? NEGATION : VALUE', 'NEGATION'],
+    ['return isNegation && !isBase ? NEGATION : VALUE;', 'return NEGATION;'],
+    ['isNegation && !isBase', 'isNegation'],
     ['step.at === null && FROM_END.test(text)', 'false'],
     ['}@${origin.word}`', '}@index`'],
   ),
+  ...safety('syntax/splice', [
+    "/\\w/.test(before) && /\\w/.test(after) ? ' ' : ''",
+    "''",
+  ]),
   ...printing('syntax/text-literal', [
     '/["\\\\{}]|[^ -\\uffff]/g',
     '/["\\\\]|[^ -\\uffff]/g',

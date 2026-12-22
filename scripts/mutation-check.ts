@@ -1,4 +1,4 @@
-// Usage: pnpm exec tsx scripts/mutation-check.ts [part of an area]
+// Usage: pnpm exec tsx scripts/mutation-check.ts [part of an area or of a file name]
 // Plants the defects of `mutants.ts` one at a time and tells which of them the tests let live.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ const TIMEOUT_MS = 120_000;
 /** The generated documents repeat the code, so they would notice what no test asserts. */
 const NOT_COUNTED = 'docs.spec';
 const FIRST =
-  'language.spec|messages|hints|work|api|print|rename|dependenc|syntax.spec';
+  'language.spec|bounded|messages|hints|work|api|print|rename|dependenc|syntax.spec';
 
 type Verdict = 'killed' | 'killed by random formulas' | 'hung' | 'survived';
 
@@ -91,7 +91,9 @@ function requirePlantable({ file, find }: Mutant): void {
 }
 
 const wanted = process.argv[2] ?? '';
-const chosen = mutants.filter(({ area }) => area.includes(wanted));
+const chosen = mutants.filter(({ area, file }) =>
+  `${area} ${file}`.includes(wanted),
+);
 chosen.forEach(requirePlantable);
 if (failedSuites([])?.length !== 0) {
   throw new Error('The tests must pass before a defect is planted');
