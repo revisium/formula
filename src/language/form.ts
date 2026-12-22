@@ -67,7 +67,9 @@ export function strict<Values extends unknown[]>(
   return (args, finish, place) => (evaluation) => {
     const values = args.map((valueOf) => valueOf(evaluation));
     evaluation.enter(place, args.length + 1);
-    const value = values.includes(null) ? null : applyTo(evaluation, ...values);
+    const value = values.includes(null)
+      ? null
+      : applyTo(evaluation.budget, ...values);
     return value === null ? null : finish(value as number);
   };
 }

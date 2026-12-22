@@ -4,7 +4,7 @@ import type { Build } from './form';
 /** Stops at the first argument that decides; a null leaves the result open. */
 function decidedBy(decisive: boolean): Build {
   return (args) => (evaluation) => {
-    evaluation.spend(args.length);
+    evaluation.budget.spend(args.length);
     let hasNull = false;
     for (const valueOf of args) {
       const value = valueOf(evaluation);
@@ -24,7 +24,7 @@ export const disjunction = decidedBy(true);
 export const choose: Build = (args) => (evaluation) => {
   const last = args.length - 1;
   for (let index = 0; index < last; index += 2) {
-    evaluation.spend(1);
+    evaluation.budget.spend(1);
     const isChosen = args[index]?.(evaluation);
     if (isChosen !== false) {
       return isChosen === null ? null : args[index + 1]?.(evaluation);
@@ -35,7 +35,7 @@ export const choose: Build = (args) => (evaluation) => {
 
 export const firstPresent: Build = (args) => (evaluation) => {
   for (const valueOf of args) {
-    evaluation.spend(1);
+    evaluation.budget.spend(1);
     const value = valueOf(evaluation);
     if (value !== null) {
       return value;
@@ -47,7 +47,7 @@ export const firstPresent: Build = (args) => (evaluation) => {
 export const isNull: Build =
   ([valueOf]) =>
   (evaluation) => {
-    evaluation.spend(1);
+    evaluation.budget.spend(1);
     return (valueOf as Evaluator)(evaluation) === null;
   };
 

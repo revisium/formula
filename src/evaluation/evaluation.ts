@@ -1,11 +1,10 @@
-import { Budget } from '../base/budget';
+import type { Budget } from '../base/budget';
 import type { Fragment } from '../base/failure';
-import type { FormulaLimits } from '../base/limits';
 import type { Origin } from '../syntax/ast';
 import type { ValueSource } from './value-source';
 
 /** One evaluation of one formula. */
-export class Evaluation extends Budget {
+export class Evaluation {
   /** Where the innermost walk stands: an item, and its key in a dictionary. */
   item: unknown = null;
   key: string | null = null;
@@ -18,21 +17,19 @@ export class Evaluation extends Budget {
 
   constructor(
     readonly values: ValueSource,
-    limits: FormulaLimits,
-  ) {
-    super(limits);
-  }
+    readonly budget: Budget,
+  ) {}
 
   enter(place: Fragment, steps: number): void {
     this.place = place;
-    this.spend(steps);
+    this.budget.spend(steps);
   }
 
   /** What reads of one origin start from; the text of the origin tells it from others. */
   startOf(origin: Origin, text: string): unknown {
     let start = this.starts.get(text);
     if (start === undefined && !this.starts.has(text)) {
-      start = this.values.read(origin, (steps) => this.spend(steps));
+      start = this.values.read(origin, (steps) => this.budget.spend(steps));
       this.starts.set(text, start);
     }
     return start;

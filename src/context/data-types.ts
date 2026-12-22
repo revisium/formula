@@ -15,7 +15,7 @@ export function dataTypes(evaluation: Evaluation): TypeSource {
   return {
     typeOf: (origin) => {
       const start = evaluation.startOf(origin, originText(origin));
-      return typeOfAll([start], evaluation);
+      return typeOfAll([start], evaluation.budget);
     },
   };
 }

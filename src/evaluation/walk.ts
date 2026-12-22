@@ -46,7 +46,7 @@ function walkList(
   visit: () => void,
 ): void {
   for (let index = 0; index < list.length; index++) {
-    evaluation.spend(1);
+    evaluation.budget.spend(1);
     evaluation.item = readItem(list, index);
     visit();
   }
@@ -58,10 +58,10 @@ function walkDictionary(
   dictionary: PlainObject,
   visit: () => void,
 ): void {
-  const keys = keysOf(dictionary, (steps) => evaluation.spend(steps));
+  const keys = keysOf(dictionary, (steps) => evaluation.budget.spend(steps));
   keys.sort((one, other) => {
-    evaluation.spend(1);
-    return compareTexts(evaluation, one, other);
+    evaluation.budget.spend(1);
+    return compareTexts(evaluation.budget, one, other);
   });
   for (const key of keys) {
     evaluation.item = readField(dictionary, key);

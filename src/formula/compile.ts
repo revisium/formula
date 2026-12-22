@@ -82,7 +82,7 @@ function checkWithin(
     tree,
     kind: checked.type.kind as Formula['kind'],
     nullable: checked.nullable,
-    reads: readsOf(root, new Surroundings(types.field, limits)),
+    reads: readsOf(root, Surroundings.at(types.field, limits)),
     evaluate: evaluationOf(tree, checked),
   };
   return { ok: true, formula: Object.freeze(formula) };
@@ -127,7 +127,7 @@ function evaluationOf(
   return (values, options) => {
     let evaluation: Evaluation | undefined;
     try {
-      evaluation = new Evaluation(values, limitsOf(options));
+      evaluation = new Evaluation(values, new Budget(limitsOf(options)));
       return { ok: true, value: evaluate(evaluation) as FormulaValue };
     } catch (thrown) {
       return errorOf(thrown, source, evaluation);

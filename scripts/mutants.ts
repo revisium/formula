@@ -142,10 +142,7 @@ export const mutants: readonly Mutant[] = [
   ),
   ...nulls(
     'language/form',
-    [
-      'values.includes(null) ? null : applyTo',
-      'values[0] === null ? null : applyTo',
-    ],
+    ['const value = values.includes(null)', 'const value = values[0] === null'],
     ['return value === null ? null : finish', 'return finish'],
   ),
   ...nulls('language/form', [
@@ -272,7 +269,7 @@ export const mutants: readonly Mutant[] = [
   ]),
   ...dictionaries(
     'evaluation/walk',
-    ['return compareTexts(evaluation, one, other);', 'return 0;'],
+    ['return compareTexts(evaluation.budget, one, other);', 'return 0;'],
     ['    evaluation.key = key;\n    visit();', '    visit();'],
   ),
   ...dictionaries('check/path-checker', [
@@ -405,13 +402,13 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...limits('evaluation/walk', [
-    '  for (let index = 0; index < list.length; index++) {\n    evaluation.spend(1);',
+    '  for (let index = 0; index < list.length; index++) {\n    evaluation.budget.spend(1);',
     '  for (let index = 0; index < list.length; index++) {',
   ]),
   ...limits(
     'evaluation/evaluation',
     ['      this.starts.set(text, start);\n', ''],
-    ['    this.spend(steps);\n', ''],
+    ['    this.budget.spend(steps);\n', ''],
   ),
   ...limits(
     'language/functions',

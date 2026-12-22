@@ -85,7 +85,7 @@ export function dependencies(
   try {
     const limits = limitsOf(options);
     const root = rootWithin(tree, limits);
-    return { ok: true, reads: readsOf(root, new Surroundings(field, limits)) };
+    return { ok: true, reads: readsOf(root, Surroundings.at(field, limits)) };
   } catch (thrown) {
     return refusalOf(sourceOf(tree), [thrown]);
   }

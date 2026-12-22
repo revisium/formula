@@ -1,3 +1,4 @@
+import { Budget } from '../base/budget';
 import { limitsOf, type LimitOptions } from '../base/limits';
 import type { Problem, Reason } from '../base/reasons';
 import { Evaluation } from '../evaluation/evaluation';
@@ -24,8 +25,9 @@ export function run(
     const root = parseText(source, limits);
     const field = options?.field;
     const values = jsonValues({ rootData: data, field, limits });
-    evaluation = new Evaluation(values, limits);
-    const checker = new Checker(dataTypes(evaluation), evaluation);
+    const budget = new Budget(limits);
+    evaluation = new Evaluation(values, budget);
+    const checker = new Checker(dataTypes(evaluation), budget);
     const checked = checker.check(root, source);
     if (!checked) {
       const { problems } = refusalOf(source, checker.problems);

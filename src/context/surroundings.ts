@@ -20,18 +20,23 @@ type EnclosingOrigin = Extract<Origin, { outer: number }>;
 
 /** What is around a formula, told by the path of its field, such as `orders[0].lines[1].total`. */
 export class Surroundings {
-  readonly field: Steps;
   /** How many first steps lead to the row, and to each object around the formula. */
   readonly objects: readonly number[];
   /** Which steps go into a list or a dictionary around the formula. */
   readonly containers: readonly number[];
 
-  constructor(field: string | undefined, limits: FormulaLimits) {
-    this.field = field === undefined ? [] : parsePath(field, limits);
-    const isField = (index: number) => this.field[index]?.kind === 'field';
-    const indexes = [...this.field.keys()];
+  constructor(readonly field: Steps) {
+    const isField = (index: number) => field[index]?.kind === 'field';
+    const indexes = [...field.keys()];
     this.objects = indexes.filter(isField);
     this.containers = indexes.filter((index) => !isField(index));
+  }
+
+  /** In the row itself when no field is given. */
+  static at(field: string | undefined, limits: FormulaLimits): Surroundings {
+    return new Surroundings(
+      field === undefined ? [] : parsePath(field, limits),
+    );
   }
 
   /** From the row to where a read starts; `undefined` when there is no such place. */
@@ -99,10 +104,15 @@ export function parsePath(text: unknown, limits = defaultLimits): Steps {
     const message = `The place${place} must be like \`orders[0].lines[*].price\`, from a field of the row`;
     throw outsideOfFormula(invalidInput(message));
   }
-  if (path.steps.length > limits.fieldSegments) {
+  return withinLimit(path.steps.map(asPlainStep), limits);
+}
+
+/** The place, when it has no more steps than a place may have. */
+export function withinLimit(place: Steps, limits: FormulaLimits): Steps {
+  if (place.length > limits.fieldSegments) {
     throw outsideOfFormula(limitFailure('fieldSegments', limits));
   }
-  return path.steps.map(asPlainStep);
+  return place;
 }
 
 function pathNodeOf(text: string): Node | undefined {

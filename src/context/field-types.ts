@@ -34,7 +34,7 @@ export function fieldTypes(
 ): TypeSource {
   let around: Surroundings | undefined;
   const typeAround = oncePerOrigin((origin) => {
-    around ??= new Surroundings(field, limitsOf(options));
+    around ??= Surroundings.at(field, limitsOf(options));
     return typeIn(typeFrom(fields), around, origin);
   });
 

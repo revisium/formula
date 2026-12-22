@@ -12,10 +12,15 @@ import {
   type WrittenStep,
 } from '../syntax/ast';
 import { parseFormula } from '../syntax/parser';
-import { originText, pathText, printNode, stepText } from '../syntax/print';
+import { originText, printNode, stepText } from '../syntax/print';
 import { spliced, type Replacement } from '../syntax/splice';
 import { placeOf } from './reads';
-import { parsePath, Surroundings, type Steps } from './surroundings';
+import {
+  parsePath,
+  Surroundings,
+  withinLimit,
+  type Steps,
+} from './surroundings';
 
 /** A place of the schema, such as `items[*].price`, and the place it is at now. */
 export interface FieldMove {
@@ -108,15 +113,11 @@ export class Renaming {
       );
     }
     this.addMoves(moves);
-    const { limits } = budget;
     const place = this.placeAt(field);
-    const moved = this.moved(routeAround(place));
-    this.before = new Surroundings(pathText(place), limits);
-    this.after = new Surroundings(
-      pathText(moved.map(({ step }) => step)),
-      limits,
-    );
-    this.container = moved;
+    this.container = this.moved(routeAround(place));
+    const placeNow = this.container.map(({ step }) => step);
+    this.before = new Surroundings(place);
+    this.after = new Surroundings(withinLimit(placeNow, budget.limits));
   }
 
   private addMoves(moves: readonly unknown[]): void {

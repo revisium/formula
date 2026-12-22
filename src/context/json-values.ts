@@ -45,7 +45,7 @@ function copyOf(context: JsonContext): Partial<JsonContext> {
   }
 }
 
-const IN_ROW = new Surroundings(undefined, limitsOf());
+const IN_ROW = new Surroundings([]);
 
 function placeInData(
   field: string | undefined,
@@ -54,7 +54,7 @@ function placeInData(
   if (field === undefined) {
     return IN_ROW;
   }
-  const around = new Surroundings(field, limitsOf({ limits }));
+  const around = Surroundings.at(field, limitsOf({ limits }));
   const isKnown = (step: PathStep) => {
     const at = step.kind === 'entry' ? step.at : null;
     const isNamed = step.kind === 'field' || typeof at === 'string';
