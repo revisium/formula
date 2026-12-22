@@ -207,10 +207,7 @@ class RowEvaluation {
     this.budget.spend(STEPS_OF_FAILURE);
     this.budget.spendOnCharacters(place.length + (through?.length ?? 0));
     const { reason, message, offset, cause: told } = error;
-    const cause =
-      through === undefined
-        ? told
-        : { through, ...(told !== undefined && { cause: told }) };
+    const cause = through === undefined ? told : { through, cause: told };
     const isPassedOn = cause !== undefined;
     container[key] = failedRead(isPassedOn ? cause : { place, reason });
     this.failed.push(slot);

@@ -28,7 +28,7 @@ comes back as a value with a reason, a message and an offset. A formula is never
 - Aggregates over an expression for each item: `sum(items[*].price * items[*].qty)`
 - {{functionCount}} functions, texts with values in braces, messages that say what to write instead
 - All the formulas of a row in one call: computed in the order they read one another, running totals too
-- Fields of linked rows, `customer.discount`, and of the rows that link here: your code has the rows, no waiting inside
+- Fields of linked rows, `customer.discount`, and of the rows that link here, from the rows your code has at hand
 - What a formula reads, and its text after fields are renamed or moved
 - Limits on length, nesting and work; no dependencies; ESM and CommonJS
 

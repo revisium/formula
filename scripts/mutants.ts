@@ -781,10 +781,6 @@ export const mutants: readonly Mutant[] = [
     'document/evaluate',
     ["outcome.reason === 'upstream' && exits", 'exits'],
     ['(through?.length ?? 0)', '0'],
-    [
-      '{ through, ...(told !== undefined && { cause: told }) }',
-      '{ through, cause: told }',
-    ],
     ['pointer: steps.map(keyOf),', 'pointer: [place],'],
   ),
   ...beyond(
