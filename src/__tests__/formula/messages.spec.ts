@@ -291,6 +291,19 @@ describe('a message is safe to log and bounded', () => {
     expect(message.length).toBeLessThanOrEqual(LONGEST);
   });
 
+  it('should be cut when it shows several fragments of invisible characters', () => {
+    const [one, other] = ['\u202e', '\u202d'].map((c) => c.repeat(90)) as [
+      string,
+      string,
+    ];
+    const lists = fieldTypes({ [one]: ['number'], [other]: ['number'] });
+    const source = `sum(\`${one}\`[*] * \`${other}\`[*])`;
+    const [message = ''] = messagesOf(compile(source, lists));
+
+    expect(message).toHaveLength(LONGEST);
+    expect(message.endsWith('…')).toBe(true);
+  });
+
   it('should be short for a place and for a limit', () => {
     const long = 'z'.repeat(9_000);
     const limits = { [long]: 1 } as object;

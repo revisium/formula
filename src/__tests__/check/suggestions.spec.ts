@@ -222,6 +222,7 @@ describe('a hint in words', () => {
     ['1 - title', undefined],
     ['tags - 1', FOLD],
     ['pow(qty)', 'here it is `a ^ b`'],
+    ['pow(qty, 2, 3)', 'here it is `a ^ b`'],
     ['last(items)', 'here it is `a[-1]`'],
     ['sort(tags)', /^here it is nothing: `min`/],
     ['filter(tags)', /^here it is an expression with `\[\*\]`/],
