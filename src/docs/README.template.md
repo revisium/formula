@@ -27,7 +27,8 @@ comes back as a value with a reason, a message and an offset. A formula is never
 - Paths through objects, lists and dictionaries, to the row, the parent and the neighbours of an item
 - Aggregates over an expression for each item: `sum(items[*].price * items[*].qty)`
 - {{functionCount}} functions, texts with values in braces, messages that say what to write instead
-- What a formula reads, its text after fields are renamed or moved, and the order to compute formulas in
+- All the formulas of a row in one call: computed in the order they read one another, running totals too
+- What a formula reads, and its text after fields are renamed or moved
 - Limits on length, nesting and work; no dependencies; ESM and CommonJS
 
 ## Installation
@@ -52,6 +53,24 @@ if (!compiled.ok) {
 const rows = [{ price: 10, qty: 3 }, { price: 20, qty: 1, discount: 0.5 }];
 rows.map((row) => compiled.formula.evaluate(jsonValues(row)));
 // => [{ ok: true, value: 30 }, { ok: true, value: 10 }]
+```
+
+Or give all the formulas of a row at once. They are computed in the order they need, for every item:
+
+```ts
+import { compileRow, fieldTypes } from '@revisium/formula';
+
+const fields = { total: 'number', items: [{ price: 'number', qty: 'integer', sum: 'number' }] } as const;
+const sources = new Map([['total', 'sum(items[*].sum)'], ['items[*].sum', 'price * qty']]);
+
+const compiled = compileRow(sources, (place) => fieldTypes(fields, place));
+if (compiled.ok) {
+  compiled.document.evaluate({ items: [{ price: 10, qty: 3 }, { price: 5, qty: 1 }] });
+  // => {
+  //      row: { items: [{ price: 10, qty: 3, sum: 30 }, { price: 5, qty: 1, sum: 5 }], total: 35 },
+  //      failures: [],
+  //    }
+}
 ```
 
 Or compute over plain data in one call. An error is a value too:
@@ -106,7 +125,8 @@ The library bounds each call, by [limits](./docs/integration.md#limits) you can 
 
 - a formula to {{limit sourceLength}} characters, {{limit nestingDepth}} levels of nesting and {{limit treeNodes}} parts;
 - a text it builds to {{limit stringLength}} characters;
-- a check, an evaluation or a rename to {{limit work}} steps of work, with one exception below.
+- a check, an evaluation or a rename to {{limit work}} steps of work, with one exception below;
+- a row to {{limit rowFormulas}} formulas, {{limit rowValues}} values and {{limit rowWork}} steps of work in all.
 
 It calls only its own functions, reads only own fields of plain objects, never changes the row, and puts
 no value of the row into a message.

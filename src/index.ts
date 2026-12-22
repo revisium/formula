@@ -41,4 +41,11 @@ export {
   type FormulaTree,
   type ParseOutcome,
 } from './formula/tree';
+export {
+  compileRow,
+  type PlacedProblem,
+  type RowCompileOutcome,
+  type RowDocument,
+} from './document/compile';
+export type { RowFailure, RowOutcome } from './document/evaluate';
 export { orderOf, type OrderOutcome } from './document/order';

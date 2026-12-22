@@ -8,6 +8,7 @@
 - [Compute](#compute): `compile`, `parse`, `check`, `run`
 - [Types and values](#types-and-values): `fieldTypes`, `jsonValues`, `failedRead`, sources of your own
 - [Dependencies, rename, print](#dependencies-rename-print): `dependencies`, `pathText`, `rename`, `print`
+- [All the formulas of a row](#all-the-formulas-of-a-row): `compileRow`
 - [Order of formulas](#order-of-formulas): `orderOf`
 - [Data](#data): `defaultLimits`, `formulaSpec`
 - [Limits](#limits)
@@ -63,7 +64,7 @@ interface Problem<Known = Reason> {
   readonly message: string;
   /** Where in the source of the formula the offending fragment starts. */
   readonly offset: number;
-  /** What the host told about a value it could not give, for `upstream`. */
+  /** For `upstream`: where in the row it began, or what the host told about its value. */
   readonly cause?: unknown;
 }
 
@@ -110,7 +111,8 @@ run('1 / stock', { stock: 0 });
 - `message` is plain text of at most 1,000 characters. It quotes the formula and never holds a value of the row.
 - `offset` is where the wrong part starts, or its operator. It counts from 0, as the indexes of a JavaScript string do.
 - `problems` come in the order of the text, the first 100 of them.
-- `cause` is there only for `upstream`: what was given to [`failedRead`](#failedread).
+- `cause` is there only for `upstream`: what was given to [`failedRead`](#failedread), or where in the row
+  [the failure began](#compilerow).
 
 ## Reasons
 
@@ -159,7 +161,7 @@ Problems, found in the formula before any row is read. The examples are computed
 | `mixed-lists` | One expression walks two different lists | `sum(items[*].price * scores[*])` | One expression cannot walk both `items[*]` and `scores[*]`: `scores[*]` |
 | `not-scalar` | The formula gives an object, a list or a value for each item | `owner` | A formula must give a single value, not an object: `owner` |
 | `unreachable` | Only from `rename`: the moved field cannot be read from where the formula is |  |  |
-| `cycle` | Reserved for formulas that read one another; no call gives it yet |  |  |
+| `cycle` | Only from `compileRow`: the formulas wait for one another |  |  |
 | `invalid-value` | A value outside of what is allowed | `format(price, 16)` | Expected a whole number from 0 to 15: `16` |
 | `limit` | A limit is exceeded; the message names it |  |  |
 | `invalid-input` | An argument of the call is wrong: the types, the values, `field` or the options |  |  |
@@ -172,7 +174,7 @@ Errors, found when a row is computed:
 | `non-finite` | The result is not a finite number | `ln(stock)` | The result is not a finite number: `ln(stock)` |
 | `out-of-range` | A whole number beyond ±9,007,199,254,740,991 | `9007199254740991 + qty` | The whole number is too large to be exact: `9007199254740991 + qty` |
 | `data-mismatch` | The row holds a value of another kind than declared |  |  |
-| `upstream` | The value read is itself an error, given by `failedRead` |  |  |
+| `upstream` | The value read is itself an error: of another formula of the row, or given by `failedRead` |  |  |
 | `invalid-value` | A value outside of what is allowed | `number(title)` | The text is not a number: only digits, with a minus before, a fraction and an exponent after, are read, as in `-12.5` or `1e3`: `number(title)` |
 | `limit` | A limit is exceeded; the message names it |  |  |
 | `invalid-input` | An argument of the call is wrong: the types, the values, `field` or the options |  |  |
@@ -678,10 +680,159 @@ const parsed = parse("( price*qty )+ round( fee,2 ) ");
 parsed.ok && print(parsed.tree); // => 'price * qty + round(fee, 2)'
 ```
 
+## All the formulas of a row
+
+### compileRow
+
+```ts
+function compileRow(
+  sources: ReadonlyMap<string, string>,
+  typesAt: (place: string) => TypeSource,
+  options?: LimitOptions,
+): RowCompileOutcome;
+```
+
+```ts
+type RowCompileOutcome =
+  | { readonly ok: true; readonly document: RowDocument }
+  /** By place, then those that wait for one another; no more than the first hundred. */
+  | { readonly ok: false; readonly problems: readonly PlacedProblem[] };
+
+interface PlacedProblem extends Problem<ProblemReason> {
+  /** The field the formula is of; absent when the whole call is refused. */
+  readonly place?: string;
+}
+
+interface RowDocument {
+  /** The places of the formulas, each after those it reads. */
+  readonly order: readonly string[];
+  /** What each formula reads, by its place. */
+  readonly reads: ReadonlyMap<string, readonly Read[]>;
+  /** Computes them all. The row given is not changed: the outcome has a new one. */
+  readonly evaluate: (
+    row: Readonly<Record<string, unknown>>,
+    options?: LimitOptions,
+  ) => RowOutcome;
+}
+
+interface RowOutcome {
+  /**
+   * A new row with every computed value in it, null for one that failed. Null when the whole row
+   * could not be computed: it is no plain object, or over a limit.
+   */
+  readonly row: Record<string, unknown> | null;
+  /** In the order of computing. */
+  readonly failures: readonly RowFailure[];
+}
+
+interface RowFailure extends Problem<ErrorReason> {
+  /**
+   * The field that could not be computed, such as `items[0].total`; absent when the whole row
+   * could not be.
+   */
+  readonly place?: string;
+}
+```
+
+A formula may read a field that another formula computes. Give all of them at once, each by the place of its
+field. Do it once for a schema; then one call computes a row.
+
+```ts
+import { compileRow, fieldTypes } from '@revisium/formula';
+
+const fields = {
+  total: 'number',
+  average: 'number',
+  items: [{ price: 'number', qty: 'integer', sum: 'number', running: 'number' }],
+} as const;
+
+const sources = new Map([
+  ['average', 'total / count(items[*])'],
+  ['total', 'sum(items[*].sum)'],
+  ['items[*].sum', 'price * qty'],
+  ['items[*].running', 'coalesce(@prev.running, 0) + sum'],
+]);
+
+const compiled = compileRow(sources, (place) => fieldTypes(fields, place));
+if (!compiled.ok) {
+  throw new Error(compiled.problems.map(({ place, message }) => `${place}: ${message}`).join('\n'));
+}
+const { document } = compiled;
+document.order; // => ['items[*].sum', 'total', 'average', 'items[*].running']
+document.reads.get('average')?.map(({ place }) => place); // => ['total', 'items[*]']
+
+document.evaluate({ items: [{ price: 10, qty: 1 }, { price: 5, qty: 4 }] });
+// => {
+//      row: {
+//        items: [{ price: 10, qty: 1, sum: 10, running: 10 }, { price: 5, qty: 4, sum: 20, running: 30 }],
+//        total: 30,
+//        average: 15,
+//      },
+//      failures: [],
+//    }
+```
+
+- A place is written as in the schema, with `[*]` for the items of a list and the values of a dictionary.
+- `typesAt` gives the types for a formula at a place: [`fieldTypes`](#fieldtypes) or a source of your own that answers
+  the origin `row`. The computed fields must be among them, as values, and each formula must give that kind.
+- A formula is computed for every item there is in the row. Where the object or the list it belongs to is absent,
+  nothing is computed.
+- `row` is new, and the one given is never changed. What no computed field is in is shared by the two.
+- When the row as a whole cannot be computed, `row` is null and the only failure has no `place`: it is no plain
+  object, or it is over [a limit](#limits).
+- `order` does not depend on the order of the map.
+
+A field that fails is null in `row`, and the others go on. Those that read it fail with `upstream`; `cause` tells
+where it began:
+
+```ts
+import { compileRow, fieldTypes } from '@revisium/formula';
+
+const fields = { price: 'number', parts: 'integer', share: 'number', label: 'text', double: 'number' } as const;
+const sources = new Map([['share', 'price / parts'], ['label', '"{share} each"'], ['double', 'price * 2']]);
+
+const compiled = compileRow(sources, (place) => fieldTypes(fields, place));
+if (compiled.ok) {
+  const { row, failures } = compiled.document.evaluate({ price: 9, parts: 0 });
+  row; // => { price: 9, parts: 0, share: null, label: null, double: 18 }
+  failures;
+  // => [
+  //      { place: 'share', reason: 'division-by-zero', message: 'Division by zero: `price / parts`', offset: 6 },
+  //      {
+  //        place: 'label',
+  //        reason: 'upstream',
+  //        message: 'The value read is itself an error: `share`',
+  //        offset: 2,
+  //        cause: { place: 'share', reason: 'division-by-zero' },
+  //      },
+  //    ]
+}
+```
+
+Formulas that wait for one another are refused with `cycle`:
+
+```ts
+import { compileRow, fieldTypes } from '@revisium/formula';
+
+const fields = { a: 'number', b: 'number' } as const;
+
+compileRow(new Map([['a', 'b + 1'], ['b', 'a']]), (place) => fieldTypes(fields, place));
+// => {
+//      ok: false,
+//      problems: [
+//        { place: 'a', reason: 'cycle', message: 'The fields depend on one another, a -> b -> a: `b`', offset: 0 },
+//        { place: 'b', reason: 'cycle', message: 'The fields depend on one another, a -> b -> a: `a`', offset: 0 },
+//      ],
+//    }
+```
+
+There is one exception: a field of an item may read itself in the item before by `@prev`, or in the one after by
+`@next`, but not both. Such items are computed one after another. Fields may do so through one another, and through
+lists inside of the item. An item found by an index, as `@parent.items[@index - 1]`, may be any item: use `@prev`.
+
 ## Order of formulas
 
-A formula may read a field that is computed by another formula. The library computes one formula at a time; the
-order and the row between them are yours.
+When you compute formulas yourself, with [sources of your own](#sources-of-your-own) for one, `orderOf` tells the order.
 
 ```ts
 function orderOf(
@@ -707,54 +858,6 @@ orderOf(new Map([['total', ['net', 'tax']], ['tax', ['net']], ['net', ['price']]
 orderOf(new Map([['a', ['b']], ['b', ['a']]])); // => { ok: false, cycle: ['a', 'b', 'a'] }
 ```
 
-All the formulas of a row:
-
-```ts
-import { compile, failedRead, fieldTypes, jsonValues, orderOf, type Formula } from '@revisium/formula';
-
-const types = fieldTypes({ price: 'number', parts: 'integer', share: 'number', label: 'text', double: 'number' });
-const sources = { label: '"{share} each"', share: 'price / parts', double: 'price * 2' };
-
-const formulas = new Map<string, Formula>();
-const placesRead = new Map<string, string[]>();
-for (const [name, source] of Object.entries(sources)) {
-  const compiled = compile(source, types);
-  if (compiled.ok) {
-    formulas.set(name, compiled.formula);
-    placesRead.set(name, compiled.formula.reads.flatMap(({ place }) => place ?? []));
-  }
-}
-const ordered = orderOf(placesRead);
-if (!ordered.ok) {
-  throw new Error(`These depend on one another: ${ordered.cycle.join(' -> ')}`);
-}
-const { order } = ordered;
-
-const computeRow = (given: Record<string, unknown>) => {
-  const row = { ...given };
-  const errors: string[] = [];
-  for (const name of order) {
-    const outcome = formulas.get(name)?.evaluate(jsonValues(row));
-    if (outcome?.ok) {
-      row[name] = outcome.value;
-    } else if (outcome) {
-      errors.push(`${name}: ${outcome.reason}`);
-      row[name] = failedRead(name);
-    }
-  }
-  return { double: row.double, errors };
-};
-
-order; // => ['price', 'parts', 'share', 'label', 'double']
-computeRow({ price: 9, parts: 3 }); // => { double: 18, errors: [] }
-computeRow({ price: 9, parts: 0 });
-// => { double: 18, errors: ['share: division-by-zero', 'label: upstream'] }
-```
-
-A running total such as `coalesce(@prev.total, 0) + price` reads its own field in the item before, so
-the field depends on itself. Leave out the reads whose `origin.kind` is `neighbour` and whose `place` is the
-formula's own, and compute the items one after another: from the first for `@prev`, from the last for `@next`.
-
 ## Data
 
 ```ts
@@ -776,6 +879,12 @@ interface FormulaLimits {
   readonly fieldSegments: number;
   /** Places moved by one `rename`. */
   readonly moves: number;
+  /** Formulas given to one `compileRow`. */
+  readonly rowFormulas: number;
+  /** Values computed in one row. */
+  readonly rowValues: number;
+  /** Steps of all the formulas of a row together, in one check or evaluation. */
+  readonly rowWork: number;
 }
 ```
 
@@ -801,6 +910,9 @@ formulaSpec.functions.numbers[0]?.signature; // => 'round(x) or round(x, digits)
 | `work` | 1,000,000 | Steps of one check, evaluation or rename |
 | `fieldSegments` | 64 | Steps of a place given as `field`, or in the `moves` of `rename` |
 | `moves` | 10,000 | Places moved by one `rename` |
+| `rowFormulas` | 1,000 | Formulas given to one `compileRow` |
+| `rowValues` | 100,000 | Values computed in one row |
+| `rowWork` | 10,000,000 | Steps of all the formulas of a row together, in one `compileRow` or one evaluation of the row |
 
 Pass `limits` with the ones to change; the others keep their defaults. A limit is a whole number from 1,
 `nestingDepth` at most 200; anything else is `invalid-input`. What is over a limit is refused with the reason
@@ -826,6 +938,8 @@ A call keeps only the limits it needs:
 | `jsonValues` | `fieldSegments` |
 | `dependencies` | `sourceLength`, `nestingDepth`, `treeNodes`, `fieldSegments` |
 | `rename` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `moves` |
+| `compileRow` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `rowFormulas`, `rowWork` |
+| `document.evaluate` | `stringLength`, `work`, `rowValues`, `rowWork` |
 
 `print`, `pathText` and `orderOf` have no limits.
 
@@ -877,12 +991,17 @@ An operation that does not depend on the item is computed once for all of them. 
 and `includes` do not reach costs nothing. A check takes 1 step for each part of the formula, more when it looks for a suggestion. `run` pays for the
 types, the check and the evaluation from one budget.
 
+`rowWork` counts the same steps for a whole row. An evaluation of a row adds 10 steps for each value computed and for each
+object, list and item on the way to it, 10 for each key and 1 for each item of what is copied. `compileRow` counts a
+step of a check as 30, for the text is read too.
+
 ## What the caller must do
 
 - **Bound the row.** `work` stops an evaluation in a time proportional to the limit, with one exception: the
   runtime lists all the keys of a dictionary before they can be counted, about a third of a second for a million
   keys. Bound the number of keys, or the size of a row.
-- **Bound the number of evaluations.** Limits are for one call: formulas times rows multiply the time.
+- **Bound the number of evaluations.** Limits are for one call: formulas times rows multiply the time. `compileRow` has
+  limits for all the formulas of one row; the number of rows is still yours.
 - **Bound the dependencies.** `orderOf` takes a time proportional to the names it is given.
 - **Pass the same raised limits to every call** that a formula goes through.
 - **Escape messages.** A message is text, not markup. Control, invisible and direction-changing characters are shown as

@@ -193,7 +193,31 @@ describe('the reference', () => {
       formula().evaluate(api.jsonValues(data, field, options)),
     dependencies: (options) => api.dependencies(treeOf(source), field, options),
     rename: (options) => api.rename(treeOf(source), { field, moves }, options),
+    compileRow: (options) => compiledRow(options),
+    'document.evaluate': (options) => {
+      const compiled = compiledRow();
+      const outcome = compiled.ok && compiled.document.evaluate(data, options);
+      return { ok: outcome && outcome.failures.length === 0 };
+    },
   };
+
+  function compiledRow(options?: api.LimitOptions) {
+    const formulas = new Map([
+      [field, source],
+      ['o.again', source],
+    ]);
+    const fields = {
+      n: 'integer',
+      s: 'text',
+      total: 'text',
+      again: 'text',
+    } as const;
+    return api.compileRow(
+      formulas,
+      (place) => api.fieldTypes({ o: fields }, place),
+      options,
+    );
+  }
 
   function formula(): api.Formula {
     const compiled = api.compile(source, typesWithin());

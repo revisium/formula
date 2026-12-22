@@ -1,10 +1,6 @@
 import { Budget } from '../base/budget';
 import { invalidInput } from '../base/failure';
-import {
-  limitsOf,
-  type FormulaLimits,
-  type LimitOptions,
-} from '../base/limits';
+import { limitsOf, type LimitOptions } from '../base/limits';
 import type { Node } from '../syntax/ast';
 import type { ScalarKind, ValueKind } from '../values/kinds';
 import { Evaluation } from '../evaluation/evaluation';
@@ -50,6 +46,14 @@ export interface CheckOptions extends LimitOptions {
 
 export type CompileOutcome = OrRefusal<{ readonly formula: Formula }>;
 
+/** Computes a formula within a budget that may be a part of a larger one. */
+export type Compute = (values: ValueSource, budget: Budget) => ValueOutcome;
+
+type CompileOutcomeWithin = OrRefusal<{
+  readonly formula: Formula;
+  readonly compute: Compute;
+}>;
+
 /** Types a formula against the fields it may read; no row is needed or read. */
 export function check(
   tree: FormulaTree,
@@ -57,7 +61,8 @@ export function check(
   options?: CheckOptions,
 ): CompileOutcome {
   try {
-    return checkWithin(tree, types, limitsOf(options), options?.result);
+    const budget = new Budget(limitsOf(options));
+    return withoutCompute(checkWithin(tree, types, budget, options?.result));
   } catch (thrown) {
     return refusalOf(sourceOf(tree), [thrown]);
   }
@@ -66,24 +71,29 @@ export function check(
 function checkWithin(
   tree: FormulaTree,
   types: TypeSource,
-  limits: FormulaLimits,
+  budget: Budget,
   result: unknown,
-): CompileOutcome {
+): CompileOutcomeWithin {
+  const { limits } = budget;
   const root = rootWithin(tree, limits);
-  const budget = new Budget(limits);
   const outcome = typed(root, tree.source, types, budget, result);
   if (!outcome.ok) {
     return outcome;
   }
   const { checked } = outcome;
+  const compute = computeOf(tree, checked);
   const formula: Formula = {
     tree,
     kind: checked.type.kind as Formula['kind'],
     nullable: checked.nullable,
     reads: readsOf(root, Surroundings.at(types.field, limits)),
-    evaluate: evaluationOf(tree, checked),
+    evaluate: evaluationOf(tree, compute),
   };
-  return { ok: true, formula: Object.freeze(formula) };
+  return { ok: true, formula: Object.freeze(formula), compute };
+}
+
+function withoutCompute(outcome: CompileOutcomeWithin): CompileOutcome {
+  return outcome.ok ? { ok: true, formula: outcome.formula } : outcome;
 }
 
 /** Reads a formula and checks it against the types of the fields, once for all the rows. */
@@ -93,12 +103,24 @@ export function compile(
   options?: CheckOptions,
 ): CompileOutcome {
   try {
-    const limits = limitsOf(options);
-    const tree = treeOf(source, { root: parseText(source, limits), limits });
-    return checkWithin(tree, types, limits, options?.result);
+    const budget = new Budget(limitsOf(options));
+    return withoutCompute(
+      compileWithin(source, types, budget, options?.result),
+    );
   } catch (thrown) {
     return refusalOf(source, [thrown]);
   }
+}
+
+export function compileWithin(
+  source: string,
+  types: TypeSource,
+  budget: Budget,
+  result: unknown,
+): CompileOutcomeWithin {
+  const { limits } = budget;
+  const tree = treeOf(source, { root: parseText(source, limits), limits });
+  return checkWithin(tree, types, budget, result);
 }
 
 /** The one way through the checker, for a formula to keep and for one computed at once. */
@@ -129,17 +151,26 @@ function scalarKind(wanted: unknown): ValueKind {
 }
 
 /** Apart from `check`, so that a formula keeps nothing but its evaluator. */
-function evaluationOf(
-  { source }: FormulaTree,
-  { evaluate }: Checked,
-): Formula['evaluate'] {
-  return (values, options) => {
-    let evaluation: Evaluation | undefined;
+function computeOf({ source }: FormulaTree, { evaluate }: Checked): Compute {
+  return (values, budget) => {
+    const evaluation = new Evaluation(values, budget);
     try {
-      evaluation = new Evaluation(values, new Budget(limitsOf(options)));
       return { ok: true, value: evaluate(evaluation) as FormulaValue };
     } catch (thrown) {
       return errorOf(thrown, source, evaluation);
+    }
+  };
+}
+
+function evaluationOf(
+  { source }: FormulaTree,
+  compute: Compute,
+): Formula['evaluate'] {
+  return (values, options) => {
+    try {
+      return compute(values, new Budget(limitsOf(options)));
+    } catch (thrown) {
+      return errorOf(thrown, source);
     }
   };
 }

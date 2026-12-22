@@ -56,7 +56,7 @@ function typeIn(
   return type && { ...type, nullable: false };
 }
 
-function typeAt(
+export function typeAt(
   row: ValueType,
   path: Steps | undefined,
 ): ValueType | undefined {

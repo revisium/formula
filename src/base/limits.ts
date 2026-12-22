@@ -15,6 +15,12 @@ export interface FormulaLimits {
   readonly fieldSegments: number;
   /** Places moved by one `rename`. */
   readonly moves: number;
+  /** Formulas given to one `compileRow`. */
+  readonly rowFormulas: number;
+  /** Values computed in one row. */
+  readonly rowValues: number;
+  /** Steps of all the formulas of a row together, in one check or evaluation. */
+  readonly rowWork: number;
 }
 
 export interface LimitOptions {
@@ -29,6 +35,9 @@ export const defaultLimits: FormulaLimits = Object.freeze({
   work: 1_000_000,
   fieldSegments: 64,
   moves: 10_000,
+  rowFormulas: 1_000,
+  rowValues: 100_000,
+  rowWork: 10_000_000,
 });
 
 /** Nesting is parsed by recursion, so it is bounded for any caller. */
@@ -73,8 +82,9 @@ export function limitFailure(
   name: keyof FormulaLimits,
   limits: FormulaLimits,
 ): Failure {
+  const subject = name.startsWith('row') ? 'row' : 'formula';
   return new Failure(
     'limit',
-    `The formula exceeds the limit \`${name}\` of ${limits[name]}`,
+    `The ${subject} exceeds the limit \`${name}\` of ${limits[name]}`,
   );
 }

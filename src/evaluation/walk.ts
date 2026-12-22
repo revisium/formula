@@ -1,3 +1,4 @@
+import type { Budget } from '../base/budget';
 import {
   keysOf,
   readField,
@@ -60,17 +61,20 @@ function walkList(
 }
 
 /** In the order of the keys: no database keeps the order of the data. */
+export function sortedKeysOf(dictionary: PlainObject, budget: Budget) {
+  const keys = keysOf(dictionary, (steps) => budget.spend(steps));
+  return keys.sort((one, other) => {
+    budget.spend(1);
+    return compareTexts(budget, one, other);
+  });
+}
+
 function walkDictionary(
   evaluation: Evaluation,
   dictionary: PlainObject,
   visit: Visit,
 ): boolean {
-  const keys = keysOf(dictionary, (steps) => evaluation.budget.spend(steps));
-  keys.sort((one, other) => {
-    evaluation.budget.spend(1);
-    return compareTexts(evaluation.budget, one, other);
-  });
-  return keys.some((key) => {
+  return sortedKeysOf(dictionary, evaluation.budget).some((key) => {
     evaluation.item = readField(dictionary, key);
     evaluation.key = key;
     return visit();

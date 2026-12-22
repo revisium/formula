@@ -16,13 +16,20 @@ export function jsonValues(
   options?: LimitOptions,
 ): ValueSource {
   let around: Surroundings | undefined;
+  return valuesAround(row, () => (around ??= placeInData(field, options)));
+}
 
+/** The same for a place that is known without its text. */
+export function valuesAround(
+  row: unknown,
+  placeOf: () => Surroundings,
+): ValueSource {
   return {
     read: (origin, spend = unlimited) => {
       if (!isPlainObject(row)) {
         throw invalidInput('The data must be a plain object');
       }
-      around ??= placeInData(field, options);
+      const around = placeOf();
       spend(around.field.length);
       if (origin.kind === 'position') {
         return positionIn(row, around, origin, spend);

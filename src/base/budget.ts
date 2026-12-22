@@ -13,14 +13,28 @@ export type Spend = (steps: number) => void;
 export class Budget {
   private remaining: number;
 
-  constructor(readonly limits: FormulaLimits) {
-    this.remaining = limits.work;
+  constructor(
+    readonly limits: FormulaLimits,
+    private readonly name: 'work' | 'rowWork' = 'work',
+    private readonly allowed = limits[name],
+  ) {
+    this.remaining = allowed;
+  }
+
+  /** For one formula of a row: no more than is left for the row. */
+  forFormula(): Budget {
+    const allowed = Math.min(this.limits.work, this.remaining);
+    return new Budget(this.limits, 'work', allowed);
+  }
+
+  get spent(): number {
+    return this.allowed - this.remaining;
   }
 
   spend(steps: number): void {
     this.remaining -= steps;
     if (this.remaining < 0) {
-      throw limitFailure('work', this.limits);
+      throw limitFailure(this.name, this.limits);
     }
   }
 
