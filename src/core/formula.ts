@@ -1,6 +1,5 @@
 import { Checker, type CheckedFormula } from './checker';
 import { isPlainObject } from './data';
-import { typesOfData } from './data-types';
 import {
   Failure,
   failureOf,
@@ -92,19 +91,13 @@ export function check(
     const checked = checker.check();
     return checked
       ? { ok: true, typed: new TypedFormula(tree, checked) }
-      : { ok: false, problems: problemsFound(checker, tree) };
+      : {
+          ok: false,
+          problems: checker.problems.map((each) => each.describe(tree.source)),
+        };
   } catch (thrown) {
     return { ok: false, problems: [describe(thrown, sourceOf(tree))] };
   }
-}
-
-function problemsFound(
-  { problems }: Checker,
-  { source }: FormulaTree,
-): Problem<ProblemReason>[] {
-  return problems
-    .map((problem) => problem.describe<ProblemReason>(source))
-    .sort((a, b) => a.offset - b.offset);
 }
 
 export function evaluate(
@@ -135,18 +128,15 @@ export function run(
 ): RunOutcome {
   try {
     const limits = limitsOf(options);
-    const tree = cache.get(source, limits);
+    const formula = cache.get(source, limits);
     if (!isPlainObject(data)) {
       throw new Failure('invalid-input', 'The data must be a plain object');
     }
     const values = jsonValues({ ...options, rootData: data });
-    const evaluation = new Evaluation(values, limits);
-    const types = typesOfData(values, evaluation);
-    const checker = new Checker(tree, types, evaluation);
-    const checked = checker.check();
-    return checked
-      ? { ok: true, value: checked.evaluate(evaluation) as FormulaValue }
-      : { ok: false, ...(problemsFound(checker, tree)[0] as Problem) };
+    return {
+      ok: true,
+      value: formula.evaluate(values, limits) as FormulaValue,
+    };
   } catch (thrown) {
     return { ok: false, ...describe(thrown, source) };
   }

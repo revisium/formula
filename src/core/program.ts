@@ -65,8 +65,11 @@ export class Program {
   }
 }
 
-/** Hands over the items one by one until the visitor answers that it needs no more. */
-export type Items = (visit: (item: unknown) => boolean | void) => void;
+/** Answers `true` when it needs no more items. */
+type Visitor = (item: unknown) => boolean | void;
+
+/** Hands over the items one by one. */
+export type Items = (visit: Visitor) => void;
 
 /** The lists a path with `[*]` or `{*}` goes through, from the outermost one. */
 export interface Walk {
@@ -88,8 +91,7 @@ export function itemsAlong(walk: Walk, itemOf: Evaluator): Evaluator {
     }
     const items: Items = (visit) => {
       const outerItem = evaluation.item;
-      const visitItem = () => visit(itemOf(evaluation)) === true;
-      visitList(evaluation, list, walk.nested, visitItem);
+      visitList(evaluation, list, walk.nested, 0, itemOf, visit);
       evaluation.item = outerItem;
     };
     return items;
@@ -100,28 +102,27 @@ function visitList(
   evaluation: Evaluation,
   list: readonly unknown[],
   nested: readonly Evaluator[],
-  visitItem: () => boolean,
+  depth: number,
+  itemOf: Evaluator,
+  visit: Visitor,
 ): boolean {
-  const [next, ...deeper] = nested;
+  const listOf = nested[depth];
   for (let index = 0; index < list.length; index++) {
     evaluation.spend(1);
     evaluation.item = readItem(list, index);
-    const isDone = next
-      ? visitNested(evaluation, next, deeper, visitItem)
-      : visitItem();
+    if (!listOf) {
+      if (visit(itemOf(evaluation)) === true) {
+        return true;
+      }
+      continue;
+    }
+    const inner = listOf(evaluation) as readonly unknown[] | null;
+    const isDone =
+      inner !== null &&
+      visitList(evaluation, inner, nested, depth + 1, itemOf, visit);
     if (isDone) {
       return true;
     }
   }
   return false;
-}
-
-function visitNested(
-  evaluation: Evaluation,
-  listOf: Evaluator,
-  nested: readonly Evaluator[],
-  visitItem: () => boolean,
-): boolean {
-  const list = listOf(evaluation) as readonly unknown[] | null;
-  return list !== null && visitList(evaluation, list, nested, visitItem);
 }

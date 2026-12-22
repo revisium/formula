@@ -109,6 +109,9 @@ const RULES_OF_OTHER_VALUES: Readonly<
     callsWith(['and', 'or'], 1) || callsWith(['and', 'or'], 3),
   'replace is literal, and empty text is not found': ({ callsWith }) =>
     callsWith(['replace'], 3),
+  'a character is a Unicode code point': ({ source, callsWith }) =>
+    callsWith(['length', 'left', 'right']) &&
+    /[\u{10000}-\u{10ffff}]/u.test(source),
   'toboolean reads "false" as false': ({ old, current, callsWith }) =>
     old === true && current === false && callsWith(['toboolean']),
   'count skips null items': ({ old, current, callsWith }) =>

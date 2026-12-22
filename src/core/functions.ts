@@ -1,3 +1,9 @@
+import {
+  allowText,
+  countCharacters,
+  firstCharacters,
+  lastCharacters,
+} from './characters';
 import { finite } from './data';
 import { Failure } from './failure';
 import { SLOW_OPERATION, type Budget } from './limits';
@@ -96,7 +102,12 @@ function join(budget: Budget, list: Items, separator = ','): string {
   forEachPresent(list, (part: string) => parts.push(part));
   const separators = Math.max(parts.length - 1, 0) * separator.length;
   const length = parts.reduce((sum, part) => sum + part.length, separators);
-  budget.allowText(length);
+  allowText(budget, length, () => {
+    const texts = parts.map((part) => countCharacters(budget, part));
+    const gaps = Math.max(parts.length - 1, 0);
+    const gap = countCharacters(budget, separator);
+    return texts.reduce((sum, text) => sum + text, gaps * gap);
+  });
   return parts.join(separator);
 }
 
@@ -241,12 +252,13 @@ const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
     }),
     left: takes(text, number).gives(
       'string',
-      (_, value: string, size: number) => value.slice(0, takenCharacters(size)),
+      (budget, value: string, size: number) =>
+        firstCharacters(budget, value, takenCharacters(size)),
     ),
     right: takes(text, number).gives(
       'string',
-      (_, value: string, size: number) =>
-        value.slice(Math.max(value.length - takenCharacters(size), 0)),
+      (budget, value: string, size: number) =>
+        lastCharacters(budget, value, takenCharacters(size)),
     ),
     replace: takes(text, text, text).gives('string', replaceFirst),
     replaceall: takes(text, text, text).gives('string', replaceEvery),
@@ -267,7 +279,7 @@ const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
       },
     ),
     length: [
-      takes(text).gives('number', (_, value: string) => value.length),
+      takes(text).gives('number', countCharacters),
       takes(items).gives('number', length),
     ],
 

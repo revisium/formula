@@ -1,3 +1,4 @@
+import { allowText, countCharacters } from './characters';
 import { SLOW_OPERATION, type Budget } from './limits';
 
 const NATIVE_SEARCH_LENGTH = 16;
@@ -71,7 +72,7 @@ export function replaceFirst(
   if (at === -1) {
     return text;
   }
-  budget.allowText(text.length - pattern.length + replacement.length);
+  allowReplacing(budget, text, pattern, replacement, 1);
   return text.slice(0, at) + replacement + text.slice(at + pattern.length);
 }
 
@@ -86,9 +87,24 @@ export function replaceEvery(
   }
   spendOnSearch(budget, text, pattern);
   const pieces = piecesBetween(budget, text, pattern);
-  const growth = replacement.length - pattern.length;
-  budget.allowText(text.length + (pieces.length - 1) * growth);
+  allowReplacing(budget, text, pattern, replacement, pieces.length - 1);
   return pieces.join(replacement);
+}
+
+function allowReplacing(
+  budget: Budget,
+  text: string,
+  pattern: string,
+  replacement: string,
+  times: number,
+): void {
+  const built = (measure: (part: string) => number) =>
+    measure(text) + times * (measure(replacement) - measure(pattern));
+  allowText(
+    budget,
+    built((part) => part.length),
+    () => built((part) => countCharacters(budget, part)),
+  );
 }
 
 function piecesBetween(
@@ -109,7 +125,13 @@ function piecesBetween(
 }
 
 export function concatenate(budget: Budget, parts: readonly string[]): string {
-  budget.allowText(parts.reduce((length, part) => length + part.length, 0));
+  const total = (measure: (part: string) => number) =>
+    parts.reduce((sum, part) => sum + measure(part), 0);
+  allowText(
+    budget,
+    total((part) => part.length),
+    () => total((part) => countCharacters(budget, part)),
+  );
   return parts.join('');
 }
 
@@ -126,8 +148,8 @@ export function changeCase(
   text: string,
   change: (text: string) => string,
 ): string {
-  budget.allowText(text.length);
+  allowText(budget, text.length, () => countCharacters(budget, text));
   const changed = change(text);
-  budget.allowText(changed.length);
+  allowText(budget, changed.length, () => countCharacters(budget, changed));
   return changed;
 }

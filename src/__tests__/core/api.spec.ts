@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from '@jest/globals';
 import {
   check,
@@ -360,7 +362,7 @@ describe('limits', () => {
       stringLength: 1_000_000,
       work: 1_000_000,
       cachedFormulas: 1_000,
-      cachedSource: 2_000_000,
+      cachedSource: 400_000,
     });
     expect(Object.isFrozen(defaultLimits)).toBe(true);
   });
@@ -412,6 +414,25 @@ describe('a parsed tree', () => {
     expect(
       root.type === 'CallExpression' && Object.isFrozen(root.arguments),
     ).toBe(true);
+  });
+});
+
+describe('what run remembers', () => {
+  it('should not keep a row in memory', async () => {
+    setFlagsFromString('--expose-gc');
+    const collectGarbage = runInNewContext('gc') as () => void;
+    const source =
+      'sum(l[*].x * l[*].x) + sum(d{*}) + max(o.p, first(l).x) + (o.p > 1 ? l[0].x : -o.p)';
+    const runOverNewRow = () => {
+      const row = { l: [{ x: 1 }], d: { a: 1 }, o: { p: 2 } };
+      expect(run(source, row)).toEqual({ ok: true, value: 5 });
+      return new WeakRef(row);
+    };
+    const row = runOverNewRow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    collectGarbage();
+
+    expect(row.deref()).toBeUndefined();
   });
 });
 

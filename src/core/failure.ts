@@ -59,6 +59,10 @@ export class Failure extends Error {
     return this.reason === 'limit' || this.reason === 'invalid-input';
   }
 
+  get offset(): number {
+    return this.span?.start ?? 0;
+  }
+
   /** The innermost place wins: an outer expression only passes the failure on. */
   locate(span: SourceSpan): void {
     this.span ??= span;

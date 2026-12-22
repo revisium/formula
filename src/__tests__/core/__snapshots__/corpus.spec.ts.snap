@@ -4,12 +4,13 @@ exports[`the 749 inventory expressions against the old evaluator should keep the
 {
   "bothRefuse": 62,
   "buckets": {
-    "explained": 360,
-    "same": 389,
+    "explained": 361,
+    "same": 388,
   },
   "rules": {
     "../ above the root is a problem": 13,
     "/name reads the root everywhere": 10,
+    "a character is a Unicode code point": 1,
     "a field that does not exist is a problem": 35,
     "a result is a single value": 18,
     "a result that is not finite is an error": 13,
@@ -43,12 +44,13 @@ exports[`the 749 inventory expressions against the old evaluator should keep the
 {
   "bothRefuse": 69,
   "buckets": {
-    "explained": 473,
-    "same": 276,
+    "explained": 474,
+    "same": 275,
   },
   "rules": {
     "../ above the root is a problem": 4,
     "a bare name reads the current object only": 244,
+    "a character is a Unicode code point": 1,
     "a field that does not exist is a problem": 68,
     "a result is a single value": 4,
     "a result that is not finite is an error": 10,
@@ -74,11 +76,12 @@ exports[`the 749 inventory expressions against the old evaluator should keep the
 {
   "bothRefuse": 62,
   "buckets": {
-    "explained": 350,
-    "same": 399,
+    "explained": 351,
+    "same": 398,
   },
   "rules": {
     "../ above the root is a problem": 13,
+    "a character is a Unicode code point": 1,
     "a field that does not exist is a problem": 35,
     "a result is a single value": 18,
     "a result that is not finite is an error": 13,

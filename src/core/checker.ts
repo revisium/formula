@@ -16,7 +16,7 @@ import {
 import { binaryOperators, conditional, unaryOperators } from './operators';
 import { keyOf, placeOf } from './places';
 import { itemsAlong, type Evaluator, type Walk } from './program';
-import type { Operation, Parameter } from './signature';
+import type { Operation, Parameter, Signature } from './signature';
 import {
   isScalar,
   nameOfKind,
@@ -46,7 +46,7 @@ interface Arm {
  * problem is `undefined`: the problem is noted, the rest of the formula is checked still.
  */
 export class Checker {
-  readonly problems: Failure[] = [];
+  private readonly found: Failure[] = [];
 
   constructor(
     private readonly tree: FormulaTree,
@@ -57,6 +57,11 @@ export class Checker {
   check(): CheckedFormula | undefined {
     const formula = this.expression(this.tree.root);
     return formula && this.noting(formula.node, () => this.finish(formula));
+  }
+
+  /** In the order of the text. */
+  get problems(): readonly Failure[] {
+    return [...this.found].sort((a, b) => a.offset - b.offset);
   }
 
   private finish(formula: Expression): CheckedFormula {
@@ -85,7 +90,7 @@ export class Checker {
       if (failure.isFatal) {
         throw failure;
       }
-      this.problems.push(failure);
+      this.found.push(failure);
       return undefined;
     }
   }
@@ -229,22 +234,11 @@ export class Checker {
       return undefined;
     }
     const { signature, type, isNullable } = matchCall(definition, given);
-    const [firstOf, ...others] = given.map((argument, index) =>
-      this.argumentOf(parameterAt(signature, index), argument),
-    ) as [Evaluator, ...Evaluator[]];
-    const evaluate: Evaluator = (evaluation) =>
-      signature.evaluate(evaluation, firstOf(evaluation), others);
+    const evaluators = given.map((argument, index) =>
+      argumentOf(parameterAt(signature, index), argument),
+    );
+    const evaluate = applying(signature, evaluators);
     return { ...this.starting(node, type, evaluate), isNullable };
-  }
-
-  private argumentOf({ isList }: Parameter, argument: Expression): Evaluator {
-    if (!isList) {
-      return argument.program.build();
-    }
-    const { walk, program } = argument.walk
-      ? argument
-      : everyItemOf(argument, argument.node, argument.span);
-    return itemsAlong(walk as Walk, program.build());
   }
 
   private unary(node: NodeOf<'UnaryOp'>, operand: Expression): Expression {
@@ -313,6 +307,26 @@ export class Checker {
     const { type, isNullable } = matchCall(conditional, given);
     return { ...this.starting(node, type, evaluate), isNullable };
   }
+}
+
+function argumentOf({ isList }: Parameter, argument: Expression): Evaluator {
+  if (!isList) {
+    return argument.program.build();
+  }
+  const { walk, program } = argument.walk
+    ? argument
+    : everyItemOf(argument, argument.node, argument.span);
+  return itemsAlong(walk as Walk, program.build());
+}
+
+/** Apart from the checker, which an evaluator must not keep in memory with a row it has seen. */
+function applying(
+  signature: Signature,
+  evaluators: readonly Evaluator[],
+): Evaluator {
+  const [firstOf, ...others] = evaluators as [Evaluator, ...Evaluator[]];
+  return (evaluation) =>
+    signature.evaluate(evaluation, firstOf(evaluation), others);
 }
 
 function withoutMinusZero(value: unknown): unknown {

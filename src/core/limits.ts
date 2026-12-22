@@ -7,7 +7,7 @@ export interface FormulaLimits {
   /** Brackets, call arguments and ternaries open around one place. */
   readonly nestingDepth: number;
   readonly treeNodes: number;
-  /** Characters of any text a formula produces. */
+  /** Unicode characters of any text a formula produces. */
   readonly stringLength: number;
   /** Steps: a node visited, an item read, 64 characters read or 16 built; slow ones count more. */
   readonly work: number;
@@ -28,7 +28,7 @@ export const defaultLimits: FormulaLimits = Object.freeze({
   stringLength: 1_000_000,
   work: 1_000_000,
   cachedFormulas: 1_000,
-  cachedSource: 2_000_000,
+  cachedSource: 400_000,
 });
 
 const HIGHEST: Partial<FormulaLimits> = { nestingDepth: MAX_BRACKET_NESTING };
@@ -100,6 +100,10 @@ export class Budget {
     this.remaining = limits.work;
   }
 
+  get spent(): number {
+    return this.limits.work - this.remaining;
+  }
+
   spend(steps: number): void {
     this.remaining -= steps;
     if (this.remaining < 0) {
@@ -111,11 +115,8 @@ export class Budget {
     this.spend(Math.floor(characters / CHARACTERS_READ_IN_STEP));
   }
 
-  /** To be asked before the text is built. */
-  allowText(length: number): void {
-    if (length > this.limits.stringLength) {
-      throw limitFailure('stringLength', this.limits);
-    }
-    this.spend(Math.floor(length / CHARACTERS_BUILT_IN_STEP));
+  /** For what looks at characters one by one, or builds a text of them. */
+  spendOnCharacters(characters: number): void {
+    this.spend(Math.floor(characters / CHARACTERS_BUILT_IN_STEP));
   }
 }
