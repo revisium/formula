@@ -21,7 +21,7 @@ npm install @revisium/formula
 ```ts
 import { compile, fieldTypes, jsonValues } from '@revisium/formula';
 
-const types = fieldTypes({ price: 'number', quantity: 'number', discount: 'number?' });
+const types = fieldTypes({ price: 'number', quantity: 'integer', discount: 'number?' });
 const compiled = compile('price * quantity * (1 - coalesce(discount, 0))', types, {
   result: 'number',
 });
@@ -43,12 +43,13 @@ const totals = rows.map((rootData) => formula.evaluate(jsonValues({ rootData }))
 | --- | --- |
 | `compile(source, types, options?)` | Reads and checks a formula, for any number of rows |
 | `run(source, data, options?)` | Computes a formula over plain data in one call, with the types taken from the data |
-| `parse`, `check`, `evaluate` | The stages `compile` consists of |
-| `fieldTypes(fields, currentPath?)`, `jsonValues(context)` | Types and values from plain data; any object with `typeOf` or `read` will do instead |
-| `dependencies(tree, currentPath?)` | What a formula reads: origin, steps, path, place in the text |
-| `matchesPath(path, place)`, `pathText(steps)` | Compare and write the paths of reads |
-| `rename(tree, { field, moves }, options?)` | The formula after fields were renamed or moved |
-| `print(tree)` | The text of a formula |
+| `parse(source)`, `check(tree, types)` | The two stages `compile` consists of |
+| `fieldTypes(fields, field?)`, `jsonValues({ rootData, field? })` | Types and values from plain data; any object with `typeOf` or `read` will do instead. `field` tells where the formula is: `orders[0].total` |
+| `failedRead(origin?)` | Stands in the data for a value that is itself an error: the formula fails with `upstream` |
+| `dependencies(tree, field?)` | What a formula reads: origin, steps, path, place in the text |
+| `pathText(steps)` | The text of a path |
+| `rename(tree, { field, moves }, options?)` | The formula after fields were renamed or moved; the rest of its text stays |
+| `print(tree)` | The formula in the canonical form |
 | `buildDependencyGraph`, `detectCircularDependencies`, `getTopologicalOrder` | Order the fields that depend on each other |
 | `formulaFunctions`, `defaultLimits` | The function table and the limits |
 | `power`, `naturalExp`, `naturalLog`, `decimalLog` | The arithmetic that is the same on every runtime |
@@ -61,118 +62,142 @@ Every example is computed over this row:
 
 ```json
 {
-  "price": 100,
-  "quantity": 3,
+  "title": "Lamp",
+  "price": 12.5,
+  "qty": 3,
   "stock": 0,
-  "name": "Ann",
   "note": null,
   "active": true,
+  "currency": "EUR",
   "unit-price": 5,
-  "size": {"width":2},
+  "owner": {"name":"Ann Lee","first name":"Ann"},
   "tags": ["new","sale"],
   "scores": [3,5],
-  "items": [{"price":10,"quantity":2},{"price":20,"quantity":1}],
-  "rates": {"usd":1,"eur":2}
+  "items": [{"sku":"A1","price":10,"qty":2,"gift":false},{"sku":"B2","price":20,"qty":1,"gift":true}],
+  "rates": {"EUR":1.5,"USD":1}
 }
 ```
 
-### Kinds of values
+### Values
 
-A value is a number, text, true/false, a list or an object. Kinds are never converted silently: `tonumber`, `tostring` and `toboolean` do it in the open. A formula gives a single value, never a list or an object.
-
-| Formula | Gives |
-| --- | --- |
-| `price * quantity` | `300` |
-| `price * name` | `type-mismatch` |
-| `name == 5` | `type-mismatch` |
-| `tags` | `not-scalar` |
-
-### Joining text
-
-`+` joins when either side is text; numbers and true/false are written as text there.
+A formula computes one value from the row it belongs to: a whole number `12`, a number `1.5` or `1e-7`, text in `"…"` or `'…'`, `true` or `false`, or null. Nothing converts, except a value placed in a text; `number(text)` converts back.
 
 | Formula | Gives |
 | --- | --- |
-| `name + " x" + quantity` | `"Ann x3"` |
-| `price + quantity + " in all"` | `"103 in all"` |
+| `price * qty` | `37.5` |
+| `price * title` | `type-mismatch` |
+| `title == 5` | `type-mismatch` |
+| `number("2.5") * 2` | `5` |
 
-### Empty gives empty
+### Text
 
-A computation with an empty value (`null`) gives an empty value. `coalesce`, `isnull` and `== null` are the ways out. Functions of lists skip empty items.
-
-| Formula | Gives |
-| --- | --- |
-| `note + "!"` | `null` |
-| `coalesce(note, "none")` | `"none"` |
-| `note == null` | `true` |
-
-### Problems and errors
-
-What is wrong is returned, never thrown: a reason code, a message for the author and the offset in the text. Reasons such as `syntax`, `unknown-field`, `unknown-function`, `arity` and `type-mismatch` are found before any row is read; `division-by-zero`, `non-finite`, `invalid-value` and `limit` depend on the row.
+A text may hold values in braces, and any formula may stand there. This is the only way to join text. Literal braces are `\{` and `\}`; the other escapes are `\"`, `\'`, `\\`, `\n`, `\t`, `\r` and `\u{1F600}`.
 
 | Formula | Gives |
 | --- | --- |
-| `price * colour` | `unknown-field` |
-| `price / stock` | `division-by-zero` |
-| `round(price` | `syntax` |
+| `"{title}: {price * qty}"` | `"Lamp: 37.5"` |
+| `"{upper(title)} \{{qty}\}"` | `"LAMP {3}"` |
+| `title + "!"` | `type-mismatch` |
 
-### Fields and paths
+### Fields
 
-A bare name reads the object the formula belongs to. A name that is not a plain word is quoted in brackets. An index counts from 0, a negative one from the end.
+`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks.
 
 | Formula | Gives |
 | --- | --- |
-| `size.width` | `2` |
-| `["unit-price"] * 2` | `10` |
-| `items[0].price` | `10` |
-| `items[-1].price` | `20` |
+| `owner.name` | `"Ann Lee"` |
+| `` `unit-price` * 2 `` | `10` |
+| `` owner.`first name` `` | `"Ann"` |
+| `colour` | `unknown-field` |
 
 ### Lists and dictionaries
 
-`[*]` goes through every item of a list and `{*}` through every value of a dictionary. Operators work item by item along one list; a function takes the whole.
+`items[0]` is the first item, `items[-1]` the last one. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key. A missing item or key is null.
 
 | Formula | Gives |
 | --- | --- |
-| `sum(items[*].price)` | `30` |
-| `max(items[*].price * 2)` | `40` |
-| `sum(rates{*})` | `3` |
+| `items[-1].price` | `20` |
+| `rates[currency]` | `1.5` |
+| `items[5].price` | `null` |
 
-### Formulas inside a list
+### Each item
 
-`/name` reads from the root and `../name` from the enclosing object. `#index`, `#length`, `#first` and `#last` tell the position; `@prev` and `@next` are the neighbours, empty at the ends. `parent.` before a token goes one list out, `root.` to the outermost one.
-
-In `items[1]`:
+An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list.
 
 | Formula | Gives |
 | --- | --- |
-| `price * /quantity` | `60` |
-| `price * ../quantity` | `60` |
-| `#index + 1` | `2` |
-| `#first ? price : @prev.price + price` | `30` |
+| `sum(items[*].price * items[*].qty)` | `40` |
+| `sum(if(items[*].gift, 0, items[*].price))` | `10` |
+| `join("{items[*].sku} ×{items[*].qty}", ", ")` | `"A1 ×2, B2 ×1"` |
+| `max(rates[*])` | `1.5` |
+| `tags[*]` | `not-scalar` |
+| `sum(items[*].price * scores[*])` | `mixed-lists` |
+
+### Where the formula is
+
+`@row.x` reads a field of the whole row and `@parent.x` one of the object a level up; lists and dictionaries are not levels. Inside a list, `@index` counts from 0, `@count` is the size, `@prev` and `@next` are the neighbours, null at the ends. Inside a dictionary there is `@key`. `@outer.@index` asks the same about the next list out.
+
+In `items[1].total`:
+
+| Formula | Gives |
+| --- | --- |
+| `price * @row.qty` | `60` |
+| `price * @parent.qty` | `60` |
+| `"{@index + 1} of {@count}"` | `"2 of 2"` |
+| `if(@index == 0, price, price - @prev.price)` | `10` |
 | `@next.price` | `null` |
+
+### Operators
+
+Loosest first: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=`; `+` `-`; `*` `/` `%`; the minus sign; `^`. Where people disagree about the order, parentheses are asked for.
+
+| Formula | Gives |
+| --- | --- |
+| `active and not (stock > 0)` | `true` |
+| `-7 % 3` | `2` |
+| `-2 ^ 2` | `syntax` |
+| `(-2) ^ 2` | `4` |
+
+### Null
+
+A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.
+
+| Formula | Gives |
+| --- | --- |
+| `"{note}!"` | `null` |
+| `coalesce(note, "none")` | `"none"` |
+| `isnull(note)` | `true` |
+| `note == null` | `type-mismatch` |
+
+### Problems and errors
+
+What is wrong is returned, never thrown: a reason code, a message that quotes the fragment and says what to write, and the offset in the text. Problems are found before any row is read; errors such as `division-by-zero` depend on the row, and `if` guards against them.
+
+| Formula | Gives |
+| --- | --- |
+| `round(price` | `syntax` |
+| `price / stock` | `division-by-zero` |
+| `if(stock == 0, 0, price / stock)` | `0` |
 
 ### Functions
 
-40 functions, described in the [specification](./SPEC.md#functions):
+29 functions, described in the [specification](./SPEC.md#functions):
 
-- Text: `concat`, `upper`, `lower`, `trim`, `left`, `right`, `replace`, `replaceall`, `join`, `contains`, `startswith`, `endswith`, `length`
-- Numbers: `round`, `floor`, `ceil`, `abs`, `sign`, `sqrt`, `pow`, `exp`, `log`, `log10`, `min`, `max`
-- Logic: `and`, `or`, `not`
-- Lists: `includes`, `sum`, `avg`, `count`, `first`, `last`
-- Conversion: `tostring`, `tonumber`, `toboolean`
-- Choice: `if`, `coalesce`, `isnull`
+- Choice: `if`, `isnull`, `coalesce`
+- Numbers: `round`, `floor`, `ceil`, `abs`, `sqrt`, `exp`, `ln`, `log10`, `min`, `max`
+- Text: `length`, `upper`, `lower`, `trim`, `substring`, `replace`, `contains`, `startswith`, `endswith`
+- Lists: `sum`, `avg`, `count`, `join`, `includes`, `keys`
+- Conversion: `number`
 
 ## Limits
 
 | Limit | Default | What it bounds |
 | --- | --- | --- |
 | `sourceLength` | 10,000 | Characters of a formula |
-| `nestingDepth` | 64 | Brackets, calls and choices inside one another |
+| `nestingDepth` | 64 | Parentheses, brackets, calls, placeholders and prefix operators inside one another |
 | `treeNodes` | 5,000 | Parts of a formula |
 | `stringLength` | 1,000,000 | Characters of any text produced |
 | `work` | 1,000,000 | Steps of one check or evaluation, about one for a value read |
-| `cachedFormulas` | 1,000 | Formulas `run` remembers |
-| `cachedSource` | 400,000 | Characters of source text `run` remembers |
 
 Any of them is changed by a call: `run(source, data, { limits: { work: 10_000 } })`. A formula over a
 limit is refused with the reason `limit`. A dictionary is listed by the runtime before its keys are

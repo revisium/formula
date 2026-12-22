@@ -4,25 +4,22 @@ import type { FormulaSpec } from './docs/formula-spec-type';
 export type * from './docs/formula-spec-type';
 
 export const formulaSpec: FormulaSpec = {
-  version: '2.0',
+  version: '1',
   description:
     'Formulas of computed fields: an expression reads other fields of its row and gives one value.',
   syntax: {
     fieldReferences: [
-      'A field: price, size.width',
-      'A name that is not a plain word: ["unit-price"], size["max width"]',
+      'A field: price, owner.name',
+      'A name that is not a plain word: `unit-price`, owner.`first name`',
       'An item of a list: items[0].price, items[-1].price for the last one',
-      'Every item of a list: items[*].price',
-      'Every value of a dictionary: rates{*}',
-      'From the root: /quantity',
-      'From the enclosing object: ../quantity, ../../quantity',
-      'The position in a list: #index, #length, #first, #last, #parent.index, #root.index',
-      'The neighbours in a list: @prev.price, @next.price, @parent.prev.price',
+      'Every item of a list, inside an aggregate: items[*].price',
+      'An entry of a dictionary: rates["USD"], rates[currency]',
+      'Every value of a dictionary, inside an aggregate: rates[*]',
     ],
     arithmeticOperators: [
       {
         operator: '+',
-        description: 'Adds numbers; joins text when either side is text',
+        description: 'Adds numbers; text is joined by a template: `"{a} {b}"`',
       },
       {
         operator: '-',
@@ -34,258 +31,177 @@ export const formulaSpec: FormulaSpec = {
       },
       {
         operator: '/',
-        description: 'Divides',
+        description: 'Divides; always gives a number, never a whole one',
       },
       {
         operator: '%',
-        description: 'The remainder',
+        description: 'The remainder, with the sign of the divisor',
       },
       {
         operator: '^',
-        description: 'Raises to a power, from the right',
+        description: 'Raises to a power; two in a row need parentheses',
       },
     ],
     comparisonOperators: [
       {
         operator: '==',
-        description: 'Equal: values of one kind, or anything with `null`',
+        description: 'Equal: two values of one kind',
       },
       {
         operator: '!=',
         description: 'Not equal',
       },
       {
-        operator: '>',
-        description: 'Greater: two numbers or two texts',
-      },
-      {
         operator: '<',
-        description: 'Less',
-      },
-      {
-        operator: '>=',
-        description: 'Greater or equal',
+        description: 'Less: two numbers or two texts',
       },
       {
         operator: '<=',
         description: 'Less or equal',
       },
+      {
+        operator: '>',
+        description: 'Greater',
+      },
+      {
+        operator: '>=',
+        description: 'Greater or equal',
+      },
     ],
     logicalOperators: [
       {
-        operator: '&&',
-        description: 'And',
+        operator: 'and',
+        description: 'Whether all are true',
       },
       {
-        operator: '||',
-        description: 'Or',
+        operator: 'or',
+        description: 'Whether any is true',
       },
       {
-        operator: '!',
-        description: 'Not',
+        operator: 'not',
+        description: 'The opposite',
       },
     ],
-    other: [
-      'Brackets: (a + b) * c',
-      'Choice: condition ? a : b',
-      'Text: "double" or \'single\' quotes, \\ before a quote inside',
-      'Literals: 1, 0.5, true, false, null',
+    texts: [
+      '"double" or \'single\' quotes',
+      'Values in braces: "{title}: {price * qty}"',
+      'Escapes: \\{ \\} \\" \\\' \\\\ \\n \\t \\r \\u{1F600}',
+    ],
+    contextWords: [
+      {
+        operator: '@row',
+        description: 'The whole row',
+      },
+      {
+        operator: '@parent',
+        description:
+          'The object one level up; repeated for more: `@parent.@parent.x`',
+      },
+      {
+        operator: '@index',
+        description: 'The position in the list, from 0',
+      },
+      {
+        operator: '@count',
+        description: 'The size of the list or dictionary',
+      },
+      {
+        operator: '@key',
+        description: 'The key in the dictionary',
+      },
+      {
+        operator: '@prev',
+        description: 'The item before, null for the first one',
+      },
+      {
+        operator: '@next',
+        description: 'The item after, null for the last one',
+      },
+      {
+        operator: '@outer',
+        description:
+          'Before the five words above: the same about the next list out',
+      },
+      {
+        operator: '@referrers',
+        description:
+          'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host reads them',
+      },
+    ],
+    precedence: [
+      'or',
+      'and',
+      'not',
+      '== != < <= > >=',
+      '+ -',
+      '* / %',
+      '- (sign)',
+      '^',
     ],
   },
   functions: {
-    string: [
+    choice: [
       {
-        name: 'concat',
-        signature: 'concat(value, ...)',
-        description: 'Joins values into one text',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'concat(name, " x", quantity)',
-            result: '"Ann x3"',
-          },
-        ],
-      },
-      {
-        name: 'upper',
-        signature: 'upper(text)',
-        description: 'Writes a text in upper case',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'upper(name)',
-            result: '"ANN"',
-          },
-        ],
-      },
-      {
-        name: 'lower',
-        signature: 'lower(text)',
-        description: 'Writes a text in lower case',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'lower(name)',
-            result: '"ann"',
-          },
-        ],
-      },
-      {
-        name: 'trim',
-        signature: 'trim(text)',
-        description: 'Removes the spaces around a text',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'trim("  a ")',
-            result: '"a"',
-          },
-        ],
-      },
-      {
-        name: 'left',
-        signature: 'left(text, number)',
-        description: 'The first characters of a text',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'left("formula", 4)',
-            result: '"form"',
-          },
-        ],
-      },
-      {
-        name: 'right',
-        signature: 'right(text, number)',
-        description: 'The last characters of a text',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'right("formula", 3)',
-            result: '"ula"',
-          },
-        ],
-      },
-      {
-        name: 'replace',
-        signature: 'replace(text, text, text)',
-        description: 'Replaces the first occurrence, taken literally',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'replace("a-b-c", "-", "+")',
-            result: '"a+b-c"',
-          },
-        ],
-      },
-      {
-        name: 'replaceall',
-        signature: 'replaceall(text, text, text)',
-        description: 'Replaces every occurrence, taken literally',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'replaceall("a-b-c", "-", "+")',
-            result: '"a+b+c"',
-          },
-        ],
-      },
-      {
-        name: 'join',
-        signature: 'join(list of text, text?)',
+        name: 'if',
+        signature: 'if(condition, then, …, else)',
         description:
-          'Joins the texts of a list, with `,` between them by default',
-        returnType: 'string',
-        empty: 'null when any argument is null',
+          'The value after the first condition that is true, or the last one',
+        returnType: 'the kind of the values',
+        empty: 'null when a condition reached or the value chosen is null',
         examples: [
           {
-            expression: 'join(tags, " | ")',
-            result: '"new | sale"',
+            expression: 'if(qty > 2, "many", "few")',
+            result: '"many"',
+          },
+          {
+            expression: 'if(qty > 5, "many", qty > 2, "some", "few")',
+            result: '"some"',
           },
         ],
       },
       {
-        name: 'contains',
-        signature: 'contains(text, text)',
-        description: 'Whether a text has another one inside',
+        name: 'isnull',
+        signature: 'isnull(x)',
+        description: 'Whether a value is missing',
         returnType: 'boolean',
-        empty: 'null when any argument is null',
+        empty: 'never null',
         examples: [
           {
-            expression: 'contains(name, "nn")',
+            expression: 'isnull(note)',
             result: 'true',
           },
         ],
       },
       {
-        name: 'startswith',
-        signature: 'startswith(text, text)',
-        description: 'Whether a text begins with another one',
-        returnType: 'boolean',
-        empty: 'null when any argument is null',
+        name: 'coalesce',
+        signature: 'coalesce(a, b, …)',
+        description: 'The first value that is not null',
+        returnType: 'the kind of the values',
+        empty: 'null when every argument is null',
         examples: [
           {
-            expression: 'startswith(name, "A")',
-            result: 'true',
-          },
-        ],
-      },
-      {
-        name: 'endswith',
-        signature: 'endswith(text, text)',
-        description: 'Whether a text ends with another one',
-        returnType: 'boolean',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'endswith(name, "A")',
-            result: 'false',
-          },
-        ],
-      },
-      {
-        name: 'length',
-        signature: 'length(text) or length(list of any)',
-        description:
-          'Counts the characters of a text or the items of a list, empty items too',
-        returnType: 'number',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'length(name)',
-            result: '3',
-          },
-          {
-            expression: 'length(items)',
-            result: '2',
+            expression: 'coalesce(note, title)',
+            result: '"Lamp"',
           },
         ],
       },
     ],
-    numeric: [
+    numbers: [
       {
         name: 'round',
-        signature: 'round(number, number?)',
+        signature: 'round(x) or round(x, digits)',
         description:
-          'Rounds to so many decimal digits, 0 by default; a half goes away from zero',
-        returnType: 'number',
+          'Rounds to a whole number, or to so many decimal digits; a half goes away from zero',
+        returnType: 'integer or number',
         empty: 'null when any argument is null',
         examples: [
           {
-            expression: 'round(1.005, 2)',
-            result: '1.01',
-          },
-          {
             expression: 'round(-2.5)',
             result: '-3',
+          },
+          {
+            expression: 'round(1.005, 2)',
+            result: '1.01',
           },
           {
             expression: 'round(1234, -2)',
@@ -295,9 +211,9 @@ export const formulaSpec: FormulaSpec = {
       },
       {
         name: 'floor',
-        signature: 'floor(number)',
+        signature: 'floor(x)',
         description: 'The whole number below',
-        returnType: 'number',
+        returnType: 'integer',
         empty: 'null when any argument is null',
         examples: [
           {
@@ -308,9 +224,9 @@ export const formulaSpec: FormulaSpec = {
       },
       {
         name: 'ceil',
-        signature: 'ceil(number)',
+        signature: 'ceil(x)',
         description: 'The whole number above',
-        returnType: 'number',
+        returnType: 'integer',
         empty: 'null when any argument is null',
         examples: [
           {
@@ -321,9 +237,9 @@ export const formulaSpec: FormulaSpec = {
       },
       {
         name: 'abs',
-        signature: 'abs(number)',
+        signature: 'abs(x)',
         description: 'The number without its sign',
-        returnType: 'number',
+        returnType: 'integer when all the numbers are, else number',
         empty: 'null when any argument is null',
         examples: [
           {
@@ -333,21 +249,8 @@ export const formulaSpec: FormulaSpec = {
         ],
       },
       {
-        name: 'sign',
-        signature: 'sign(number)',
-        description: '-1, 0 or 1',
-        returnType: 'number',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'sign(-5)',
-            result: '-1',
-          },
-        ],
-      },
-      {
         name: 'sqrt',
-        signature: 'sqrt(number)',
+        signature: 'sqrt(x)',
         description: 'The square root',
         returnType: 'number',
         empty: 'null when any argument is null',
@@ -363,21 +266,8 @@ export const formulaSpec: FormulaSpec = {
         ],
       },
       {
-        name: 'pow',
-        signature: 'pow(number, number)',
-        description: 'A power, the same as `^`',
-        returnType: 'number',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'pow(2, 10)',
-            result: '1024',
-          },
-        ],
-      },
-      {
         name: 'exp',
-        signature: 'exp(number)',
+        signature: 'exp(x)',
         description: 'The power of e',
         returnType: 'number',
         empty: 'null when any argument is null',
@@ -389,25 +279,25 @@ export const formulaSpec: FormulaSpec = {
         ],
       },
       {
-        name: 'log',
-        signature: 'log(number)',
+        name: 'ln',
+        signature: 'ln(x)',
         description: 'The natural logarithm',
         returnType: 'number',
         empty: 'null when any argument is null',
         examples: [
           {
-            expression: 'log(1)',
+            expression: 'ln(1)',
             result: '0',
           },
           {
-            expression: 'log(0)',
+            expression: 'ln(0)',
             result: 'non-finite',
           },
         ],
       },
       {
         name: 'log10',
-        signature: 'log10(number)',
+        signature: 'log10(x)',
         description: 'The decimal logarithm',
         returnType: 'number',
         empty: 'null when any argument is null',
@@ -420,253 +310,261 @@ export const formulaSpec: FormulaSpec = {
       },
       {
         name: 'min',
-        signature: 'min(list of number) or min(number, number, ...)',
-        description: 'The least of the numbers, or of the items of a list',
-        returnType: 'number',
+        signature: 'min(list) or min(a, b, …)',
+        description: 'The least of the items, or of the numbers given',
+        returnType: 'integer when all the numbers are, else number',
         empty:
-          'null when there is nothing to take; null when any argument is null',
+          'null items are skipped, null when there are no others or null when any argument is null',
         examples: [
           {
-            expression: 'min(price, quantity)',
+            expression: 'min(scores[*])',
             result: '3',
           },
           {
-            expression: 'min(scores)',
+            expression: 'min(price, qty)',
             result: '3',
           },
         ],
       },
       {
         name: 'max',
-        signature: 'max(list of number) or max(number, number, ...)',
-        description: 'The greatest of the numbers, or of the items of a list',
-        returnType: 'number',
+        signature: 'max(list) or max(a, b, …)',
+        description: 'The greatest of the items, or of the numbers given',
+        returnType: 'integer when all the numbers are, else number',
         empty:
-          'null when there is nothing to take; null when any argument is null',
+          'null items are skipped, null when there are no others or null when any argument is null',
         examples: [
-          {
-            expression: 'max(price, quantity)',
-            result: '100',
-          },
           {
             expression: 'max(items[*].price)',
             result: '20',
           },
+          {
+            expression: 'max(price, qty)',
+            result: '12.5',
+          },
         ],
       },
     ],
-    boolean: [
+    text: [
       {
-        name: 'and',
-        signature: 'and(boolean, ...)',
-        description: 'Whether all the values are true, the same as `&&`',
-        returnType: 'boolean',
-        empty: 'null when no value is false and any is null',
+        name: 'length',
+        signature: 'length(text)',
+        description: 'Counts the characters',
+        returnType: 'integer',
+        empty: 'null when any argument is null',
         examples: [
           {
-            expression: 'and(active, stock > 0)',
-            result: 'false',
+            expression: 'length(title)',
+            result: '4',
           },
         ],
       },
       {
-        name: 'or',
-        signature: 'or(boolean, ...)',
-        description: 'Whether any of the values is true, the same as `||`',
-        returnType: 'boolean',
-        empty: 'null when no value is true and any is null',
+        name: 'upper',
+        signature: 'upper(text)',
+        description: 'Writes in upper case',
+        returnType: 'text',
+        empty: 'null when any argument is null',
         examples: [
           {
-            expression: 'or(active, stock > 0)',
+            expression: 'upper(title)',
+            result: '"LAMP"',
+          },
+        ],
+      },
+      {
+        name: 'lower',
+        signature: 'lower(text)',
+        description: 'Writes in lower case',
+        returnType: 'text',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'lower(title)',
+            result: '"lamp"',
+          },
+        ],
+      },
+      {
+        name: 'trim',
+        signature: 'trim(text)',
+        description: 'Removes the spaces around',
+        returnType: 'text',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'trim("  a ")',
+            result: '"a"',
+          },
+        ],
+      },
+      {
+        name: 'substring',
+        signature: 'substring(text, start, n)',
+        description:
+          'So many characters from a position; a negative position counts from the end',
+        returnType: 'text',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'substring(title, 0, 2)',
+            result: '"La"',
+          },
+          {
+            expression: 'substring(title, -2, 2)',
+            result: '"mp"',
+          },
+        ],
+      },
+      {
+        name: 'replace',
+        signature: 'replace(text, find, with)',
+        description: 'Replaces every occurrence, taken literally',
+        returnType: 'text',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'replace("a-b-c", "-", "+")',
+            result: '"a+b+c"',
+          },
+        ],
+      },
+      {
+        name: 'contains',
+        signature: 'contains(text, part)',
+        description: 'Whether a text has another one inside',
+        returnType: 'boolean',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'contains(title, "am")',
             result: 'true',
           },
         ],
       },
       {
-        name: 'not',
-        signature: 'not(boolean)',
-        description: 'The opposite, the same as `!`',
+        name: 'startswith',
+        signature: 'startswith(text, part)',
+        description: 'Whether a text begins with another one',
         returnType: 'boolean',
         empty: 'null when any argument is null',
         examples: [
           {
-            expression: 'not(active)',
+            expression: 'startswith(title, "La")',
+            result: 'true',
+          },
+        ],
+      },
+      {
+        name: 'endswith',
+        signature: 'endswith(text, part)',
+        description: 'Whether a text ends with another one',
+        returnType: 'boolean',
+        empty: 'null when any argument is null',
+        examples: [
+          {
+            expression: 'endswith(title, "La")',
             result: 'false',
           },
         ],
       },
     ],
-    array: [
-      {
-        name: 'includes',
-        signature: 'includes(list of any, any)',
-        description: 'Whether a list has the value among its items',
-        returnType: 'boolean',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'includes(tags, "sale")',
-            result: 'true',
-          },
-        ],
-      },
+    lists: [
       {
         name: 'sum',
-        signature: 'sum(list of number)',
-        description:
-          'Adds the items up, empty ones skipped; 0 for an empty list',
-        returnType: 'number',
-        empty: 'null when any argument is null',
+        signature: 'sum(list)',
+        description: 'Adds the items',
+        returnType: 'integer when all the numbers are, else number',
+        empty: 'null items are skipped',
         examples: [
           {
-            expression: 'sum(scores)',
-            result: '8',
-          },
-          {
-            expression: 'sum(items[*].price * items[*].quantity)',
-            result: '40',
+            expression: 'sum(items[*].price)',
+            result: '30',
           },
         ],
       },
       {
         name: 'avg',
-        signature: 'avg(list of number)',
-        description: 'The average of the items, empty ones skipped',
+        signature: 'avg(list)',
+        description: 'The mean of the items',
         returnType: 'number',
-        empty: 'null when there is nothing to take',
+        empty: 'null items are skipped, null when there are no others',
         examples: [
           {
-            expression: 'avg(scores)',
+            expression: 'avg(scores[*])',
             result: '4',
           },
         ],
       },
       {
         name: 'count',
-        signature: 'count(list of any)',
-        description: 'How many items are not empty',
-        returnType: 'number',
-        empty: 'null when any argument is null',
+        signature: 'count(list)',
+        description: 'Counts the items that are not null',
+        returnType: 'integer',
+        empty: 'null items are skipped',
         examples: [
           {
-            expression: 'count(tags)',
+            expression: 'count(items[*])',
             result: '2',
           },
         ],
       },
       {
-        name: 'first',
-        signature: 'first(list of any)',
-        description: 'The first item',
-        returnType: 'any',
-        empty: 'null when there is nothing to take',
+        name: 'join',
+        signature: 'join(list, separator)',
+        description: 'Joins the texts of the items, the separator between them',
+        returnType: 'text',
+        empty: 'null items are skipped, null when the other argument is null',
         examples: [
           {
-            expression: 'first(items).price',
-            result: '10',
+            expression: 'join(tags[*], ", ")',
+            result: '"new, sale"',
           },
         ],
       },
       {
-        name: 'last',
-        signature: 'last(list of any)',
-        description: 'The last item',
-        returnType: 'any',
-        empty: 'null when there is nothing to take',
+        name: 'includes',
+        signature: 'includes(list, value)',
+        description: 'Whether any item equals the value',
+        returnType: 'boolean',
+        empty: 'null items are skipped, null when the other argument is null',
         examples: [
           {
-            expression: 'last(tags)',
-            result: '"sale"',
+            expression: 'includes(tags[*], "sale")',
+            result: 'true',
+          },
+        ],
+      },
+      {
+        name: 'keys',
+        signature: 'keys(dictionary)',
+        description:
+          'The keys of a dictionary, in the order of their characters',
+        returnType: 'text',
+        empty: 'never null',
+        examples: [
+          {
+            expression: 'join(keys(rates), " ")',
+            result: '"EUR USD"',
           },
         ],
       },
     ],
     conversion: [
       {
-        name: 'tostring',
-        signature: 'tostring(value)',
-        description: 'Writes a value as text',
-        returnType: 'string',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'tostring(price)',
-            result: '"100"',
-          },
-        ],
-      },
-      {
-        name: 'tonumber',
-        signature: 'tonumber(text)',
-        description: 'Reads a number written as text',
+        name: 'number',
+        signature: 'number(text)',
+        description: 'Reads a number written like `-12.5` or `1e3`',
         returnType: 'number',
         empty: 'null when any argument is null',
         examples: [
           {
-            expression: 'tonumber("1.5")',
-            result: '1.5',
+            expression: 'number("-12.5")',
+            result: '-12.5',
           },
           {
-            expression: 'tonumber("abc")',
+            expression: 'number("abc")',
             result: 'invalid-value',
-          },
-        ],
-      },
-      {
-        name: 'toboolean',
-        signature: 'toboolean(text)',
-        description: 'Reads the text `true` or `false`',
-        returnType: 'boolean',
-        empty: 'null when any argument is null',
-        examples: [
-          {
-            expression: 'toboolean("false")',
-            result: 'false',
-          },
-          {
-            expression: 'toboolean("yes")',
-            result: 'invalid-value',
-          },
-        ],
-      },
-    ],
-    conditional: [
-      {
-        name: 'if',
-        signature: 'if(boolean, any, any)',
-        description: 'Chooses one of two values, the same as `? :`',
-        returnType: 'any',
-        empty: 'null when the condition or the chosen value is null',
-        examples: [
-          {
-            expression: 'if(stock > 0, "in stock", "sold out")',
-            result: '"sold out"',
-          },
-        ],
-      },
-      {
-        name: 'coalesce',
-        signature: 'coalesce(any, ...)',
-        description: 'The first value that is not empty',
-        returnType: 'any',
-        empty: 'null when every argument is null',
-        examples: [
-          {
-            expression: 'coalesce(note, "none")',
-            result: '"none"',
-          },
-        ],
-      },
-      {
-        name: 'isnull',
-        signature: 'isnull(any)',
-        description: 'Whether the value is empty',
-        returnType: 'boolean',
-        empty: 'never null',
-        examples: [
-          {
-            expression: 'isnull(note)',
-            result: 'true',
           },
         ],
       },
@@ -674,143 +572,140 @@ export const formulaSpec: FormulaSpec = {
   },
   features: [
     {
-      name: 'kinds',
+      name: 'values',
       description:
-        'A value is a number, text, true/false, a list or an object. Kinds are never converted silently: `tonumber`, `tostring` and `toboolean` do it in the open. A formula gives a single value, never a list or an object.',
+        'A formula computes one value from the row it belongs to: a whole number `12`, a number `1.5` or `1e-7`, text in `"…"` or `\'…\'`, `true` or `false`, or null. Nothing converts, except a value placed in a text; `number(text)` converts back.',
       examples: [
         {
-          expression: 'price * quantity',
-          result: '300',
+          expression: 'price * qty',
+          result: '37.5',
         },
         {
-          expression: 'price * name',
+          expression: 'price * title',
           result: 'type-mismatch',
         },
         {
-          expression: 'name == 5',
+          expression: 'title == 5',
           result: 'type-mismatch',
         },
         {
-          expression: 'tags',
-          result: 'not-scalar',
+          expression: 'number("2.5") * 2',
+          result: '5',
         },
       ],
     },
     {
       name: 'text',
       description:
-        '`+` joins when either side is text; numbers and true/false are written as text there.',
+        'A text may hold values in braces, and any formula may stand there. This is the only way to join text. Literal braces are `\\{` and `\\}`; the other escapes are `\\"`, `\\\'`, `\\\\`, `\\n`, `\\t`, `\\r` and `\\u{1F600}`.',
       examples: [
         {
-          expression: 'name + " x" + quantity',
-          result: '"Ann x3"',
+          expression: '"{title}: {price * qty}"',
+          result: '"Lamp: 37.5"',
         },
         {
-          expression: 'price + quantity + " in all"',
-          result: '"103 in all"',
+          expression: '"{upper(title)} \\{{qty}\\}"',
+          result: '"LAMP {3}"',
+        },
+        {
+          expression: 'title + "!"',
+          result: 'type-mismatch',
         },
       ],
     },
     {
-      name: 'empty_values',
+      name: 'fields',
       description:
-        'A computation with an empty value (`null`) gives an empty value. `coalesce`, `isnull` and `== null` are the ways out. Functions of lists skip empty items.',
+        '`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks.',
       examples: [
         {
-          expression: 'note + "!"',
-          result: 'null',
+          expression: 'owner.name',
+          result: '"Ann Lee"',
         },
         {
-          expression: 'coalesce(note, "none")',
-          result: '"none"',
+          expression: '`unit-price` * 2',
+          result: '10',
         },
         {
-          expression: 'note == null',
-          result: 'true',
+          expression: 'owner.`first name`',
+          result: '"Ann"',
         },
-      ],
-    },
-    {
-      name: 'problems',
-      description:
-        'What is wrong is returned, never thrown: a reason code, a message for the author and the offset in the text. Reasons such as `syntax`, `unknown-field`, `unknown-function`, `arity` and `type-mismatch` are found before any row is read; `division-by-zero`, `non-finite`, `invalid-value` and `limit` depend on the row.',
-      examples: [
         {
-          expression: 'price * colour',
+          expression: 'colour',
           result: 'unknown-field',
-        },
-        {
-          expression: 'price / stock',
-          result: 'division-by-zero',
-        },
-        {
-          expression: 'round(price',
-          result: 'syntax',
-        },
-      ],
-    },
-    {
-      name: 'paths',
-      description:
-        'A bare name reads the object the formula belongs to. A name that is not a plain word is quoted in brackets. An index counts from 0, a negative one from the end.',
-      examples: [
-        {
-          expression: 'size.width',
-          result: '2',
-        },
-        {
-          expression: '["unit-price"] * 2',
-          result: '10',
-        },
-        {
-          expression: 'items[0].price',
-          result: '10',
-        },
-        {
-          expression: 'items[-1].price',
-          result: '20',
         },
       ],
     },
     {
       name: 'collections',
       description:
-        '`[*]` goes through every item of a list and `{*}` through every value of a dictionary. Operators work item by item along one list; a function takes the whole.',
+        '`items[0]` is the first item, `items[-1]` the last one. `rates["USD"]` or `rates[currency]` is the entry of a dictionary with that key. A missing item or key is null.',
       examples: [
         {
-          expression: 'sum(items[*].price)',
-          result: '30',
+          expression: 'items[-1].price',
+          result: '20',
         },
         {
-          expression: 'max(items[*].price * 2)',
-          result: '40',
+          expression: 'rates[currency]',
+          result: '1.5',
         },
         {
-          expression: 'sum(rates{*})',
-          result: '3',
+          expression: 'items[5].price',
+          result: 'null',
         },
       ],
     },
     {
-      name: 'list_context',
+      name: 'each_item',
       description:
-        '`/name` reads from the root and `../name` from the enclosing object. `#index`, `#length`, `#first` and `#last` tell the position; `@prev` and `@next` are the neighbours, empty at the ends. `parent.` before a token goes one list out, `root.` to the outermost one.',
+        'An expression that reads `[*]` is computed for each item, and an aggregate folds the results into one value. All `[*]` in one such expression must walk the same list.',
       examples: [
         {
-          expression: 'price * /quantity',
+          expression: 'sum(items[*].price * items[*].qty)',
+          result: '40',
+        },
+        {
+          expression: 'sum(if(items[*].gift, 0, items[*].price))',
+          result: '10',
+        },
+        {
+          expression: 'join("{items[*].sku} ×{items[*].qty}", ", ")',
+          result: '"A1 ×2, B2 ×1"',
+        },
+        {
+          expression: 'max(rates[*])',
+          result: '1.5',
+        },
+        {
+          expression: 'tags[*]',
+          result: 'not-scalar',
+        },
+        {
+          expression: 'sum(items[*].price * scores[*])',
+          result: 'mixed-lists',
+        },
+      ],
+    },
+    {
+      name: 'place',
+      description:
+        '`@row.x` reads a field of the whole row and `@parent.x` one of the object a level up; lists and dictionaries are not levels. Inside a list, `@index` counts from 0, `@count` is the size, `@prev` and `@next` are the neighbours, null at the ends. Inside a dictionary there is `@key`. `@outer.@index` asks the same about the next list out.',
+      examples: [
+        {
+          expression: 'price * @row.qty',
           result: '60',
         },
         {
-          expression: 'price * ../quantity',
+          expression: 'price * @parent.qty',
           result: '60',
         },
         {
-          expression: '#index + 1',
-          result: '2',
+          expression: '"{@index + 1} of {@count}"',
+          result: '"2 of 2"',
         },
         {
-          expression: '#first ? price : @prev.price + price',
-          result: '30',
+          expression: 'if(@index == 0, price, price - @prev.price)',
+          result: '10',
         },
         {
           expression: '@next.price',
@@ -818,47 +713,118 @@ export const formulaSpec: FormulaSpec = {
         },
       ],
     },
+    {
+      name: 'operators',
+      description:
+        'Loosest first: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=`; `+` `-`; `*` `/` `%`; the minus sign; `^`. Where people disagree about the order, parentheses are asked for.',
+      examples: [
+        {
+          expression: 'active and not (stock > 0)',
+          result: 'true',
+        },
+        {
+          expression: '-7 % 3',
+          result: '2',
+        },
+        {
+          expression: '-2 ^ 2',
+          result: 'syntax',
+        },
+        {
+          expression: '(-2) ^ 2',
+          result: '4',
+        },
+      ],
+    },
+    {
+      name: 'null_values',
+      description:
+        'A missing or null value makes the result null. `isnull(x)` tests for it, `coalesce(x, y, …)` replaces it. `false and x` is false and `true or x` is true whatever `x` is. Aggregates skip null items; of no items `sum` and `count` are 0, `join` is an empty text and the others are null.',
+      examples: [
+        {
+          expression: '"{note}!"',
+          result: 'null',
+        },
+        {
+          expression: 'coalesce(note, "none")',
+          result: '"none"',
+        },
+        {
+          expression: 'isnull(note)',
+          result: 'true',
+        },
+        {
+          expression: 'note == null',
+          result: 'type-mismatch',
+        },
+      ],
+    },
+    {
+      name: 'problems',
+      description:
+        'What is wrong is returned, never thrown: a reason code, a message that quotes the fragment and says what to write, and the offset in the text. Problems are found before any row is read; errors such as `division-by-zero` depend on the row, and `if` guards against them.',
+      examples: [
+        {
+          expression: 'round(price',
+          result: 'syntax',
+        },
+        {
+          expression: 'price / stock',
+          result: 'division-by-zero',
+        },
+        {
+          expression: 'if(stock == 0, 0, price / stock)',
+          result: '0',
+        },
+      ],
+    },
   ],
   schemaUsage: {
     structure:
       '{ "x-formula": { "version": 1, "expression": "..." }, "readOnly": true }',
-    fieldTypes: ['string', 'number', 'boolean'],
+    fieldTypes: ['string', 'number', 'integer', 'boolean'],
     rules: [
-      'Add x-formula to string, number or boolean fields',
+      'Add x-formula to string, number, integer or boolean fields',
       'A field with x-formula is computed, so it must be readOnly: true',
-      'The formula must give the kind of its field',
+      'The formula must give the kind of its field; a whole number fits a number',
       'A formula must not depend on itself, directly or through other formulas',
     ],
   },
   examples: {
     row: {
-      price: 100,
-      quantity: 3,
+      title: 'Lamp',
+      price: 12.5,
+      qty: 3,
       stock: 0,
-      name: 'Ann',
       note: null,
       active: true,
+      currency: 'EUR',
       'unit-price': 5,
-      size: {
-        width: 2,
+      owner: {
+        name: 'Ann Lee',
+        'first name': 'Ann',
       },
       tags: ['new', 'sale'],
       scores: [3, 5],
       items: [
         {
+          sku: 'A1',
           price: 10,
-          quantity: 2,
+          qty: 2,
+          gift: false,
         },
         {
+          sku: 'B2',
           price: 20,
-          quantity: 1,
+          qty: 1,
+          gift: true,
         },
       ],
       rates: {
-        usd: 1,
-        eur: 2,
+        EUR: 1.5,
+        USD: 1,
       },
     },
-    item: 'items[1]',
+    field: 'items[1].total',
   },
 };

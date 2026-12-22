@@ -1,24 +1,15 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  check,
+  compile,
   dependencies,
   fieldTypes,
-  matchesPath,
-  parse,
   type FormulaTree,
   type Read,
 } from '../../core';
+import { treeOf } from '../support/tree-of';
 
-function treeOf(source: string): FormulaTree {
-  const parsed = parse(source);
-  if (!parsed.ok) {
-    throw new Error(parsed.problems[0]?.message);
-  }
-  return parsed.tree;
-}
-
-function readsOf(source: string, currentPath?: string): readonly Read[] {
-  const outcome = dependencies(treeOf(source), currentPath);
+function readsOf(source: string, field?: string): readonly Read[] {
+  const outcome = dependencies(treeOf(source), field);
   if (!outcome.ok) {
     throw new Error(outcome.problems[0]?.message);
   }
@@ -26,174 +17,113 @@ function readsOf(source: string, currentPath?: string): readonly Read[] {
 }
 
 const field = (name: string) => ({ kind: 'field', name });
-const at = (index: number | null) => ({ kind: 'index', index });
-const items = { kind: 'items' };
-const values = { kind: 'values' };
+const at = (key: number | string | null) => ({ kind: 'entry', at: key });
+const each = { kind: 'each' };
+const own = { kind: 'own' };
 
 describe('dependencies', () => {
-  it.each<[string, object, object[], boolean]>([
-    ['price', { kind: 'current' }, [field('price')], false],
-    ['["unit-price"]', { kind: 'current' }, [field('unit-price')], false],
-    ['/config.tax', { kind: 'root' }, [field('config'), field('tax')], false],
-    ['../../a', { kind: 'parent', levels: 2 }, [field('a')], false],
+  it.each<[string, object, object[]]>([
+    ['price', own, [field('price')]],
+    ['`unit-price`', own, [field('unit-price')]],
+    ['@row.config.tax', { kind: 'row' }, [field('config'), field('tax')]],
+    ['@parent.@parent.a', { kind: 'parent', levels: 2 }, [field('a')]],
+    ['items[0].price', own, [field('items'), at(0), field('price')]],
+    ['items[-1]', own, [field('items'), at(-1)]],
+    ['rates["USD"]', own, [field('rates'), at('USD')]],
+    ['items[1 + 1]', own, [field('items'), at(null)]],
+    ['sum(items[*].price)', own, [field('items'), each, field('price')]],
+    ['keys(rates)', own, [field('rates')]],
+    ['@prev.v', { kind: 'neighbour', outer: 0, offset: -1 }, [field('v')]],
     [
-      'items[0].price',
-      { kind: 'current' },
-      [field('items'), at(0), field('price')],
-      false,
-    ],
-    ['items[-1]', { kind: 'current' }, [field('items'), at(-1)], false],
-    ['items[1.5]', { kind: 'current' }, [field('items'), at(null)], false],
-    [
-      'sum(items[*].price)',
-      { kind: 'current' },
-      [field('items'), items, field('price')],
-      true,
-    ],
-    [
-      'max(prices{*}.amount)',
-      { kind: 'current' },
-      [field('prices'), values, field('amount')],
-      true,
-    ],
-    [
-      '@prev.v',
-      { kind: 'context', token: 'prev', level: 0 },
-      [field('v')],
-      false,
-    ],
-    [
-      '@parent.next["v"][0]',
-      { kind: 'context', token: 'next', level: 1 },
+      '@outer.@next.v[0]',
+      { kind: 'neighbour', outer: 1, offset: 1 },
       [field('v'), at(0)],
-      false,
     ],
-    ['#index', { kind: 'context', token: 'index', level: 0 }, [], false],
+    ['@index', { kind: 'position', outer: 0, word: 'index' }, []],
+    ['@outer.@key', { kind: 'position', outer: 1, word: 'key' }, []],
     [
-      '#root.length',
-      { kind: 'context', token: 'length', level: 'root' },
-      [],
-      false,
+      'count(@referrers(orders.lines[*].product)[*])',
+      {
+        kind: 'referrers',
+        table: 'orders',
+        path: [field('lines'), each, field('product')],
+      },
+      [each],
     ],
-    [
-      'first(items).price',
-      { kind: 'current' },
-      [field('items'), at(0), field('price')],
-      false,
-    ],
-    [
-      'LAST(LAST(m))[0].x',
-      { kind: 'current' },
-      [field('m'), at(-1), at(-1), at(0), field('x')],
-      false,
-    ],
-    [
-      'first(first(o[*].l)).x',
-      { kind: 'current' },
-      [field('o'), items, field('l'), at(0), field('x')],
-      true,
-    ],
-    [
-      'first(items[*].size).w',
-      { kind: 'current' },
-      [field('items'), items, field('size'), field('w')],
-      true,
-    ],
-  ])(
-    'should tell where %s starts and goes',
-    (source, origin, steps, isMany) => {
-      expect(readsOf(source)).toEqual([
-        expect.objectContaining({ origin, steps, isMany }),
-      ]);
-    },
-  );
-
-  it('should not depend on the spelling', () => {
-    const [plain] = readsOf('a.b[0]');
-    const [spelled] = readsOf(`[ 'a' ][ "b" ] [ 0 ]`);
-
-    expect({ ...spelled, start: 0, end: 0 }).toEqual({
-      ...plain,
-      start: 0,
-      end: 0,
-    });
+  ])('should tell where %s starts and goes', (source, origin, steps) => {
+    expect(readsOf(source)).toEqual([
+      expect.objectContaining({ origin, steps }),
+    ]);
   });
 
   it('should list every read in the order of the text, with its place', () => {
-    const source = 'if(#first, 0, @prev.v) + items[ i + /n ].x * items[0].x';
+    const source = '"{@prev.v}: {items[ i + @row.n ].x * `a b`[0]}" == t';
     const found = readsOf(source).map(({ start, end }) =>
       source.slice(start, end),
     );
 
     expect(found).toEqual([
-      '#first',
       '@prev.v',
-      'items[ i + /n ].x',
+      'items[ i + @row.n ].x',
       'i',
-      '/n',
-      'items[0].x',
+      '@row.n',
+      '`a b`[0]',
+      't',
     ]);
   });
 
-  it.each([
-    ['1 + 2'],
-    ['"a" + true'],
-    ['upper("a")'],
-    ['price()'],
-    ['#prev + @index + @now'],
-  ])('should find none in %s', (source) => {
-    expect(readsOf(source)).toEqual([]);
-  });
-
-  it('should look into what cannot be typed', () => {
-    const texts = (source: string) =>
-      readsOf(source).map(({ field: place }) => place);
-
-    expect(texts('(a + b).c')).toEqual(['a', 'b']);
-    expect(texts('upper(a).b[c]')).toEqual(['a', 'c']);
-    expect(texts('o.f(a)')).toEqual(['o.f', 'a']);
+  it('should find none where nothing is read', () => {
+    expect(readsOf('"a" == upper("{1 + 2}")')).toEqual([]);
   });
 
   it.each<[string, string, string | undefined, string | undefined]>([
-    ['price', '', 'price', 'price'],
-    ['price', 'items[2]', 'items[2].price', 'items[*].price'],
-    ['price', 'items[*]', 'items[*].price', 'items[*].price'],
-    ['size.w', 'items[2]', 'items[2].size.w', 'items[*].size.w'],
-    ['../tax', 'items[2]', 'tax', 'tax'],
-    ['../id', 'orders[1].lines[2]', 'orders[1].id', 'orders[*].id'],
-    ['../../id', 'orders[1].lines[2]', 'id', 'id'],
-    ['../../../id', 'orders[1].lines[2]', undefined, undefined],
-    ['../x', 'm[0][1]', 'x', 'x'],
-    ['/items[0].v', 'items[2]', 'items[0].v', 'items[*].v'],
-    ['/items[-1].v', 'items[2]', 'items[-1].v', 'items[*].v'],
-    ['/items[i].v + 0', 'items[2]', 'items[*].v', 'items[*].v'],
-    ['@prev.v', 'items[2]', 'items[1].v', 'items[*].v'],
-    ['@next.v', 'items[2]', 'items[3].v', 'items[*].v'],
-    ['@prev.v', 'items[0]', undefined, 'items[*].v'],
-    ['@prev.v', 'items[*]', 'items[*].v', 'items[*].v'],
-    ['@parent.prev.v', 'a[3].b[2].c', 'a[2].v', 'a[*].v'],
-    ['@root.next.v', 'a[3].b[2].c', 'a[4].v', 'a[*].v'],
+    ['price', 'total', 'price', 'price'],
+    ['price', 'items[2].total', 'items[2].price', 'items[*].price'],
+    ['price', 'items[*].total', 'items[*].price', 'items[*].price'],
+    ['w', 'items[2].size.area', 'items[2].size.w', 'items[*].size.w'],
+    ['@parent.price', 'items[2].size.area', 'items[2].price', 'items[*].price'],
+    ['@parent.tax', 'items[2].total', 'tax', 'tax'],
+    ['@parent.id', 'orders[1].lines[2].t', 'orders[1].id', 'orders[*].id'],
+    ['@parent.@parent.id', 'orders[1].lines[2].t', 'id', 'id'],
+    [
+      '@parent.@parent.@parent.id',
+      'orders[1].lines[2].t',
+      undefined,
+      undefined,
+    ],
+    ['@row.items[0].v', 'items[2].t', 'items[0].v', 'items[*].v'],
+    ['@row.items[-1].v', 'items[2].t', 'items[-1].v', 'items[*].v'],
+    ['@row.items[i].v', 'items[2].t', 'items[*].v', 'items[*].v'],
+    ['rates["USD"]', 't', 'rates["USD"]', 'rates[*]'],
+    ['qty', 'stock["riga"].t', 'stock["riga"].qty', 'stock[*].qty'],
+    ['@prev.v', 'items[2].t', 'items[1].v', 'items[*].v'],
+    ['@next.v', 'items[2].t', 'items[3].v', 'items[*].v'],
+    ['@prev.v', 'items[0].t', undefined, 'items[*].v'],
+    ['@prev.v', 'items[*].t', 'items[*].v', 'items[*].v'],
+    ['@outer.@prev.v', 'a[3].b[2].c.t', 'a[2].v', 'a[*].v'],
     ['@prev', 'm[0][1]', 'm[0][0]', 'm[*][*]'],
-    ['@parent.prev', 'm[1][1]', 'm[0]', 'm[*]'],
-    ['@prev.v', '', undefined, undefined],
-    ['@parent.prev.v', 'items[2]', undefined, undefined],
-    ['#index', 'items[2]', undefined, undefined],
-    ['["a.b"]["c[0]"]', '', '["a.b"]["c[0]"]', '["a.b"]["c[0]"]'],
-    ['["a b"]["unit-price"]', '', 'a b.unit-price', 'a b.unit-price'],
-  ])('should lead %s at %j to %s, a place of %s', (source, at, path, place) => {
-    expect(readsOf(source, at)[0]).toMatchObject({
-      ...(path !== undefined && { path }),
-      ...(place !== undefined && { field: place }),
-    });
-    expect(readsOf(source, at)[0]?.path).toBe(path);
-    expect(readsOf(source, at)[0]?.field).toBe(place);
-  });
+    ['@outer.@prev[0]', 'm[1][1]', 'm[0][0]', 'm[*][*]'],
+    ['@prev.v', 't', undefined, undefined],
+    ['@index', 'items[2].t', undefined, undefined],
+    ['`a.b`.`c d`', 't', '`a.b`.`c d`', '`a.b`.`c d`'],
+    ['@referrers(a.b)[0]', 't', undefined, undefined],
+  ])(
+    'should lead %s of %s to %s, a place of %s',
+    (source, from, path, place) => {
+      const [read] = readsOf(source, from);
 
-  it('should take a checked formula too', () => {
-    const checked = check(treeOf('a + 1'), fieldTypes({ a: 'number' }));
-    const outcome = dependencies(checked.ok ? checked.typed : treeOf('b'));
+      expect(read?.path).toBe(path);
+      expect(read?.field).toBe(place);
+    },
+  );
 
-    expect(outcome).toMatchObject({ ok: true, reads: [{ path: 'a' }] });
+  it('should come with a compiled formula', () => {
+    const types = fieldTypes({ items: [{ a: 'number' }] }, 'items[*].b');
+    const compiled = compile('a + 1', types);
+
+    expect(compiled.ok && compiled.formula.reads).toMatchObject([
+      { path: 'items[*].a', start: 0, end: 1 },
+    ]);
   });
 
   it.each([null, undefined, 1, 'a', {}, []])(
@@ -206,37 +136,21 @@ describe('dependencies', () => {
     },
   );
 
-  it.each(['items[', 'items[x]', '.a', 'a..b', '[0]', 'd{*}', 'a.', 1, null])(
-    'should refuse the current path %j',
-    (path) => {
-      expect(dependencies(treeOf('a'), path as string)).toMatchObject({
-        ok: false,
-        problems: [{ reason: 'invalid-input' }],
-      });
-    },
-  );
-});
-
-describe('matchesPath', () => {
   it.each([
-    ['items[3].x', 'items[*].x'],
-    ['items[*].x', 'items[*].x'],
-    ['items[3].x', 'items[3].x'],
-    ['items[3].x', 'items[-1].x'],
-    ['d.key.x', 'd{*}.x'],
-    ['["a"].b', 'a["b"]'],
-  ])('should find %s at %s', (path, place) => {
-    expect(matchesPath(path, place)).toBe(true);
-  });
-
-  it.each([
-    ['items[3].x', 'items[*]'],
-    ['items', 'items[*]'],
-    ['items[3].x', 'items[2].x'],
-    ['items[3].x', 'items[*].y'],
-    ['["a.b"]', 'a.b'],
-    ['items[', 'items['],
-  ])('should not find %s at %s', (path, place) => {
-    expect(matchesPath(path, place)).toBe(false);
+    'items[',
+    '.a',
+    'a..b',
+    '[0]',
+    'a.',
+    '',
+    'a + b',
+    '@row.a',
+    1,
+    null,
+  ])('should refuse the field %j', (path) => {
+    expect(dependencies(treeOf('a'), path as string)).toMatchObject({
+      ok: false,
+      problems: [{ reason: 'invalid-input' }],
+    });
   });
 });

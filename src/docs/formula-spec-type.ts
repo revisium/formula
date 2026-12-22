@@ -1,5 +1,4 @@
 import type { FunctionGroup } from './function-docs';
-import type { ReturnType } from './signature-text';
 
 export interface OperatorSpec {
   readonly operator: string;
@@ -16,8 +15,9 @@ export interface FunctionSpec {
   readonly name: string;
   readonly signature: string;
   readonly description: string;
-  readonly returnType: ReturnType;
-  /** What it makes of empty values. */
+  /** What it gives. */
+  readonly returnType: string;
+  /** What it makes of null values. */
   readonly empty: string;
   readonly examples: readonly ExampleSpec[];
 }
@@ -37,7 +37,10 @@ export interface FormulaSpec {
     readonly arithmeticOperators: readonly OperatorSpec[];
     readonly comparisonOperators: readonly OperatorSpec[];
     readonly logicalOperators: readonly OperatorSpec[];
-    readonly other: readonly string[];
+    readonly texts: readonly string[];
+    readonly contextWords: readonly OperatorSpec[];
+    /** The operators of each line hold tighter than those of the line before. */
+    readonly precedence: readonly string[];
   };
   readonly functions: Readonly<Record<FunctionGroup, readonly FunctionSpec[]>>;
   readonly features: readonly FeatureSpec[];
@@ -49,6 +52,7 @@ export interface FormulaSpec {
   /** What the examples are computed over. */
   readonly examples: {
     readonly row: Readonly<Record<string, unknown>>;
-    readonly item: string;
+    /** Where the formula of the examples about an item is. */
+    readonly field: string;
   };
 }

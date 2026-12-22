@@ -1,120 +1,129 @@
-export type ASTNode =
-  | NumberLiteral
-  | StringLiteral
-  | BooleanLiteral
-  | NullLiteral
-  | Identifier
-  | BracketedIdentifier
-  | RootPath
-  | RelativePath
-  | ContextToken
-  | BinaryOp
-  | UnaryOp
-  | TernaryOp
-  | CallExpression
-  | MemberExpression
-  | BracketedMemberExpression
-  | IndexExpression
-  | WildcardExpression
-  | DictionaryValuesExpression;
-
-export interface NumberLiteral {
-  type: 'NumberLiteral';
-  value: number;
+/** Where something is written: offsets in the source of the formula. */
+export interface Span {
+  readonly start: number;
+  readonly end: number;
 }
 
-export interface StringLiteral {
-  type: 'StringLiteral';
-  value: string;
+/** The place a path starts from. */
+export type Origin =
+  | { readonly kind: 'own' | 'row' }
+  | { readonly kind: 'parent'; readonly levels: number }
+  | {
+      readonly kind: 'neighbour';
+      /** How many `@outer.` stand before the word. */
+      readonly outer: number;
+      readonly offset: -1 | 1;
+    }
+  | {
+      readonly kind: 'position';
+      readonly outer: number;
+      readonly word: 'index' | 'count' | 'key';
+    }
+  | {
+      readonly kind: 'referrers';
+      readonly table: string;
+      readonly path: readonly PathStep[];
+    };
+
+export type PathStep =
+  | { readonly kind: 'field'; readonly name: string }
+  | { readonly kind: 'each' }
+  /** An item by its index or an entry by its key; null when it is computed. */
+  | { readonly kind: 'entry'; readonly at: number | string | null };
+
+/** A step with the expression in its brackets, when there is one. */
+export type WrittenStep = Span & PathStep & { readonly inside?: Node };
+
+export interface Literal extends Span {
+  readonly type: 'Literal';
+  readonly kind: 'integer' | 'number' | 'text' | 'boolean' | 'null';
+  readonly value: number | string | boolean | null;
 }
 
-export interface BooleanLiteral {
-  type: 'BooleanLiteral';
-  value: boolean;
+/** A text with values in braces; plain parts never stand next to each other. */
+export interface Template extends Span {
+  readonly type: 'Template';
+  readonly parts: readonly (string | Node)[];
 }
 
-export interface NullLiteral {
-  type: 'NullLiteral';
+export interface Unary extends Span {
+  readonly type: 'Unary';
+  readonly op: '-' | 'not';
+  readonly operand: Node;
 }
 
-export interface Identifier {
-  type: 'Identifier';
-  name: string;
+export interface ChainLink {
+  readonly op: string;
+  /** Where the operator is written. */
+  readonly at: number;
+  /** Where the operand ends, with the parentheses around it. */
+  readonly end: number;
+  readonly operand: Node;
 }
 
-export interface BracketedIdentifier {
-  type: 'BracketedIdentifier';
-  name: string;
+/** Operators of one level, such as `a + b - c`: a long formula is wide, never deep. */
+export interface Chain extends Span {
+  readonly type: 'Chain';
+  readonly first: Node;
+  readonly rest: readonly ChainLink[];
 }
 
-export interface RootPath {
-  type: 'RootPath';
-  name: string;
+export interface Call extends Span {
+  readonly type: 'Call';
+  readonly name: string;
+  readonly args: readonly Node[];
 }
 
-export interface RelativePath {
-  type: 'RelativePath';
-  /** How many `../` stand before the name. */
-  levels: number;
-  name: string;
+export interface Path extends Span {
+  readonly type: 'Path';
+  readonly origin: Origin;
+  readonly steps: readonly WrittenStep[];
 }
 
-export interface ContextToken {
-  type: 'ContextToken';
-  /** As written, with `@` or `#`. */
-  name: string;
+export type Node = Literal | Template | Unary | Chain | Call | Path;
+
+export function operandsOf({ first, rest }: Chain): readonly Node[] {
+  return [first, ...rest.map(({ operand }) => operand)];
 }
 
-export interface BinaryOp {
-  type: 'BinaryOp';
-  op: string;
-  left: ASTNode;
-  right: ASTNode;
+/** Without its place in the text and what computes it. */
+export function asPlainStep(step: PathStep): PathStep {
+  switch (step.kind) {
+    case 'field':
+      return { kind: 'field', name: step.name };
+    case 'each':
+      return { kind: 'each' };
+    case 'entry':
+      return { kind: 'entry', at: step.at };
+  }
 }
 
-export interface UnaryOp {
-  type: 'UnaryOp';
-  op: string;
-  argument: ASTNode;
+/** The expressions a node is made of, those in the brackets of a path included. */
+export function partsOf(node: Node): readonly Node[] {
+  switch (node.type) {
+    case 'Literal':
+      return [];
+    case 'Template':
+      return node.parts.filter((part) => typeof part !== 'string');
+    case 'Unary':
+      return [node.operand];
+    case 'Chain':
+      return operandsOf(node);
+    case 'Call':
+      return node.args;
+    case 'Path':
+      return node.steps.flatMap(({ inside }) => inside ?? []);
+  }
 }
 
-export interface TernaryOp {
-  type: 'TernaryOp';
-  condition: ASTNode;
-  consequent: ASTNode;
-  alternate: ASTNode;
-}
-
-export interface CallExpression {
-  type: 'CallExpression';
-  callee: ASTNode;
-  arguments: ASTNode[];
-}
-
-export interface MemberExpression {
-  type: 'MemberExpression';
-  object: ASTNode;
-  property: string;
-}
-
-export interface BracketedMemberExpression {
-  type: 'BracketedMemberExpression';
-  object: ASTNode;
-  property: string;
-}
-
-export interface IndexExpression {
-  type: 'IndexExpression';
-  object: ASTNode;
-  index: ASTNode;
-}
-
-export interface WildcardExpression {
-  type: 'WildcardExpression';
-  object: ASTNode;
-}
-
-export interface DictionaryValuesExpression {
-  type: 'DictionaryValuesExpression';
-  object: ASTNode;
+/** The number or the text written there, or null. */
+// eslint-disable-next-line sonarjs/function-return-type -- a key is a number or a text
+export function constantOf(node: Node): number | string | null {
+  const isNegated = node.type === 'Unary' && node.op === '-';
+  const written = isNegated ? node.operand : node;
+  let value = written.type === 'Literal' ? written.value : null;
+  if (isNegated) {
+    value = typeof value === 'number' ? 0 - value : null;
+  }
+  return typeof value === 'boolean' ? null : value;
 }

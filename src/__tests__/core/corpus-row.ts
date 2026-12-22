@@ -1,12 +1,10 @@
-import type { JsonContext } from '../../index';
-
 const items = () => [
   { price: 10, name: 'a', rating: 4, quantity: 1, total: 10, value: 1 },
   { price: 20, name: 'b', rating: 5, quantity: 2, total: 40, value: 2 },
   { price: 30, name: 'c', rating: 3, quantity: 3, total: 90, value: 3 },
 ];
 
-/** The row the feature inventory evaluated its expressions over. */
+/** The row the formulas of the corpus are computed over. */
 export const probeData = () => ({
   price: 100,
   quantity: 3,
@@ -81,21 +79,3 @@ export const probeData = () => ({
   idx: 1,
   цена: 5,
 });
-
-/** The second of three items, inside the first of two outer ones. */
-export function probeItemContext() {
-  const rootData = probeData();
-  const [prev, itemData, next] = rootData.items;
-  const context = {
-    rootData,
-    itemData,
-    currentPath: 'items[1]',
-    arrayContext: {
-      levels: [
-        { index: 1, length: 3, prev, next },
-        { index: 0, length: 2, prev: null, next: { id: 2 } },
-      ],
-    },
-  };
-  return context satisfies JsonContext;
-}

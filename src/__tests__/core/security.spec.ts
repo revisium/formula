@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { run, type RunOutcome } from '../../core';
+import { run, type Outcome, type Reason } from '../../core';
 
 const PWN = '"globalThis.__pwned = true"';
 
@@ -19,8 +19,8 @@ const INHERITED_NAMES = [
 
 const HOLDERS = [
   '',
-  '/',
-  '../',
+  '@row.',
+  '@parent.',
   'object.',
   'text.',
   'number.',
@@ -28,15 +28,14 @@ const HOLDERS = [
   'nothing.',
   'item[0].',
   'item[*].',
-  'first(item).',
+  'dictionary["a"].',
   '(1).',
   '("a").',
   '(true).',
   '@prev.',
-  '#index.',
+  '@index.',
   '@',
-  '#',
-  '@parent.',
+  '@outer.',
 ];
 
 const data = () => ({
@@ -46,16 +45,14 @@ const data = () => ({
   list: [1, 2],
   nothing: null,
   item: [{ a: 1 }, { a: 2 }],
+  dictionary: { a: { a: 1 } },
   names: ['constructor'],
   name: 'constructor',
 });
 
-const position = () => ({
-  currentPath: 'item[1]',
-  arrayContext: { levels: [{ index: 1, length: 2, prev: { a: 1 } }] },
-});
+const position = { field: 'item[1].total' };
 
-function isPlainOutcome(outcome: RunOutcome): boolean {
+function isPlainOutcome(outcome: Outcome<Reason>): boolean {
   return outcome.ok
     ? outcome.value === null ||
         ['number', 'string', 'boolean'].includes(typeof outcome.value)
@@ -72,13 +69,15 @@ describe('only the functions of the table can be called', () => {
     `"".constructor.constructor(${PWN})()`,
     `(1).constructor.constructor(${PWN})()`,
     `number.constructor.constructor(${PWN})()`,
-    `["constructor"]["constructor"]["constructor"](${PWN})()`,
+    `object["constructor"]["constructor"](${PWN})()`,
+    `\`constructor\`(${PWN})`,
+    `"{constructor.constructor(${PWN})()}"`,
     `upper("a").constructor.constructor(${PWN})()`,
     `list["map"]["constructor"](${PWN})()`,
-    `first(calls)(${PWN})`,
     `calls[0](${PWN})`,
     `call(${PWN})`,
     `object.call(${PWN})`,
+    `isnull(call) and calls[0] == ${PWN}`,
   ])('should refuse %s', (source) => {
     let isCalled = false;
     const call = () => {
@@ -97,11 +96,9 @@ describe('only the functions of the table can be called', () => {
   });
 
   it.each(INHERITED_NAMES)('should not know a function %s', (name) => {
-    const isKnown = name === 'toString';
-
-    expect(run(`${name}(1)`, {})).toMatchObject(
-      isKnown ? { value: '1' } : { reason: 'unknown-function' },
-    );
+    expect(run(`${name}(1)`, {})).toMatchObject({
+      reason: 'unknown-function',
+    });
   });
 });
 
@@ -118,7 +115,7 @@ describe('nothing inherited can be read', () => {
   /** Below a null there is nothing but null, so `isnull` may be true, never false. */
   it.each([
     ['at the root', undefined],
-    ['in an item', position()],
+    ['in an item', position],
   ])('should refuse every read of an inherited name %s', (_name, options) => {
     const accepted = reads.filter((source) => {
       const outcome = run(source, data(), options);
@@ -130,9 +127,11 @@ describe('nothing inherited can be read', () => {
     expect(accepted).toEqual([]);
   });
 
-  it('should refuse a computed name', () => {
-    for (const key of ['name', 'names', '"construct" + "or"', 'names[0]']) {
-      expect(run(`object[${key}]`, data()).ok).toBe(false);
+  it('should find nothing by a computed name', () => {
+    for (const key of ['name', '"construct{"or"}"', 'names[0]']) {
+      const inObject = run(`isnull(object[${key}])`, data());
+
+      expect(inObject).toEqual({ ok: true, value: true });
       expect(run(`list[${key}]`, data()).ok).toBe(false);
     }
   });
@@ -151,13 +150,16 @@ describe('nothing inherited can be read', () => {
     };
     Object.defineProperty(row.o, 'hidden', { value: 1 });
 
-    expect(run('o["__proto__"].a', row).ok).toBe(false);
+    expect(run('isnull(o["__proto__"])', row)).toEqual({
+      ok: true,
+      value: true,
+    });
     expect(run('o.hidden', row).ok).toBe(false);
-    expect(run('sum(o{*})', row)).toEqual({ ok: true, value: 2 });
+    expect(run('sum(o[*])', row)).toEqual({ ok: true, value: 2 });
   });
 
   it('should give plain outcomes for all of them', () => {
-    const outcomes = reads.map((source) => run(source, data(), position()));
+    const outcomes = reads.map((source) => run(source, data(), position));
 
     expect(outcomes.every(isPlainOutcome)).toBe(true);
   });
@@ -181,7 +183,7 @@ const xs = (length: number) => 'x'.repeat(length);
 const doubled = (pattern: string, replacement: string, depth: number) => {
   let source = '"xx"';
   for (let i = 0; i < depth; i++) {
-    source = `replaceall(${source}, "${pattern}", "${replacement}")`;
+    source = `replace(${source}, "${pattern}", "${replacement}")`;
   }
   return `length(${source})`;
 };
@@ -195,7 +197,7 @@ describe('the attacks of the audit end in time', () => {
       'A1: literal replacement',
       `length(replace("xx", "x", "${repeated("$'", 20, '')}"))`,
       {},
-      41,
+      80,
     ],
     ['A1: doubling', doubled('x', 'xx', 40), {}, 'limit'],
     [
@@ -212,31 +214,31 @@ describe('the attacks of the audit end in time', () => {
     ],
     [
       'A2: quadratic replacing',
-      'length(replaceall(s, t, ""))',
+      'length(replace(s, t, ""))',
       { s: xs(400_000), t: `${xs(200_000)}y` },
       400_000,
     ],
     [
       'A3: one long text many times',
-      `length(concat(${repeated('a', 2_000, ',')}))`,
+      `length("${repeated('{a}', 2_000, '')}")`,
       { a: xs(100_000) },
       'limit',
     ],
     [
       'A3: joins of joins',
-      'length(join(i,join(i,join(i,join(i,"xx")))))',
+      'length(join(i[*],join(i[*],join(i[*],join(i[*],"xx")))))',
       { i: Array(100).fill('ab') },
       'limit',
     ],
     [
       'B1: many reads of a long list',
-      `min(${repeated('count(i)', 330, ',')})`,
+      `min(${repeated('count(i[*])', 330, ',')})`,
       { i: Array(100_000).fill(1) },
       'limit',
     ],
     [
       'B2: long keys',
-      `min(${repeated('count(d{*})', 330, ',')})`,
+      `min(${repeated('count(d[*])', 330, ',')})`,
       {
         d: Object.fromEntries(
           Array.from({ length: 5_000 }, (_, i) => [`${xs(200)}${i}`, 1]),
@@ -250,11 +252,12 @@ describe('the attacks of the audit end in time', () => {
       {},
       'limit',
     ],
-    ['B3: unary operators', `${repeated('-', 4_990, '')}1`, {}, 1],
+    ['B3: unary operators', `${repeated('-', 4_990, '')}1`, {}, 'limit'],
+    ['B3: texts in texts', repeated('"{', 4_990, ''), {}, 'limit'],
     [
       'an arm that is not chosen',
-      `true ? 1 : min(${repeated('count(i)', 20, ',')})`,
-      { i: Array(1_000_000).fill(1) },
+      `if(true, 1, min(${repeated('count(i[*])', 20, ',')}))`,
+      { i: Array(20_000).fill(1) },
       1,
     ],
   ])('%s', (_name, source, row, expected) => {

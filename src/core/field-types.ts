@@ -1,12 +1,13 @@
+import { invalidInput, originText, type Failure, type Origin } from '../syntax';
 import { isPlainObject, readField } from './data';
-import { Failure } from './failure';
-import { readFrom, surroundingsOf, type Surroundings } from './places';
-import type { Place, ScalarKind, TypeSource, ValueType } from './types';
+import { Surroundings, type Steps } from './surroundings';
+import type { Facts, ScalarKind, TypeSource, ValueType } from './types';
 
 /**
  * The types of fields as plain data:
- * `{ price: 'number', note: 'string?', tags: ['string'], size: { width: 'number' },
- * rates: { '{*}': 'number' } }`. A `?` marks a field that may be null.
+ * `{ price: 'number', note: 'text?', tags: ['text'], size: { width: 'integer' },
+ * rates: { '[*]': 'number' }, customer: { '?': { name: 'text' } } }`.
+ * A `?` marks what may be null or absent, `[*]` the values of a dictionary.
  */
 export type FieldDescription =
   | ScalarKind
@@ -14,81 +15,106 @@ export type FieldDescription =
   | readonly [FieldDescription]
   | { readonly [name: string]: FieldDescription };
 
-const DICTIONARY_KEY = '{*}';
+const DICTIONARY = '[*]';
+const NULLABLE = '?';
 
-const SCALAR = /^(number|string|boolean)(\?)?$/;
+const SCALAR = /^(integer|number|text|boolean)(\?)?$/;
 
-/**
- * `currentPath` tells where the formula belongs, such as `orders[*].items[*]`; without it the
- * formula belongs to the root object.
- */
+/** `field` tells where the formula is, such as `orders[*].total`; in the row when absent. */
 export function fieldTypes(
   fields: { readonly [name: string]: FieldDescription },
-  currentPath?: string,
+  field?: string,
 ): TypeSource {
-  let surroundings: Surroundings<ValueType> | undefined;
+  let around: Surroundings | undefined;
 
   return {
-    typeOf: (place) => {
-      surroundings ??= surroundingsOf(typeOfField(fields), currentPath, {
-        field: fieldOf,
-        item: (type) => (type.kind === 'array' ? type.item() : undefined),
-      });
-      return place.origin === 'context'
-        ? contextType(surroundings, place)
-        : readFrom(surroundings, place, fieldOf);
+    field,
+    typeOf: (origin, facts) => {
+      around ??= new Surroundings(field);
+      const row = typeFrom(fields);
+      switch (origin.kind) {
+        case 'position':
+          return positionType(row, around, origin);
+        case 'neighbour':
+          return neighbourType(row, around, origin, facts);
+        default: {
+          const type = typeAt(row, around.pathTo(origin));
+          return type && { ...type, nullable: false };
+        }
+      }
     },
   };
 }
 
-function fieldOf(type: ValueType, name: string): ValueType | undefined {
-  return type.kind === 'object' ? type.field(name) : undefined;
-}
-
-function contextType(
-  { items }: Surroundings<ValueType>,
-  { token, level }: Extract<Place, { origin: 'context' }>,
+function typeAt(
+  row: ValueType,
+  path: Steps | undefined,
 ): ValueType | undefined {
-  const item = items.at(level === 'root' ? 0 : -1 - level);
-  if (!item) {
-    return undefined;
-  }
-  switch (token) {
+  return path?.reduce<ValueType | undefined>(
+    (type, step) =>
+      step.kind === 'field' ? type?.field?.(step.name) : type?.item?.(),
+    row,
+  );
+}
+
+function positionType(
+  row: ValueType,
+  around: Surroundings,
+  origin: Extract<Origin, { kind: 'position' }>,
+): ValueType | undefined {
+  const container = typeAt(row, around.enclosing(origin)?.container)?.kind;
+  switch (origin.word) {
     case 'index':
-    case 'length':
-      return { kind: 'number', nullable: false };
-    case 'first':
-    case 'last':
-      return { kind: 'boolean', nullable: false };
-    case 'prev':
-    case 'next':
-      return { ...item, nullable: true } as ValueType;
+      return container === 'list' ? scalar('integer') : undefined;
+    case 'key':
+      return container === 'dictionary' ? scalar('text') : undefined;
+    case 'count':
+      return container && scalar('integer');
   }
 }
 
-function typeOfField(description: unknown): ValueType {
+/** Only the first item has none before it. */
+function neighbourType(
+  row: ValueType,
+  around: Surroundings,
+  origin: Extract<Origin, { kind: 'neighbour' }>,
+  facts: Facts,
+): ValueType | undefined {
+  const { outer, offset } = origin;
+  const list = typeAt(row, around.enclosing(origin)?.container);
+  const item = list?.kind === 'list' ? list.item?.() : undefined;
+  const index = originText({ kind: 'position', outer, word: 'index' });
+  const exists = offset === -1 && facts.has(`${index} != 0`);
+  return item && { ...item, nullable: item.nullable || !exists };
+}
+
+function scalar(kind: ScalarKind): ValueType {
+  return { kind, nullable: false };
+}
+
+function typeFrom(description: unknown): ValueType {
   if (typeof description === 'string') {
-    return scalarType(description);
+    const [, kind, optional] = SCALAR.exec(description) ?? [];
+    if (!kind) {
+      throw invalidDescription();
+    }
+    return { kind: kind as ScalarKind, nullable: optional !== undefined };
   }
   if (Array.isArray(description)) {
     const [item] = description as unknown[];
-    return { kind: 'array', nullable: false, item: () => typeOfField(item) };
+    return { kind: 'list', nullable: false, item: () => typeFrom(item) };
   }
-  if (isPlainObject(description)) {
-    const values = readField(description, DICTIONARY_KEY);
-    return values === undefined
-      ? objectType(description)
-      : dictionaryType(values);
-  }
-  throw invalidDescription();
-}
-
-function scalarType(description: string): ValueType {
-  const [, kind, optional] = SCALAR.exec(description) ?? [];
-  if (!kind) {
+  if (!isPlainObject(description)) {
     throw invalidDescription();
   }
-  return { kind: kind as ScalarKind, nullable: optional !== undefined };
+  const present = readField(description, NULLABLE);
+  if (present !== undefined) {
+    return { ...typeFrom(present), nullable: true };
+  }
+  const values = readField(description, DICTIONARY);
+  return values === undefined
+    ? objectType(description)
+    : { kind: 'dictionary', nullable: false, item: () => typeFrom(values) };
 }
 
 function objectType(fields: Readonly<Record<string, unknown>>): ValueType {
@@ -97,25 +123,13 @@ function objectType(fields: Readonly<Record<string, unknown>>): ValueType {
     nullable: false,
     field: (name) => {
       const description = readField(fields, name);
-      return description === undefined ? undefined : typeOfField(description);
+      return description === undefined ? undefined : typeFrom(description);
     },
   };
 }
 
-/** Any key may be asked for, so a single value may always be missing. */
-function dictionaryType(description: unknown): ValueType {
-  const values = () => typeOfField(description);
-  return {
-    kind: 'object',
-    nullable: false,
-    field: () => ({ ...values(), nullable: true }) as ValueType,
-    values,
-  };
-}
-
 function invalidDescription(): Failure {
-  return new Failure(
-    'invalid-input',
-    'A field type must be like `number`, `string?`, a list of one type or an object',
+  return invalidInput(
+    'A field type must be like `number`, `text?`, a list of one type or an object',
   );
 }

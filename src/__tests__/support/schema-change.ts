@@ -1,193 +1,210 @@
 import {
-  matchesPath,
   pathText,
   type FieldDescription,
   type FieldMove,
   type PathStep,
 } from '../../core';
-import { isList, type Data, type Fields } from './core-fuzz';
+import { parsePath } from '../../core/surroundings';
 import { pickFrom, randomInteger, type Random } from './random';
+import { isList, type Data, type Fields } from './random-row';
 
 const NEW_NAMES = [
-  'renamed',
-  'unit-price',
-  'x y',
-  'a.b',
-  'a[0]',
-  'q"r',
-  'back\\slash',
-  "it's",
-  'true',
-  '1st',
-  '',
-  'constructor',
-  '/root',
-  'имя',
-  '𐐀',
+  ...['renamed', 'unit-price', 'x y', 'a.b', 'a[0]', 'q`r', 'back\\slash'],
+  ...["it's", 'true', '1st', 'constructor', '@row', 'имя', '😀'],
 ];
 
 const BOX = 'box';
 
-type Transformation = (value: unknown) => unknown;
+type Steps = readonly PathStep[];
 
 /** The same fields under other names or one object deeper, and how to carry a row over. */
 export interface SchemaTransformation {
-  readonly fields: Fields;
   readonly moves: readonly FieldMove[];
   readonly carry: (row: Data) => Data;
+  readonly carryPath: (field: string) => string;
 }
+
+interface Renamed {
+  readonly from: Steps;
+  readonly to: Steps;
+}
+
+const EACH: PathStep = { kind: 'each' };
+const fieldStep = (name: string): PathStep => ({ kind: 'field', name });
+
+const placeOf = (steps: Steps) =>
+  steps.map((step) => (step.kind === 'field' ? step : EACH));
 
 export function transformSchema(
   random: Random,
   fields: Fields,
 ): SchemaTransformation {
-  const moves: FieldMove[] = [];
-  const [described, carry] = transformObject(random, fields, [], [], moves);
-  return { fields: described, moves, carry: carry as (row: Data) => Data };
+  const renamed = new Map<string, Renamed>();
+  addMoves(random, fields, { from: [], to: [] }, renamed);
+
+  /** Where a path of the data leads after the change. */
+  const carrySteps = (steps: Steps): Steps => {
+    for (let length = steps.length; length > 0; length--) {
+      const found = renamed.get(pathText(placeOf(steps.slice(0, length))));
+      if (found) {
+        const entries = steps.filter(({ kind }) => kind !== 'field').values();
+        const to = [...found.to, ...steps.slice(length)];
+        return to.map((step) =>
+          step.kind === 'field' ? step : (entries.next().value ?? step),
+        );
+      }
+    }
+    return steps;
+  };
+
+  return {
+    moves: [...renamed.values()]
+      .map(({ from, to }) => ({ from: pathText(from), to: pathText(to) }))
+      .filter(({ from, to }) => from !== to),
+    carry: (row) => carryRow(row, carrySteps),
+    carryPath: (field) => pathText(carrySteps(parsePath(field))),
+  };
 }
 
-function transform(
+function addMoves(
   random: Random,
   description: FieldDescription,
-  from: readonly PathStep[],
-  to: readonly PathStep[],
-  moves: FieldMove[],
-): [FieldDescription, Transformation] {
+  { from, to }: Renamed,
+  renamed: Map<string, Renamed>,
+): void {
   if (typeof description === 'string') {
-    return [description, (value) => value];
+    return;
   }
-  if (isList(description)) {
-    const items: PathStep = { kind: 'items' };
-    const [item, carry] = transform(
-      random,
-      description[0],
-      [...from, items],
-      [...to, items],
-      moves,
-    );
-    return [[item], (list) => (Array.isArray(list) ? list.map(carry) : list)];
+  const { '?': present, '[*]': values } = description as Fields;
+  const item = isList(description) ? description[0] : values;
+  if (present !== undefined || item !== undefined) {
+    const step = present === undefined ? [EACH] : [];
+    const inside = { from: [...from, ...step], to: [...to, ...step] };
+    addMoves(random, (present ?? item) as FieldDescription, inside, renamed);
+    return;
   }
-  const values = description['{*}'];
-  if (values !== undefined) {
-    const step: PathStep = { kind: 'values' };
-    const [value, carry] = transform(
-      random,
-      values,
-      [...from, step],
-      [...to, step],
-      moves,
-    );
-    return [
-      { '{*}': value },
-      ifObject((d) => mapEntries(d, (k, v) => [k, carry(v)])),
-    ];
+  const taken = new Set([BOX]);
+  for (const [name, field] of Object.entries(description)) {
+    const newName = freeName(random, Object.keys(description), name, taken);
+    const box = random() < 0.15 ? [fieldStep(BOX)] : [];
+    const own = {
+      from: [...from, fieldStep(name)],
+      to: [...to, ...box, fieldStep(newName)],
+    };
+    renamed.set(pathText(own.from), own);
+    addMoves(random, field, own, renamed);
   }
-  return transformObject(random, description as Fields, from, to, moves);
-}
-
-function transformObject(
-  random: Random,
-  fields: Fields,
-  from: readonly PathStep[],
-  to: readonly PathStep[],
-  moves: FieldMove[],
-): [Fields, Transformation] {
-  const names = newNames(random, Object.keys(fields));
-  const boxed = new Set([...names.values()].filter(() => random() < 0.15));
-  const described: [string, FieldDescription][] = [];
-  const carries = new Map<string, Transformation>();
-  for (const [name, field] of Object.entries(fields)) {
-    const newName = names.get(name) as string;
-    const steps = boxed.has(newName) ? [BOX, newName] : [newName];
-    const own = [...from, { kind: 'field', name } as const];
-    const moved = [
-      ...to,
-      ...steps.map((each) => ({ kind: 'field', name: each }) as const),
-    ];
-    if (pathText(own) !== pathText(moved)) {
-      moves.push({ from: pathText(own), to: pathText(moved) });
-    }
-    const [description, carry] = transform(random, field, own, moved, moves);
-    described.push([newName, description]);
-    carries.set(name, carry);
-  }
-  const inBox = <Value>(entries: readonly (readonly [string, Value])[]) =>
-    Object.fromEntries<Value | Record<string, Value>>([
-      ...entries.filter(([name]) => !boxed.has(name)),
-      [BOX, Object.fromEntries(entries.filter(([name]) => boxed.has(name)))],
-    ]);
-  return [
-    inBox(described) as Fields,
-    ifObject((object) =>
-      inBox(
-        Object.entries(object).map(
-          ([name, value]) =>
-            [names.get(name) ?? name, carries.get(name)?.(value)] as const,
-        ),
-      ),
-    ),
-  ];
 }
 
 /** Some fields keep their name, some take the name of another one. */
-function newNames(random: Random, names: string[]): Map<string, string> {
-  const taken = new Set<string>();
-  return new Map(
-    names.map((name) => {
-      const wanted = pickFrom(random, [
-        name,
-        pickFrom(random, NEW_NAMES),
-        pickFrom(random, names),
-      ]);
-      let newName = wanted;
-      while (taken.has(newName) || newName === BOX) {
-        newName = `${wanted}${randomInteger(random, 100)}`;
+function freeName(
+  random: Random,
+  names: string[],
+  name: string,
+  taken: Set<string>,
+): string {
+  const wanted = pickFrom(random, [
+    name,
+    pickFrom(random, NEW_NAMES),
+    pickFrom(random, names),
+  ]);
+  let free = wanted;
+  while (taken.has(free)) {
+    free = `${wanted}${randomInteger(random, 100)}`;
+  }
+  taken.add(free);
+  return free;
+}
+
+type Containers = Record<string | number, unknown>;
+
+function carryRow(row: Data, carrySteps: (steps: Steps) => Steps): Data {
+  const carried: Data = {};
+  const put = (steps: Steps, value: unknown) => {
+    let object: Containers = carried;
+    steps.forEach((step, index) => {
+      const key = keyOf(step);
+      if (index === steps.length - 1) {
+        object[key] = value;
+        return;
       }
-      taken.add(newName);
-      return [name, newName];
-    }),
-  );
+      object[key] ??= {};
+      object = object[key] as Containers;
+    });
+  };
+  const carry = (value: unknown, steps: Steps): void => {
+    if (steps.length > 0) {
+      const empty = Array.isArray(value) ? [] : {};
+      const isContainer = typeof value === 'object' && value !== null;
+      put(carrySteps(steps), isContainer ? empty : value);
+    }
+    for (const [step, part] of partsOf(value)) {
+      carry(part, [...steps, step]);
+    }
+  };
+  carry(row, []);
+  return carried;
 }
 
-function ifObject(carry: (object: Data) => unknown): Transformation {
-  return (value) =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? carry(value as Data)
-      : value;
+function keyOf(step: PathStep): string {
+  if (step.kind === 'field') {
+    return step.name;
+  }
+  return step.kind === 'entry' ? String(step.at ?? '') : '';
 }
 
-function mapEntries(
-  object: Data,
-  change: (name: string, value: unknown) => [string, unknown],
-): Data {
-  return Object.fromEntries(
-    Object.entries(object).map(([name, value]) => change(name, value)),
-  );
+const KEYS_OF_DATA = /^(?:k|b|10|a key)$/;
+
+/** Only a dictionary of `random-row` has such keys. */
+function partsOf(value: unknown): [PathStep, unknown][] {
+  if (Array.isArray(value)) {
+    return value.map((item, at) => [{ kind: 'entry', at }, item]);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return [];
+  }
+  return Object.entries(value).map(([name, part]) => [
+    KEYS_OF_DATA.test(name) ? { kind: 'entry', at: name } : fieldStep(name),
+    part,
+  ]);
 }
 
 /** The row without any single value that no path of the given ones covers. */
 export function keepOnly(paths: readonly string[], row: Data): Data {
-  const keep = (value: unknown, steps: readonly PathStep[]): unknown => {
-    const isCovered = steps.some((_, index) =>
-      paths.some((path) =>
-        matchesPath(pathText(steps.slice(0, index + 1)), path),
-      ),
+  const kept = paths.map(parsePath);
+  const isCovered = (steps: Steps) =>
+    kept.some(
+      (path) =>
+        path.length <= steps.length &&
+        path.every((step, index) => matches(steps[index] as PathStep, step)),
     );
-    if (isCovered) {
+  const keep = (value: unknown, steps: Steps): unknown => {
+    if (isCovered(steps)) {
       return value;
     }
+    const parts = partsOf(value);
     if (Array.isArray(value)) {
-      return value.map((item, index) =>
-        keep(item, [...steps, { kind: 'index', index }]),
-      );
+      return parts.map(([step, part]) => keep(part, [...steps, step]));
     }
-    if (typeof value === 'object' && value !== null) {
-      return mapEntries(value as Data, (name, part) => [
-        name,
-        keep(part, [...steps, { kind: 'field', name }]),
-      ]);
-    }
-    return null;
+    return typeof value === 'object' && value !== null
+      ? Object.fromEntries(
+          parts.map(([step, part]) => [
+            keyOf(step),
+            keep(part, [...steps, step]),
+          ]),
+        )
+      : null;
   };
   return keep(row, []) as Data;
+}
+
+/** An index from the end stands for any item. */
+function matches(step: PathStep, wanted: PathStep): boolean {
+  const isAny =
+    wanted.kind === 'each' ||
+    (wanted.kind === 'entry' &&
+      (typeof wanted.at === 'number' ? wanted.at < 0 : wanted.at === null));
+  return isAny
+    ? step.kind !== 'field'
+    : step.kind === wanted.kind && keyOf(step) === keyOf(wanted);
 }

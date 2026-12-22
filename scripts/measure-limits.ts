@@ -10,8 +10,6 @@ interface Attack {
   readonly limit: string;
   readonly source: string;
   readonly data?: () => Data;
-  /** How many different formulas to compute, for the cache. */
-  readonly formulas?: number;
 }
 
 const times = (text: string, count: number, separator = '') =>
@@ -25,7 +23,7 @@ const wide = (length: number) => 'ж'.repeat(length);
 const doubled = (depth: number) => {
   let source = '"xxxxxxxx"';
   for (let i = 0; i < depth; i++) {
-    source = `replaceall(${source}, "x", "xxxxxxxx")`;
+    source = `replace(${source}, "x", "xxxxxxxx")`;
   }
   return `length(${source})`;
 };
@@ -47,19 +45,19 @@ const attacks: Record<string, Attack> = {
     limit: 'nestingDepth',
     source: `${times('abs(', 64)}1${times(')', 64)}`,
   },
-  'nested ternaries': {
+  'nested choices': {
     limit: 'nestingDepth',
-    source: `${times('true ? ', 64)}1${times(' : 2', 64)}`,
+    source: `${times('if(true, ', 64)}1${times(', 2)', 64)}`,
   },
   'doubling text (A1)': { limit: 'stringLength', source: doubled(8) },
   'longest text produced': {
     limit: 'stringLength',
-    source: 'length(replaceall(s, "ж", "ы"))',
+    source: 'length(replace(s, "ж", "ы"))',
     data: () => ({ s: wide(950_000) }),
   },
   'texts held at once': {
     limit: 'work',
-    source: `concat(${times('upper(s)', 60, ', ')})`,
+    source: `length("${times('{upper(s)}', 60)}")`,
     data: () => ({ s: wide(1e6) }),
   },
   'long search (A2)': {
@@ -74,15 +72,15 @@ const attacks: Record<string, Attack> = {
   },
   'repeated search': {
     limit: 'work',
-    source: times('contains(s, t)', 200, '||'),
+    source: times('contains(s, t)', 200, ' or '),
     data: () => ({ s: 'x'.repeat(65_000), t: `y${'x'.repeat(32_000)}` }),
   },
   'joins of joins (A3)': {
     limit: 'work',
-    source: 'length(join(i, join(i, join(i, join(i, "xx")))))',
+    source: 'length(join(i[*], join(i[*], join(i[*], join(i[*], "xx")))))',
     data: () => ({ i: list(100, () => 'ab') }),
   },
-  'sum of a list': { limit: 'work', source: 'sum(l)', data: million },
+  'sum of a list': { limit: 'work', source: 'sum(l[*])', data: million },
   'sum of products': {
     limit: 'work',
     source: 'sum(l[*].a * l[*].a)',
@@ -91,32 +89,32 @@ const attacks: Record<string, Attack> = {
   'power of items': { limit: 'work', source: 'sum(l[*] ^ x)', data: million },
   'round for every item': {
     limit: 'work',
-    source: 'sum(l[*] * round(x, 7))',
+    source: 'sum(l[*] * round(x + l[*], 7))',
     data: million,
   },
   'logarithm for every item': {
     limit: 'work',
-    source: 'sum(l[*] * log(x))',
+    source: 'sum(l[*] * ln(x + l[*]))',
     data: million,
   },
   'numbers as text': {
     limit: 'work',
-    source: 'length(join("" + l[*], ""))',
+    source: 'length(join("{l[*]}", ""))',
     data: () => ({ l: list(500_000, (index) => index / 7) }),
   },
-  'tonumber for every item': {
+  'number for every item': {
     limit: 'work',
-    source: 'sum(l[*] * tonumber(t))',
-    data: () => ({ ...million(), t: '1234567890.123456789e-5' }),
+    source: 'sum(number(l[*]))',
+    data: () => ({ l: list(300_000, () => '1234567890.123456789e-5') }),
   },
   'many sums (B1)': {
     limit: 'work',
-    source: `min(${times('count(l)', 330, ',')})`,
+    source: `min(${times('count(l[*])', 330, ',')})`,
     data: million,
   },
   'dictionary keys (B2)': {
     limit: 'work',
-    source: `min(${times('count(d{*})', 330, ',')})`,
+    source: `min(${times('count(d[*])', 330, ',')})`,
     data: () => ({
       d: Object.fromEntries(
         list(5_000, (index) => [`${'k'.repeat(200)}${index}`, 1]) as [
@@ -128,7 +126,7 @@ const attacks: Record<string, Attack> = {
   },
   'huge dictionary': {
     limit: 'work',
-    source: 'count(d{*})',
+    source: 'count(d[*])',
     data: () => ({
       d: Object.fromEntries(
         list(2_000_000, (index) => [`k${index}`, 1]) as [string, number][],
@@ -138,29 +136,26 @@ const attacks: Record<string, Attack> = {
   'deep brackets (B3)': { limit: 'nestingDepth', source: times('(', 9_999) },
   'arm not chosen': {
     limit: 'work',
-    source: `true ? 1 : min(${times('count(l)', 20, ',')})`,
+    source: `if(true, 1, min(${times('count(l[*])', 20, ',')}))`,
     data: million,
   },
-  'full cache': {
-    limit: 'cachedSource',
-    source: times('1', 990, '+'),
-    formulas: 1_000,
+  'nested walks': {
+    limit: 'work',
+    source: 'sum(l[*][*][*])',
+    data: () => ({ l: list(110, () => list(110, () => list(110))) }),
   },
 };
 
-function measure({ source, data, formulas = 1 }: Attack) {
+function measure({ source, data }: Attack) {
   const row = data?.() ?? {};
   run('1 + 1', { a: 1 });
   globalThis.gc?.();
   const before = process.memoryUsage();
   const peakBefore = process.resourceUsage().maxRSS;
   const startedAt = performance.now();
-  let outcome = run(source, row);
+  const outcome = run(source, row);
   const ms = performance.now() - startedAt;
   const peak = process.resourceUsage().maxRSS - peakBefore;
-  for (let i = 1; i < formulas; i++) {
-    outcome = run(`${source}+${i}`, row);
-  }
   globalThis.gc?.();
   const kept = process.memoryUsage().heapUsed - before.heapUsed;
   const warm = performance.now();

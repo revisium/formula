@@ -1,4 +1,4 @@
-import { Failure } from './failure';
+import { Failure, invalidInput } from '../syntax';
 import { nameOfKind, type ValueKind } from './types';
 
 /**
@@ -26,51 +26,62 @@ export function readField(object: PlainObject, name: string): unknown {
   return isField ? object[name] : undefined;
 }
 
-/** A negative index counts from the end. */
+/** There is nothing before the first item. */
 export function readItem(list: readonly unknown[], index: number): unknown {
-  const position = index < 0 ? list.length + index : index;
-  return Object.hasOwn(list, position) ? list[position] : undefined;
+  return Object.hasOwn(list, index) ? list[index] : undefined;
 }
 
-export function fieldNames(object: PlainObject): string[] {
+export function keysOf(object: PlainObject): string[] {
   return Object.keys(object).filter((name) => name !== '__proto__');
 }
 
-/** Gives the value back when it is of the declared kind, and null when it is missing. */
-export type Conversion = (value: unknown) => unknown;
+class FailedRead {
+  constructor(readonly origin: unknown) {}
+}
 
-const CONVERSIONS: Readonly<Record<ValueKind, Conversion>> = {
-  number: (value) =>
-    typeof value === 'number' ? finite(value) : nullOr('number', value),
-  string: (value) =>
-    typeof value === 'string' ? value : nullOr('string', value),
-  boolean: (value) =>
-    typeof value === 'boolean' ? value : nullOr('boolean', value),
-  array: (value) => (Array.isArray(value) ? value : nullOr('array', value)),
-  object: (value) => (isPlainObject(value) ? value : nullOr('object', value)),
-  null: (value) => nullOr('null', value),
+/** Stands in the data for a value that is itself an error; the origin comes with the outcome. */
+export function failedRead(origin?: unknown): unknown {
+  return new FailedRead(origin);
+}
+
+export function isMissing(value: unknown): boolean {
+  return value === null || value === undefined || value instanceof FailedRead;
+}
+
+/** A minus zero in the data is read as a zero. */
+const WITHOUT_SIGN = 0;
+
+const FITS: Readonly<Record<ValueKind, (value: unknown) => boolean>> = {
+  integer: Number.isSafeInteger,
+  number: Number.isFinite,
+  text: (value) => typeof value === 'string',
+  boolean: (value) => typeof value === 'boolean',
+  list: Array.isArray,
+  object: isPlainObject,
+  dictionary: isPlainObject,
+  null: () => false,
 };
 
+/** Gives a value back when it is of the declared kind, and null when it is missing. */
+export type Conversion = (value: unknown) => unknown;
+
 export function conversionTo(kind: ValueKind): Conversion {
-  if (!Object.hasOwn(CONVERSIONS, kind)) {
-    throw new Failure('invalid-input', 'The type source gave no known kind');
+  if (!Object.hasOwn(FITS, kind)) {
+    throw invalidInput('The type source gave no known kind');
   }
-  return CONVERSIONS[kind];
-}
+  const fits = FITS[kind];
 
-function nullOr(kind: ValueKind, value: unknown): null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  throw new Failure(
-    'type-mismatch',
-    `The value in the data is not ${nameOfKind(kind)}`,
-  );
-}
-
-export function finite(value: number): number {
-  if (!Number.isFinite(value)) {
-    throw new Failure('non-finite', 'The result is not a finite number');
-  }
-  return value;
+  return (value) => {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    if (value instanceof FailedRead) {
+      throw new Failure('upstream', undefined, { origin: value.origin });
+    }
+    if (!fits(value)) {
+      const message = `The value in the data is not ${nameOfKind(kind)}`;
+      throw new Failure('data-mismatch', message);
+    }
+    return value === 0 ? WITHOUT_SIGN : value;
+  };
 }

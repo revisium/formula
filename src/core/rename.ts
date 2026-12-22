@@ -1,22 +1,20 @@
-import type { ASTNode } from '../syntax';
-import { isPlainObject } from './data';
-import { Failure, failureOf } from './failure';
-import type { ParseOutcome } from './formula';
-import { parseTree, type FormulaTree } from './formula-tree';
-import { limitsOf, type LimitOptions } from './limits';
-import { parsePath, placeOfSteps } from './path';
-import { print, printNode } from './print';
-import { readsOf, type WrittenRead } from './reads';
-import { refusalOf, refusalOfAll, requireTree, sourceOf } from './refusal';
 import {
-  moveRoute,
-  routeOfField,
-  routeOfRead,
-  type PlaceMove,
-  type Route,
-} from './route';
-import { childrenFirst, withChildren } from './tree-walk';
-import { writeRoute } from './write-route';
+  Failure,
+  failureOf,
+  invalidInput,
+  originText,
+  partsOf,
+  pathText,
+  stepText,
+  type Node,
+  type Origin,
+  type Path,
+  type PathStep,
+  type Span,
+} from '../syntax';
+import { isPlainObject } from './data';
+import { placeOf } from './dependencies';
+import { parsePath, Surroundings, type Steps } from './surroundings';
 
 /** A place of the schema, such as `items[*].price`, and the place it is at now. */
 export interface FieldMove {
@@ -31,132 +29,239 @@ export interface SchemaChange {
   readonly moves: readonly FieldMove[];
 }
 
-/**
- * The formula that reads the same values after places of the schema were renamed or moved. What
- * lies inside of a moved place moves with it. The tree itself is given back when nothing changes.
- */
-export function rename(
-  tree: FormulaTree,
-  change: SchemaChange,
-  options?: LimitOptions,
-): ParseOutcome {
-  try {
-    requireTree(tree);
-    const limits = limitsOf(options);
-    const mover = new ReadMover(tree, change);
-    const source = printNode(mover.move());
-    if (mover.failures.length > 0) {
-      return refusalOfAll(mover.failures, tree.source);
-    }
-    const isSame = source === print(tree);
-    return { ok: true, tree: isSame ? tree : parseTree(source, limits) };
-  } catch (thrown) {
-    return refusalOf(thrown, sourceOf(tree));
-  }
+/** One step from the row down to what is read, or down to the formula. */
+interface RouteStep {
+  readonly step: PathStep;
+  /** Written in brackets in the formula. */
+  readonly written?: string;
+  /** Which of the lists and dictionaries around the formula it goes into. */
+  readonly around?: number;
 }
 
-class ReadMover {
+type Route = readonly RouteStep[];
+
+interface Move {
+  readonly from: Steps;
+  readonly to: Steps;
+}
+
+/** Rewrites the reads of moved places in the text of a formula, and nothing else in it. */
+export class Renaming {
   readonly failures: Failure[] = [];
-  private readonly moves: readonly PlaceMove[];
-  private readonly before: Route;
-  private readonly after: Route;
-  private readonly moved = new Map<ASTNode, ASTNode>();
+  private readonly moves: readonly Move[];
+  private readonly before: Surroundings;
+  private readonly after: Surroundings;
+  private readonly container: Route;
 
   constructor(
-    private readonly tree: FormulaTree,
-    change: SchemaChange,
+    private readonly source: string,
+    change: unknown,
   ) {
-    const { field, moves } = requireChange(change);
-    const route = routeOfField(placeAt(field));
-    this.moves = moves.map(parseMove);
-    this.before = containerOf(route);
-    this.after = containerOf(moveRoute(route, this.moves));
-  }
-
-  move(): ASTNode {
-    const { root } = this.tree;
-    const reads = new Map(readsOf(root).map((read) => [read.node, read]));
-    for (const node of childrenFirst(root)) {
-      const read = reads.get(node);
-      const moved = read
-        ? this.attempt(read)
-        : withoutNewCall(
-            node,
-            withChildren(node, (child) => this.movedOf(child)),
-          );
-      this.moved.set(node, moved);
+    if (!isPlainObject(change) || !Array.isArray(change['moves'])) {
+      throw invalidInput(
+        'The change must look like `{ field, moves: [{ from, to }] }`',
+      );
     }
-    return this.movedOf(root);
+    this.moves = change['moves'].map((move: unknown) => {
+      const { from, to } = isPlainObject(move) ? move : {};
+      return { from: placeOf(parsePath(from)), to: placeOf(parsePath(to)) };
+    });
+    const field = placeOf(parsePath(change['field']));
+    const moved = this.moved(routeAround(field));
+    this.before = new Surroundings(pathText(field));
+    this.after = new Surroundings(pathText(moved.map(({ step }) => step)));
+    this.container = moved;
   }
 
-  private movedOf(node: ASTNode): ASTNode {
-    return this.moved.get(node) as ASTNode;
+  rewrite(root: Node): string {
+    const { length } = this.source;
+    return this.textOf(0, length, [root]);
   }
 
-  private attempt(read: WrittenRead): ASTNode {
-    try {
-      return this.moveRead(read);
-    } catch (thrown) {
-      const failure = failureOf(thrown);
-      failure.locate(this.tree.spanOf(read.node));
-      this.failures.push(failure);
-      return read.node;
-    }
-  }
-
-  private moveRead(read: WrittenRead): ASTNode {
-    const movedOf = (node: ASTNode) => this.movedOf(node);
-    const route = routeOfRead(read, this.before);
-    return route
-      ? writeRoute(moveRoute(route, this.moves), this.after, {
-          place: read.place,
-          movedOf,
-        })
-      : withChildren(read.node, movedOf);
-  }
-}
-
-/** `["a"](1)` calls no function, and must not begin to: `sum(1)` would. */
-function withoutNewCall(before: ASTNode, after: ASTNode): ASTNode {
-  const wasCall =
-    before.type !== 'CallExpression' || before.callee.type === 'Identifier';
-  if (
-    wasCall ||
-    after.type !== 'CallExpression' ||
-    after.callee.type !== 'Identifier'
-  ) {
-    return after;
-  }
-  const { name } = after.callee;
-  return { ...after, callee: { type: 'BracketedIdentifier', name } };
-}
-
-function containerOf(field: Route): Route {
-  if (field.at(-1)?.step.kind !== 'field') {
-    throw new Failure('invalid-input', 'A formula must belong to a field');
-  }
-  return field.slice(0, -1);
-}
-
-function requireChange(change: unknown): SchemaChange {
-  if (!isPlainObject(change) || !Array.isArray(change['moves'])) {
-    throw new Failure(
-      'invalid-input',
-      'The change must look like `{ field, moves: [{ from, to }] }`',
+  /** The source between two offsets, the paths inside of it rewritten. */
+  private textOf(start: number, end: number, nodes: readonly Node[]): string {
+    const paths = nodes.flatMap(outerPathsIn);
+    return this.replaced(
+      { start, end },
+      paths.map((path) => ({ ...path, text: this.pathText(path) })),
     );
   }
-  return change as unknown as SchemaChange;
-}
 
-function parseMove(move: unknown): PlaceMove {
-  const { from, to } = isPlainObject(move) ? move : {};
-  return { from: placeAt(from), to: placeAt(to) };
-}
-
-function placeAt(path: unknown) {
-  const steps = placeOfSteps(parsePath(path));
-  if (steps.length === 0) {
-    throw new Failure('invalid-input', 'The root is not a field');
+  private replaced(
+    { start, end }: Span,
+    changes: readonly (Span & { readonly text: string })[],
+  ): string {
+    let text = '';
+    let at = start;
+    for (const change of changes) {
+      text += this.source.slice(at, change.start) + change.text;
+      at = change.end;
+    }
+    return text + this.source.slice(at, end);
   }
-  return steps;
+
+  private pathText(path: Path): string {
+    try {
+      return this.movedPath(path);
+    } catch (thrown) {
+      const failure = failureOf(thrown);
+      failure.locate(path);
+      this.failures.push(failure);
+      return '';
+    }
+  }
+
+  /** A path that leads to the same place keeps the way it is written. */
+  private movedPath(path: Path): string {
+    const { origin, steps } = path;
+    const written = steps.map((step): RouteStep => {
+      const { start, end, inside } = step;
+      return step.kind === 'field'
+        ? { step }
+        : { step, written: this.textOf(start, end, inside ? [inside] : []) };
+    });
+    const asWritten = textOfSteps(written);
+    const start = this.startOf(origin);
+    if (start) {
+      const route = this.moved([...start, ...written]);
+      const [newOrigin, taken] = this.startIn(route, origin);
+      const text = originText(newOrigin) + textOfSteps(route.slice(taken));
+      if (text !== originText(origin) + asWritten) {
+        return text.replace(/^\./, '');
+      }
+    }
+    const brackets = steps.flatMap((step, index) => {
+      const text = written[index]?.written;
+      return step.kind === 'entry' && text ? [{ ...step, text }] : [];
+    });
+    return this.replaced(path, brackets);
+  }
+
+  private startOf(origin: Origin): Route | undefined {
+    if (origin.kind === 'position') {
+      const enclosing = this.before.enclosing(origin);
+      return enclosing && routeAround([...enclosing.container, enclosing.step]);
+    }
+    const path = this.before.pathTo(origin);
+    return path && routeAround(path);
+  }
+
+  /** The longest `from` decides: a field moved out of a moved object goes its own way. */
+  private moved(route: Route): Route {
+    const [move] = this.moves
+      .filter(({ from }) => isWithin(route, from))
+      .sort((one, other) => other.from.length - one.from.length);
+    if (!move) {
+      return route;
+    }
+    const { from, to } = move;
+    const brackets = route
+      .slice(0, from.length)
+      .filter(({ step }) => step.kind !== 'field')
+      .values();
+    const head = to.map(
+      (step): RouteStep =>
+        step.kind === 'field' ? { step } : (brackets.next().value ?? { step }),
+    );
+    if (
+      [...brackets].some(({ step, written }) => step.kind === 'each' && written)
+    ) {
+      throw new Failure('unreachable');
+    }
+    return [...head, ...route.slice(from.length)];
+  }
+
+  /** The place to start from now, and how many steps lead to it. */
+  private startIn(route: Route, origin: Origin): [Origin, taken: number] {
+    if ('outer' in origin) {
+      return this.wordIn(route, origin);
+    }
+    const shared = this.sharedSteps(route);
+    const isWritten = (steps: Route) =>
+      steps.every(({ step, written }) => step.kind === 'field' || written);
+    if (origin.kind === 'row' && isWritten(route)) {
+      return [origin, 0];
+    }
+    const { objects } = this.after;
+    const preferred = origin.kind === 'parent' ? origin.levels : 0;
+    for (const levels of [preferred, ...objects.keys()]) {
+      const end = objects.at(-1 - levels) ?? Infinity;
+      const isNamed = levels > 0 || route[end]?.step.kind === 'field';
+      if (end <= shared && isNamed && isWritten(route.slice(end))) {
+        return [levels > 0 ? { kind: 'parent', levels } : { kind: 'own' }, end];
+      }
+    }
+    throw new Failure('unreachable');
+  }
+
+  /** The word about the same list around the formula as before, however deep it is now. */
+  private wordIn(
+    route: Route,
+    origin: Extract<Origin, { outer: number }>,
+  ): [Origin, taken: number] {
+    const list = this.before.containers.length - 1 - origin.outer;
+    const index = route.findIndex(({ around }) => around === list);
+    const { containers } = this.after;
+    const isAround =
+      this.container[index]?.around === list &&
+      this.sharedSteps(route) >= index;
+    if (index < 0 || !isAround) {
+      throw new Failure('unreachable');
+    }
+    const outer = containers.length - 1 - containers.indexOf(index);
+    return [{ ...origin, outer }, index + 1];
+  }
+
+  /** How far a route goes the way of the formula itself, into the same items. */
+  private sharedSteps(route: Route): number {
+    const parting = this.container.findIndex((own, index) => {
+      const taken = route[index];
+      return !taken || !isSameStep(taken, own);
+    });
+    return parting < 0 ? this.container.length : parting;
+  }
+}
+
+function isSameStep(taken: RouteStep, own: RouteStep): boolean {
+  if (taken.step.kind === 'field' || own.step.kind === 'field') {
+    return isAt(taken, own.step);
+  }
+  const isOwnItem = taken.around === undefined || taken.around === own.around;
+  return !taken.written && isOwnItem;
+}
+
+/** The first list or dictionary around the formula is the outermost. */
+function routeAround(steps: Steps): Route {
+  let around = 0;
+  return steps.map((step) =>
+    step.kind === 'field' ? { step } : { step, around: around++ },
+  );
+}
+
+function isWithin(route: Route, place: Steps): boolean {
+  return (
+    place.length <= route.length &&
+    place.every((step, index) => isAt(route[index] as RouteStep, step))
+  );
+}
+
+function isAt({ step }: RouteStep, place: PathStep): boolean {
+  return step.kind === 'field' && place.kind === 'field'
+    ? step.name === place.name
+    : (step.kind === 'field') === (place.kind === 'field');
+}
+
+function textOfSteps(route: Route): string {
+  return route
+    .map(({ step, written }) => {
+      if (step.kind !== 'field' && written === undefined) {
+        throw new Failure('unreachable');
+      }
+      return step.kind === 'field' ? stepText(step) : written;
+    })
+    .join('');
+}
+
+function outerPathsIn(node: Node): Path[] {
+  return node.type === 'Path' ? [node] : partsOf(node).flatMap(outerPathsIn);
 }

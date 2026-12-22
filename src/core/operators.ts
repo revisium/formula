@@ -1,110 +1,93 @@
+import { SLOW_OPERATION, type Budget } from '../syntax';
 import {
-  anything,
-  boolean,
-  evaluateAnd,
-  evaluateOr,
-  formulaFunctions,
-  joinValues,
-  number,
-  numericPair,
-  operationsOf,
-  printable,
-  text,
+  BOOLEAN,
+  charged,
+  compare,
+  conjunction,
+  disjunction,
+  form,
+  isEqual,
+  NUMBER,
+  ORDERED,
+  SAME,
+  SCALAR,
 } from './functions';
-import { SLOW_OPERATION, type Budget } from './limits';
 import { power } from './math/power';
 import { divide, remainder } from './numbers';
-import {
-  takes,
-  type Operation,
-  type Parameter,
-  type Signature,
-  type SignatureEvaluator,
-} from './signature';
-
-const literalNull: Parameter = { kinds: [], isList: false, takesNull: true };
+import { strict, type Form } from './operation';
+import { joined, textOf } from './text';
 
 function arithmetic(
+  op: string,
+  result: Form['result'],
   calculate: (left: number, right: number) => number,
-  steps?: number,
-): Signature {
-  return numericPair(calculate, { steps, isItemWise: true });
+  steps = 0,
+): [string, Form] {
+  const build = charged(steps, calculate);
+  return [op, form(`a ${op} b`, [NUMBER, NUMBER], result, build)];
 }
-
-type Ordered = string | number;
 
 function ordering(
-  compare: (left: Ordered, right: Ordered) => boolean,
-): Signature[] {
-  return [number, text].map((side) =>
-    takes(side, side).gives(
+  op: string,
+  isInOrder: (difference: number) => boolean,
+): [string, Form] {
+  const apply = (
+    budget: Budget,
+    left: number | string,
+    right: number | string,
+  ) => isInOrder(compare(budget, left, right));
+  return [op, form(`a ${op} b`, [ORDERED, ORDERED], 'boolean', strict(apply))];
+}
+
+export const binaryOperators: ReadonlyMap<string, Form> = new Map([
+  ['or', form('a or b …', [BOOLEAN], 'boolean', disjunction)],
+  ['and', form('a and b …', [BOOLEAN], 'boolean', conjunction)],
+  ['==', form('a == b', [SAME, SAME], 'boolean', strict(isEqual))],
+  [
+    '!=',
+    form(
+      'a != b',
+      [SAME, SAME],
       'boolean',
-      (budget, left: Ordered, right: Ordered) => {
-        spendOnComparison(budget, left, right);
-        return compare(left, right);
-      },
+      strict((budget, left, right) => !isEqual(budget, left, right)),
     ),
-  );
-}
+  ],
+  ordering('<', (difference) => difference < 0),
+  ordering('<=', (difference) => difference <= 0),
+  ordering('>', (difference) => difference > 0),
+  ordering('>=', (difference) => difference >= 0),
+  arithmetic('+', 'numeric', (left, right) => left + right),
+  arithmetic('-', 'numeric', (left, right) => left - right),
+  arithmetic('*', 'numeric', (left, right) => left * right),
+  arithmetic('/', 'number', divide),
+  arithmetic('%', 'numeric', remainder),
+  arithmetic('^', 'number', power, SLOW_OPERATION),
+]);
 
-/** Values of one kind, or anything with the literal `null`; the answer is never null. */
-function equality(expected: boolean): Signature[] {
-  const evaluate: SignatureEvaluator = (evaluation, left, [rightOf]) => {
-    const right = rightOf?.(evaluation);
-    spendOnComparison(evaluation, left, right);
-    return (left === right) === expected;
-  };
-  const pairs = [
-    ...[number, text, boolean].map((side) => [side, side]),
-    [anything, literalNull],
-    [literalNull, anything],
-  ];
-  return pairs.map((pair) =>
-    takes(...pair).decides('boolean', evaluate, { nullable: 'never' }),
-  );
-}
+export const unaryOperators: Readonly<Record<'-' | 'not', Form>> = {
+  '-': form(
+    '-a',
+    [NUMBER],
+    'numeric',
+    strict((_, value: number) => -value),
+  ),
+  not: form(
+    'not a',
+    [BOOLEAN],
+    'boolean',
+    strict((_, value) => !value),
+  ),
+};
 
-function spendOnComparison(budget: Budget, left: unknown, right: unknown) {
-  if (typeof left === 'string' && typeof right === 'string') {
-    budget.spendOnText(Math.min(left.length, right.length));
-  }
-}
-
-const joining = [takes(text, printable), takes(printable, text)].map((sides) =>
-  sides.gives('string', joinValues, { isItemWise: true }),
+/** Joins the values placed in a text with the plain parts between them. */
+export const template = form(
+  '"{a} {b} …"',
+  [SCALAR],
+  'text',
+  strict((budget, ...parts) =>
+    joined(
+      budget,
+      parts.map((part) => textOf(budget, part)),
+    ),
+  ),
 );
-
-export const binaryOperators = operationsOf({
-  '||': takes(boolean, boolean).decides('boolean', evaluateOr),
-  '&&': takes(boolean, boolean).decides('boolean', evaluateAnd),
-  '==': equality(true),
-  '!=': equality(false),
-  '>': ordering((left, right) => left > right),
-  '<': ordering((left, right) => left < right),
-  '>=': ordering((left, right) => left >= right),
-  '<=': ordering((left, right) => left <= right),
-  '+': [arithmetic((left, right) => left + right), ...joining],
-  '-': arithmetic((left, right) => left - right),
-  '*': arithmetic((left, right) => left * right),
-  '/': arithmetic(divide),
-  '%': arithmetic(remainder),
-  /** Chains to the right, so its exponent is computed first. */
-  '^': arithmetic((exponent, base) => power(base, exponent), SLOW_OPERATION),
-});
-
-export const unaryOperators = operationsOf({
-  '-': takes(number).gives('number', (_, value: number) => -value, {
-    isItemWise: true,
-  }),
-  '!': takes(boolean).gives('boolean', (_, value: boolean) => !value),
-});
-
-export const conditional: Operation = {
-  name: '? :',
-  signatures: formulaFunctions.get('if')?.signatures ?? [],
-};
-
-export const indexing: Operation = {
-  name: '[ ]',
-  signatures: [takes(number).gives('number', (_, value) => value)],
-};

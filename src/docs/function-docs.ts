@@ -1,17 +1,19 @@
+import { formulaFunctions, type Form } from '../core';
 import type { Example } from './sample';
 
 export type FunctionGroup =
-  | 'string'
-  | 'numeric'
-  | 'boolean'
-  | 'array'
-  | 'conversion'
-  | 'conditional';
+  | 'text'
+  | 'numbers'
+  | 'lists'
+  | 'choice'
+  | 'conversion';
 
 interface FunctionDoc {
   readonly group: FunctionGroup;
   readonly description: string;
   readonly examples: readonly Example[];
+  /** Said here when the way to call it does not tell. */
+  readonly empty?: string;
 }
 
 const inGroup =
@@ -22,142 +24,148 @@ const inGroup =
     examples,
   });
 
-const string = inGroup('string');
-const numeric = inGroup('numeric');
-const boolean = inGroup('boolean');
-const array = inGroup('array');
+const text = inGroup('text');
+const numbers = inGroup('numbers');
+const lists = inGroup('lists');
+const choice = inGroup('choice');
 const conversion = inGroup('conversion');
-const conditional = inGroup('conditional');
 
 /** What the function table cannot tell: what each function is for. */
 export const functionDocs: Readonly<Record<string, FunctionDoc>> = {
-  concat: string('Joins values into one text', [
-    'concat(name, " x", quantity)',
-    '"Ann x3"',
+  if: {
+    ...choice(
+      'The value after the first condition that is true, or the last one',
+      ['if(qty > 2, "many", "few")', '"many"'],
+      ['if(qty > 5, "many", qty > 2, "some", "few")', '"some"'],
+    ),
+    empty: 'null when a condition reached or the value chosen is null',
+  },
+  isnull: choice('Whether a value is missing', ['isnull(note)', 'true']),
+  coalesce: choice('The first value that is not null', [
+    'coalesce(note, title)',
+    '"Lamp"',
   ]),
-  upper: string('Writes a text in upper case', ['upper(name)', '"ANN"']),
-  lower: string('Writes a text in lower case', ['lower(name)', '"ann"']),
-  trim: string('Removes the spaces around a text', ['trim("  a ")', '"a"']),
-  left: string('The first characters of a text', [
-    'left("formula", 4)',
-    '"form"',
-  ]),
-  right: string('The last characters of a text', [
-    'right("formula", 3)',
-    '"ula"',
-  ]),
-  replace: string('Replaces the first occurrence, taken literally', [
-    'replace("a-b-c", "-", "+")',
-    '"a+b-c"',
-  ]),
-  replaceall: string('Replaces every occurrence, taken literally', [
-    'replaceall("a-b-c", "-", "+")',
-    '"a+b+c"',
-  ]),
-  join: string('Joins the texts of a list, with `,` between them by default', [
-    'join(tags, " | ")',
-    '"new | sale"',
-  ]),
-  contains: string('Whether a text has another one inside', [
-    'contains(name, "nn")',
-    'true',
-  ]),
-  startswith: string('Whether a text begins with another one', [
-    'startswith(name, "A")',
-    'true',
-  ]),
-  endswith: string('Whether a text ends with another one', [
-    'endswith(name, "A")',
-    'false',
-  ]),
-  length: string(
-    'Counts the characters of a text or the items of a list, empty items too',
-    ['length(name)', '3'],
-    ['length(items)', '2'],
-  ),
-  round: numeric(
-    'Rounds to so many decimal digits, 0 by default; a half goes away from zero',
-    ['round(1.005, 2)', '1.01'],
+  round: numbers(
+    'Rounds to a whole number, or to so many decimal digits; a half goes away from zero',
     ['round(-2.5)', '-3'],
+    ['round(1.005, 2)', '1.01'],
     ['round(1234, -2)', '1200'],
   ),
-  floor: numeric('The whole number below', ['floor(-1.5)', '-2']),
-  ceil: numeric('The whole number above', ['ceil(1.2)', '2']),
-  abs: numeric('The number without its sign', ['abs(-5)', '5']),
-  sign: numeric('-1, 0 or 1', ['sign(-5)', '-1']),
-  sqrt: numeric(
+  floor: numbers('The whole number below', ['floor(-1.5)', '-2']),
+  ceil: numbers('The whole number above', ['ceil(1.2)', '2']),
+  abs: numbers('The number without its sign', ['abs(-5)', '5']),
+  sqrt: numbers(
     'The square root',
     ['sqrt(16)', '4'],
     ['sqrt(-1)', 'non-finite'],
   ),
-  pow: numeric('A power, the same as `^`', ['pow(2, 10)', '1024']),
-  exp: numeric('The power of e', ['exp(0)', '1']),
-  log: numeric(
-    'The natural logarithm',
-    ['log(1)', '0'],
-    ['log(0)', 'non-finite'],
+  exp: numbers('The power of e', ['exp(0)', '1']),
+  ln: numbers('The natural logarithm', ['ln(1)', '0'], ['ln(0)', 'non-finite']),
+  log10: numbers('The decimal logarithm', ['log10(1000)', '3']),
+  min: numbers(
+    'The least of the items, or of the numbers given',
+    ['min(scores[*])', '3'],
+    ['min(price, qty)', '3'],
   ),
-  log10: numeric('The decimal logarithm', ['log10(1000)', '3']),
-  min: numeric(
-    'The least of the numbers, or of the items of a list',
-    ['min(price, quantity)', '3'],
-    ['min(scores)', '3'],
-  ),
-  max: numeric(
-    'The greatest of the numbers, or of the items of a list',
-    ['max(price, quantity)', '100'],
+  max: numbers(
+    'The greatest of the items, or of the numbers given',
     ['max(items[*].price)', '20'],
+    ['max(price, qty)', '12.5'],
   ),
-  and: boolean('Whether all the values are true, the same as `&&`', [
-    'and(active, stock > 0)',
+  length: text('Counts the characters', ['length(title)', '4']),
+  upper: text('Writes in upper case', ['upper(title)', '"LAMP"']),
+  lower: text('Writes in lower case', ['lower(title)', '"lamp"']),
+  trim: text('Removes the spaces around', ['trim("  a ")', '"a"']),
+  substring: text(
+    'So many characters from a position; a negative position counts from the end',
+    ['substring(title, 0, 2)', '"La"'],
+    ['substring(title, -2, 2)', '"mp"'],
+  ),
+  replace: text('Replaces every occurrence, taken literally', [
+    'replace("a-b-c", "-", "+")',
+    '"a+b+c"',
+  ]),
+  contains: text('Whether a text has another one inside', [
+    'contains(title, "am")',
+    'true',
+  ]),
+  startswith: text('Whether a text begins with another one', [
+    'startswith(title, "La")',
+    'true',
+  ]),
+  endswith: text('Whether a text ends with another one', [
+    'endswith(title, "La")',
     'false',
   ]),
-  or: boolean('Whether any of the values is true, the same as `||`', [
-    'or(active, stock > 0)',
+  number: conversion(
+    'Reads a number written like `-12.5` or `1e3`',
+    ['number("-12.5")', '-12.5'],
+    ['number("abc")', 'invalid-value'],
+  ),
+  sum: lists('Adds the items', ['sum(items[*].price)', '30']),
+  avg: lists('The mean of the items', ['avg(scores[*])', '4']),
+  count: lists('Counts the items that are not null', ['count(items[*])', '2']),
+  join: lists('Joins the texts of the items, the separator between them', [
+    'join(tags[*], ", ")',
+    '"new, sale"',
+  ]),
+  includes: lists('Whether any item equals the value', [
+    'includes(tags[*], "sale")',
     'true',
   ]),
-  not: boolean('The opposite, the same as `!`', ['not(active)', 'false']),
-  includes: array('Whether a list has the value among its items', [
-    'includes(tags, "sale")',
-    'true',
+  keys: lists('The keys of a dictionary, in the order of their characters', [
+    'join(keys(rates), " ")',
+    '"EUR USD"',
   ]),
-  sum: array(
-    'Adds the items up, empty ones skipped; 0 for an empty list',
-    ['sum(scores)', '8'],
-    ['sum(items[*].price * items[*].quantity)', '40'],
-  ),
-  avg: array('The average of the items, empty ones skipped', [
-    'avg(scores)',
-    '4',
-  ]),
-  count: array('How many items are not empty', ['count(tags)', '2']),
-  first: array('The first item', ['first(items).price', '10']),
-  last: array('The last item', ['last(tags)', '"sale"']),
-  tostring: conversion('Writes a value as text', ['tostring(price)', '"100"']),
-  tonumber: conversion(
-    'Reads a number written as text',
-    ['tonumber("1.5")', '1.5'],
-    ['tonumber("abc")', 'invalid-value'],
-  ),
-  toboolean: conversion(
-    'Reads the text `true` or `false`',
-    ['toboolean("false")', 'false'],
-    ['toboolean("yes")', 'invalid-value'],
-  ),
-  if: conditional('Chooses one of two values, the same as `? :`', [
-    'if(stock > 0, "in stock", "sold out")',
-    '"sold out"',
-  ]),
-  coalesce: conditional('The first value that is not empty', [
-    'coalesce(note, "none")',
-    '"none"',
-  ]),
-  isnull: conditional('Whether the value is empty', ['isnull(note)', 'true']),
 };
 
-/** Where the table alone would mislead. */
-export const emptyRules: Readonly<Record<string, string>> = {
-  and: 'null when no value is false and any is null',
-  or: 'null when no value is true and any is null',
-  if: 'null when the condition or the chosen value is null',
+const RESULTS: Readonly<Record<'numeric' | 'shared', string>> = {
+  numeric: 'integer when all the numbers are, else number',
+  shared: 'the kind of the values',
 };
+
+/** What a function gives, for each way to call it. */
+export function resultOf(forms: readonly Form[]): string {
+  return distinct(
+    forms.map(({ result }) =>
+      result === 'numeric' || result === 'shared' ? RESULTS[result] : result,
+    ),
+  );
+}
+
+export function signatureOf(forms: readonly Form[]): string {
+  return distinct(forms.map((form) => form.text));
+}
+
+/** What a function makes of null values. */
+export function emptyRuleOf(name: string, forms: readonly Form[]): string {
+  return functionDocs[name]?.empty ?? distinct(forms.map(nullRuleOf));
+}
+
+function nullRuleOf({ nullable, parameterAt, takes }: Form): string {
+  const isOverItems = parameterAt(0, 1).isList === true;
+  if (nullable([false])) {
+    return 'null items are skipped, null when there are no others';
+  }
+  if (isOverItems) {
+    return takes(2)
+      ? 'null items are skipped, null when the other argument is null'
+      : 'null items are skipped';
+  }
+  if (!nullable([true])) {
+    return 'never null';
+  }
+  return nullable([true, false])
+    ? 'null when any argument is null'
+    : 'null when every argument is null';
+}
+
+function distinct(texts: readonly string[]): string {
+  return [...new Set(texts)].join(' or ');
+}
+
+export function functionsIn(group: FunctionGroup) {
+  return [...formulaFunctions]
+    .filter(([name]) => functionDocs[name]?.group === group)
+    .map(([name, forms]) => ({ name, forms }));
+}

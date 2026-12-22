@@ -1,4 +1,4 @@
-import { limitFailure, type Budget } from './limits';
+import type { Budget } from '../syntax';
 
 const FIRST_HALF = 0xd800 >> 10;
 const SECOND_HALF = 0xdc00 >> 10;
@@ -22,53 +22,57 @@ export function countCharacters(budget: Budget, text: string): number {
   return count;
 }
 
-export function firstCharacters(
+/** So many characters from a position; a negative position counts from the end. */
+export function substring(
   budget: Budget,
   text: string,
+  position: number,
   count: number,
 ): string {
-  if (count >= text.length) {
-    return text;
-  }
-  budget.spendOnCharacters(count);
-  let end = 0;
-  for (let taken = 0; taken < count && end < text.length; taken++) {
-    end += isPairAt(text, end) ? 2 : 1;
-  }
-  return text.slice(0, end);
+  const first =
+    position < 0 ? countCharacters(budget, text) + position : position;
+  const last = first + count;
+  const start = skipCharacters(budget, text, 0, first);
+  const end = skipCharacters(budget, text, start, last - Math.max(first, 0));
+  return text.slice(start, end);
 }
 
-export function lastCharacters(
+function skipCharacters(
   budget: Budget,
   text: string,
+  start: number,
   count: number,
-): string {
-  if (count >= text.length) {
-    return text;
+): number {
+  budget.spendOnCharacters(Math.min(Math.max(count, 0), text.length));
+  let index = start;
+  for (let skipped = 0; skipped < count && index < text.length; skipped++) {
+    index += isPairAt(text, index) ? 2 : 1;
   }
-  budget.spendOnCharacters(count);
-  let start = text.length;
-  for (let taken = 0; taken < count && start > 0; taken++) {
-    start -= isPairAt(text, start - 2) ? 2 : 1;
-  }
-  return text.slice(start);
+  return index;
 }
 
-/**
- * To be asked before a text of that many UTF-16 units is built. Its characters are at least
- * half as many, so they are counted only when the units alone do not decide.
- */
-export function allowText(
+/** Negative when the first text comes before the second in the order of Unicode characters. */
+export function compareTexts(
   budget: Budget,
-  units: number,
-  countBuilt: () => number,
-): void {
-  const { limits } = budget;
-  const isTooLong =
-    units > limits.stringLength &&
-    (units > 2 * limits.stringLength || countBuilt() > limits.stringLength);
-  if (isTooLong) {
-    throw limitFailure('stringLength', limits);
+  first: string,
+  second: string,
+): number {
+  const shared = Math.min(first.length, second.length);
+  let index = 0;
+  while (
+    index < shared &&
+    first.charCodeAt(index) === second.charCodeAt(index)
+  ) {
+    index++;
   }
-  budget.spendOnCharacters(units);
+  budget.spendOnCharacters(index);
+  return index === shared
+    ? first.length - second.length
+    : rankOf(first.charCodeAt(index)) - rankOf(second.charCodeAt(index));
+}
+
+/** Halves of pairs stand for characters after all the others. */
+function rankOf(unit: number): number {
+  const isHalf = unit >= 0xd800 && unit <= 0xdfff;
+  return isHalf ? unit + 0x10000 : unit;
 }

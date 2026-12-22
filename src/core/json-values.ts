@@ -1,94 +1,90 @@
-import { isPlainObject, readField, readItem, type PlainObject } from './data';
-import { Failure } from './failure';
-import { readFrom, surroundingsOf, type Surroundings } from './places';
-import type { Place, ValueSource } from './types';
-
-export interface ArrayLevel {
-  readonly index: number;
-  readonly length: number;
-  readonly prev?: unknown;
-  readonly next?: unknown;
-}
+import { invalidInput, type Origin, type PathStep } from '../syntax';
+import { isPlainObject, keysOf, readField, readItem } from './data';
+import { Surroundings, type Steps } from './surroundings';
+import type { ValueSource } from './types';
 
 export interface JsonContext {
+  /** The whole row. */
   readonly rootData: unknown;
-  /** The object the formula belongs to; read from the root by `currentPath` when absent. */
-  readonly itemData?: unknown;
-  /** Where that object is, such as `orders[0].items[1]`; directly in the root when absent. */
-  readonly currentPath?: string;
-  /** The arrays around it, from the innermost. */
-  readonly arrayContext?: { readonly levels: readonly ArrayLevel[] };
+  /** Where the formula is, such as `orders[0].lines[1].total`; in the row when absent. */
+  readonly field?: string;
 }
 
-type ContextPlace = Extract<Place, { origin: 'context' }>;
-
 /** Reads plain JSON data; whatever is wrong with the context is reported by the first read. */
-export function jsonValues(context: JsonContext): ValueSource {
-  let surroundings: Surroundings<PlainObject> | undefined;
+export function jsonValues({ rootData, field }: JsonContext): ValueSource {
+  let around: Surroundings | undefined;
 
   return {
-    read: (place) => {
-      if (place.origin === 'context') {
-        return readContext(context, place);
+    read: (origin) => {
+      if (!isPlainObject(rootData)) {
+        throw invalidInput('The data must be a plain object');
       }
-      surroundings ??= surroundingsOfData(context);
-      return readFrom(surroundings, place, readField);
+      around ??= placeInData(field);
+      if (origin.kind === 'position') {
+        return positionIn(rootData, around, origin);
+      }
+      const path = around.pathTo(origin);
+      return path && (valueAt(rootData, path) ?? null);
     },
   };
 }
 
-function surroundingsOfData(context: JsonContext): Surroundings<PlainObject> {
-  const { rootData, itemData, currentPath } = context;
-  requireObject(rootData, 'The data');
-  const { levels } = surroundingsOf<unknown>(rootData, currentPath, {
-    field: fieldOf,
-    item: (list, index) =>
-      Array.isArray(list) && index !== '*' ? readItem(list, index) : undefined,
-  });
-  const objects = levels.map((level) =>
-    isPlainObject(level) ? level : undefined,
-  );
-  if (itemData !== undefined) {
-    requireObject(itemData, 'The current item');
-    objects.splice(currentPath ? -1 : objects.length, 1, itemData);
+const IN_ROW = new Surroundings(undefined);
+
+function placeInData(field: string | undefined): Surroundings {
+  if (field === undefined) {
+    return IN_ROW;
   }
-  return { levels: objects, items: [] };
-}
-
-function requireObject(
-  value: unknown,
-  what: string,
-): asserts value is PlainObject {
-  if (!isPlainObject(value)) {
-    throw new Failure('invalid-input', `${what} must be a plain object`);
+  const around = new Surroundings(field);
+  const isKnown = (step: PathStep) =>
+    step.kind === 'field' ||
+    (step.kind === 'entry' && step.at !== null && !isBeforeStart(step.at));
+  if (!around.field.every(isKnown)) {
+    throw invalidInput(
+      'The field must be a place in the data: `items[0].total`',
+    );
   }
+  return around;
 }
 
-function fieldOf(container: unknown, name: string): unknown {
-  return isPlainObject(container) ? readField(container, name) : undefined;
+function isBeforeStart(at: number | string): boolean {
+  return typeof at === 'number' && at < 0;
 }
 
-function readContext(context: JsonContext, place: ContextPlace): unknown {
-  const levels = context.arrayContext?.levels;
-  const level = levels?.at(place.level === 'root' ? -1 : place.level);
-  if (!level) {
+function valueAt(row: unknown, path: Steps): unknown {
+  let value = row;
+  for (const step of path) {
+    const at = step.kind === 'entry' ? step.at : null;
+    if (typeof at === 'number') {
+      value = Array.isArray(value) ? readItem(value, at) : undefined;
+    } else {
+      const name = step.kind === 'field' ? step.name : String(at);
+      value = isPlainObject(value) ? readField(value, name) : undefined;
+    }
+  }
+  return value;
+}
+
+function positionIn(
+  row: unknown,
+  around: Surroundings,
+  origin: Extract<Origin, { kind: 'position' }>,
+): unknown {
+  const enclosing = around.enclosing(origin);
+  if (enclosing?.step.kind !== 'entry') {
     return undefined;
   }
-  const { index, length } = level;
-  const isFirst = index === 0;
-  const isLast = index === length - 1;
-  switch (place.token) {
-    case 'index':
-      return index;
-    case 'length':
-      return length;
-    case 'first':
-      return isFirst;
-    case 'last':
-      return isLast;
-    case 'prev':
-      return isFirst ? null : (level.prev ?? null);
-    case 'next':
-      return isLast ? null : (level.next ?? null);
+  const { at } = enclosing.step;
+  if (origin.word === 'count') {
+    return sizeOf(valueAt(row, enclosing.container));
   }
+  const wanted = origin.word === 'index' ? 'number' : 'string';
+  return typeof at === wanted ? at : undefined;
+}
+
+function sizeOf(container: unknown): number | undefined {
+  if (Array.isArray(container)) {
+    return container.length;
+  }
+  return isPlainObject(container) ? keysOf(container).length : undefined;
 }

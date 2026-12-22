@@ -1,0 +1,136 @@
+import type { Span } from './ast';
+
+const PROBLEMS = {
+  syntax: 'This is not a formula',
+  'unknown-field': 'There is no such field',
+  'unknown-function': 'There is no such function',
+  'unknown-context': 'There is no such place around the formula',
+  arity: 'The number of arguments is wrong',
+  'type-mismatch': 'The kind of the value does not fit',
+  'mixed-lists': 'One expression cannot walk two different lists',
+  'not-scalar': 'A formula must give a single value',
+  unreachable: 'The field cannot be read in the same way at its new place',
+};
+
+const ERRORS = {
+  'division-by-zero': 'Division by zero',
+  'non-finite': 'The result is not a finite number',
+  'out-of-range': 'The whole number is too large to be exact',
+  'data-mismatch': 'The value in the data is not of the declared kind',
+  upstream: 'The value read is itself an error',
+};
+
+const EITHER = {
+  'invalid-value': 'The value is outside of what is allowed',
+  limit: 'The formula exceeds a limit',
+  'invalid-input': 'The given arguments could not be read',
+};
+
+const MESSAGES = { ...PROBLEMS, ...ERRORS, ...EITHER };
+
+/** Found when a formula is saved. */
+export type ProblemReason = keyof typeof PROBLEMS | keyof typeof EITHER;
+
+/** Found when a formula is computed for a row. */
+export type ErrorReason = keyof typeof ERRORS | keyof typeof EITHER;
+
+export type Reason = ProblemReason | ErrorReason;
+
+export interface Problem<Known = Reason> {
+  readonly reason: Known;
+  /** For the author of the formula: never holds a value of the row. */
+  readonly message: string;
+  /** Where in the source of the formula the offending fragment starts. */
+  readonly offset: number;
+  /** What the host told about a value it could not give, for `upstream`. */
+  readonly origin?: unknown;
+}
+
+export interface FailureDetails {
+  /** What to write instead. */
+  readonly hint?: string;
+  readonly span?: Span;
+  /** What a host told about a value it could not give. */
+  readonly origin?: unknown;
+}
+
+/** A fragment, and the operator in it that the offset should point at. */
+export type Place = Span & { readonly at?: number };
+
+const LONGEST_FRAGMENT = 80;
+
+const failures = new WeakSet<object>();
+
+/** Carries a problem to the public function that returns it; never leaves the library. */
+export class Failure extends Error {
+  private place: Place | undefined;
+
+  constructor(
+    readonly reason: Reason,
+    message: string = MESSAGES[reason],
+    private readonly details: FailureDetails = {},
+  ) {
+    super(message);
+    this.place = details.span;
+    failures.add(this);
+  }
+
+  /** Reads no property of a foreign value: it may be a proxy with throwing traps. */
+  static isFailure(value: unknown): value is Failure {
+    return failures.has(value as object);
+  }
+
+  /** Whether nothing more can be found out about the formula. */
+  get isFatal(): boolean {
+    return this.reason === 'limit' || this.reason === 'invalid-input';
+  }
+
+  /** The innermost place wins: an outer expression only passes the failure on. */
+  locate(place: Place | undefined): void {
+    this.place ??= place;
+  }
+
+  describe<Known>(source: unknown): Problem<Known> {
+    const { start = 0, end = 0, at = start } = this.place ?? {};
+    const fragment = shorten(String(source).slice(start, end));
+    const quoted = fragment && `: \`${fragment}\``;
+    const { hint, origin } = this.details;
+    return {
+      reason: this.reason as Known,
+      message: this.message + quoted + (hint ? `; ${hint}` : ''),
+      offset: at,
+      ...(origin !== undefined && { origin }),
+    };
+  }
+}
+
+function shorten(fragment: string): string {
+  return fragment.length > LONGEST_FRAGMENT
+    ? `${fragment.slice(0, LONGEST_FRAGMENT)}…`
+    : fragment;
+}
+
+/** Turns anything thrown, by this library or by the data of the caller, into a failure. */
+export function failureOf(thrown: unknown): Failure {
+  if (Failure.isFailure(thrown)) {
+    return thrown;
+  }
+  return isStackExhaustion(thrown)
+    ? new Failure('limit', 'The call stack has no room for this formula')
+    : new Failure('invalid-input');
+}
+
+export function invalidInput(message: string): Failure {
+  return new Failure('invalid-input', message);
+}
+
+function isStackExhaustion(thrown: unknown): boolean {
+  try {
+    return (
+      thrown instanceof Error &&
+      /call stack size exceeded|too much recursion/i.test(thrown.message)
+    );
+  } catch {
+    return false;
+  }
+}

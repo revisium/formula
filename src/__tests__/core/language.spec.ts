@@ -1,94 +1,121 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  check,
-  evaluate,
+  compile,
   fieldTypes,
   formulaFunctions,
   jsonValues,
-  parse,
   run,
-  type FailureReason,
-  type ProblemReason,
+  type Formula,
 } from '../../core';
-import { languageRules, type LanguageRule } from './language-spec';
+import {
+  languageRules,
+  type Expected,
+  type ExpectedKind,
+  type LanguageRule,
+} from './language-spec';
 
-interface Refusal {
-  readonly reason: ProblemReason | FailureReason;
-  readonly offset: number;
+type Given = Pick<LanguageRule, 'fields' | 'data' | 'field' | 'limits'>;
+
+interface Outcome {
+  readonly value: Expected;
+  readonly kind?: ExpectedKind;
 }
 
-const problemOf = ([first]: readonly Refusal[]) => ({
-  problem: first?.reason,
-  at: first?.offset,
-});
+const kindOf = ({ kind, nullable }: Formula) =>
+  `${kind}${nullable ? '?' : ''}` as ExpectedKind;
 
-function outcomeOf(source: string, rule: LanguageRule): unknown {
-  const { fields = {}, data = {}, path, context, limits = {} } = rule;
-  const parsed = parse(source, { limits });
-  if (!parsed.ok) {
-    return problemOf(parsed.problems);
+function outcomeOf(source: string, given: Given): Outcome {
+  const { fields = {}, data = {}, field, limits } = given;
+  const compiled = compile(source, fieldTypes(fields, field), { limits });
+  if (!compiled.ok) {
+    const [{ reason, offset } = { reason: 'syntax', offset: -1 } as const] =
+      compiled.problems;
+    return { value: { problem: reason, at: offset } };
   }
-  const types = fieldTypes(fields, path);
-  const checked = check(parsed.tree, types, { limits });
-  if (!checked.ok) {
-    return problemOf(checked.problems);
-  }
-  const values = jsonValues({ ...context, rootData: data });
-  const outcome = evaluate(checked.typed, values, { limits });
-  return outcome.ok
+  const { formula } = compiled;
+  const values = jsonValues({ rootData: data, field });
+  const outcome = formula.evaluate(values, { limits });
+  const value = outcome.ok
     ? outcome.value
     : { error: outcome.reason, at: outcome.offset };
+  return { value, kind: kindOf(formula) };
 }
 
-/** Only declared types can tell a missing field from a misspelt one. */
-const readsMissingField = (source: string) =>
-  /\babsent\b|rates\.none/.test(source);
+const named = (cases: LanguageRule['cases']) =>
+  cases.map(([source, expected, kind]) => ({ source, expected, kind }));
 
-const shorten = (text: string) =>
-  text.length > 70 ? `${text.slice(0, 70)}… (${text.length} characters)` : text;
+describe.each(languageRules)('$rule', ({ cases, ...given }) => {
+  it.each(named(cases))('$source', ({ source, expected, kind }) => {
+    const outcome = outcomeOf(source, given);
 
-describe('the language specification', () => {
-  describe.each(languageRules)('$rule', (rule) => {
-    it.each(
-      rule.cases.map(
-        ([source, expected]) => [shorten(source), source, expected] as const,
-      ),
-    )('%s', (_name, source, expected) => {
-      expect(outcomeOf(source, rule)).toEqual(expected);
-    });
+    expect(outcome.value).toEqual(expected);
+    expect(outcome.kind).toBe(kind ?? outcome.kind);
   });
+});
 
-  it('should have a case for every function', () => {
-    const texts = languageRules.flatMap(({ cases }) =>
-      cases.map(([text]) => text),
-    );
-    const isCovered = (name: string) =>
-      texts.some((text) => text.toLowerCase().includes(`${name}(`));
+/** These fields are declared and absent: without a declaration they do not exist. */
+const ABSENT = /absent|lostList/;
+
+/** Types taken from the data must not change what a formula gives. */
+describe('run', () => {
+  const computed = languageRules
+    .filter(({ rule, limits }) => rule !== 'Data of another kind' && !limits)
+    .flatMap(({ cases, ...given }) =>
+      cases.map(([source, expected]) => ({ source, expected, given })),
+    )
+    .filter(({ expected }) => !isProblem(expected))
+    .filter(({ source }) => !ABSENT.test(source));
+
+  it.each(computed)('$source', ({ source, expected, given }) => {
+    const { data = {}, field } = given;
+    const outcome = run(source, data, { field });
 
     expect(
-      [...formulaFunctions.keys()].filter((name) => !isCovered(name)),
-    ).toEqual([]);
-    expect(formulaFunctions.size).toBe(40);
-    expect(texts.length).toBeGreaterThan(600);
+      outcome.ok
+        ? outcome.value
+        : { error: outcome.reason, at: outcome.offset },
+    ).toEqual(expected);
+  });
+});
+
+function isProblem(expected: Expected): boolean {
+  return typeof expected === 'object' && !!expected && 'problem' in expected;
+}
+
+describe('the specification', () => {
+  const sources = languageRules.flatMap(({ cases }) =>
+    cases.map(([source]) => source),
+  );
+
+  it.each([...formulaFunctions.keys()])('should call `%s`', (name) => {
+    expect(sources.some((source) => source.includes(`${name}(`))).toBe(true);
   });
 
-  it('should give the same values with types taken from the data', () => {
-    const differences: unknown[] = [];
-    const rules = languageRules.filter(
-      ({ rule }) => rule !== 'Data that does not match its types',
-    );
-    for (const rule of rules) {
-      const { data = {}, context, limits = {} } = rule;
-      for (const [source, expected] of rule.cases) {
-        const isValue =
-          (expected === null || typeof expected !== 'object') &&
-          !readsMissingField(source);
-        const outcome = run(source, data, { ...context, limits });
-        if (isValue && !(outcome.ok && Object.is(outcome.value, expected))) {
-          differences.push([rule.rule, shorten(source), outcome]);
-        }
-      }
-    }
-    expect(differences).toEqual([]);
+  it('should show every reason but those a formula alone cannot give', () => {
+    const shown = languageRules
+      .flatMap(({ cases }) => cases)
+      .flatMap(([, expected]) =>
+        typeof expected === 'object' && expected
+          ? (Object.values(expected) as unknown[])
+          : [],
+      )
+      .filter((value) => typeof value === 'string');
+
+    expect([...new Set(shown)].sort((a, b) => a.localeCompare(b))).toEqual([
+      'arity',
+      'data-mismatch',
+      'division-by-zero',
+      'invalid-value',
+      'limit',
+      'mixed-lists',
+      'non-finite',
+      'not-scalar',
+      'out-of-range',
+      'syntax',
+      'type-mismatch',
+      'unknown-context',
+      'unknown-field',
+      'unknown-function',
+    ]);
   });
 });

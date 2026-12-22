@@ -6,7 +6,7 @@ import { functionDocs } from '../docs/function-docs';
 import { guide } from '../docs/guide';
 import {
   sampleFields,
-  sampleItem,
+  sampleField,
   sampleRow,
   type Example,
 } from '../docs/sample';
@@ -16,26 +16,13 @@ import { generatedFiles, ROOT } from './support/generated-files';
 const read = (name: string) => readFileSync(new URL(name, ROOT), 'utf8');
 
 function resultOf(source: string, isInItem = false): string {
-  const currentPath = isInItem ? sampleItem : undefined;
-  const compiled = api.compile(
-    source,
-    api.fieldTypes(sampleFields, currentPath),
-  );
+  const field = isInItem ? sampleField : undefined;
+  const compiled = api.compile(source, api.fieldTypes(sampleFields, field));
   if (!compiled.ok) {
     return compiled.problems[0]?.reason ?? '';
   }
-  const { items } = sampleRow;
-  const outcome = compiled.formula.evaluate(
-    api.jsonValues({
-      rootData: sampleRow,
-      ...(currentPath && {
-        currentPath,
-        arrayContext: {
-          levels: [{ index: 1, length: items.length, prev: items[0] }],
-        },
-      }),
-    }),
-  );
+  const values = api.jsonValues({ rootData: sampleRow, field });
+  const outcome = compiled.formula.evaluate(values);
   return outcome.ok ? JSON.stringify(outcome.value) : outcome.reason;
 }
 
@@ -90,14 +77,6 @@ describe('the examples of the documents', () => {
     ),
   )('%s gives %s', (source, result, isInItem) => {
     expect(resultOf(source, isInItem)).toBe(result);
-  });
-
-  it.each(
-    [
-      ...read('MIGRATION.md').matchAll(/^\| `(.+?)` \| .+? \| `(.+?)` \|$/gm),
-    ].map(([, source = '', result = '']) => [source, result] as const),
-  )('the new result in MIGRATION.md: %s is %s', (source, result) => {
-    expect(resultOf(source)).toBe(result);
   });
 
   it('should run the code of the README', () => {

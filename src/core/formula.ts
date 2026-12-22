@@ -1,80 +1,118 @@
-import { Checker, type CheckedFormula } from './checker';
-import { isPlainObject } from './data';
 import {
+  Budget,
   Failure,
   failureOf,
-  type FailureReason,
+  invalidInput,
+  limitsOf,
+  parseFormula,
+  printNode,
+  type ErrorReason,
+  type LimitOptions,
+  type Node,
   type Problem,
   type ProblemReason,
-} from './failure';
-import { FormulaCache } from './formula-cache';
-import { parseTree, type FormulaTree } from './formula-tree';
+  type Reason,
+} from '../syntax';
+import { Checker } from './checker';
+import { dataTypes } from './data-types';
+import { readsOf, type Read } from './dependencies';
+import { Evaluation } from './evaluation';
 import { jsonValues, type JsonContext } from './json-values';
-import { Budget, limitsOf, type LimitOptions } from './limits';
-import { Evaluation, type Evaluator } from './program';
+import type { Checked } from './operation';
+import { Renaming, type SchemaChange } from './rename';
 import {
-  refusalOf,
-  refusalOfAll,
-  requireTree,
-  sourceOf,
-  type Refusal,
-} from './refusal';
-import type { ScalarKind, TypeSource, ValueSource } from './types';
+  nameOfKind,
+  type ScalarKind,
+  type TypeSource,
+  type ValueSource,
+} from './types';
 
 export type FormulaValue = number | string | boolean | null;
 
-export type ParseOutcome =
-  | { readonly ok: true; readonly tree: FormulaTree }
-  | Refusal;
+/** A parsed formula: only `parse` and `rename` make one. */
+export interface FormulaTree {
+  readonly source: string;
+}
 
-export type CheckOutcome =
-  | { readonly ok: true; readonly typed: TypedFormula }
-  | Refusal;
-
-export type EvaluateOutcome<Reason = FailureReason> =
-  | { readonly ok: true; readonly value: FormulaValue }
-  | ({ readonly ok: false } & Problem<Reason>);
-
-export type RunOutcome = EvaluateOutcome<ProblemReason | FailureReason>;
-
-export type RunOptions = LimitOptions & Omit<JsonContext, 'rootData'>;
-
-const typedFormulas = new WeakSet<object>();
-
-/** A formula that passed the check. Only `check` makes one. */
-export class TypedFormula {
+/** A formula ready to be computed over any number of rows. */
+export interface Formula {
   readonly tree: FormulaTree;
   /** `null` when the formula can give nothing but null. */
   readonly kind: ScalarKind | 'null';
   readonly nullable: boolean;
-  private readonly checked: CheckedFormula;
+  readonly reads: readonly Read[];
+  readonly evaluate: (values: ValueSource, options?: LimitOptions) => Outcome;
+}
 
-  constructor(tree: FormulaTree, checked: CheckedFormula) {
-    this.tree = tree;
-    this.kind = checked.type.kind;
-    this.nullable = checked.type.nullable;
-    this.checked = checked;
-    Object.freeze(this);
-    typedFormulas.add(this);
-  }
+export interface CheckOptions extends LimitOptions {
+  /** The kind of value wanted: a formula that gives another one is refused. */
+  readonly result?: ScalarKind;
+}
 
-  static isTyped(value: unknown): value is TypedFormula {
-    return typedFormulas.has(value as object);
-  }
+export interface Refusal {
+  readonly ok: false;
+  /** In the order of the text. */
+  readonly problems: readonly Problem<ProblemReason>[];
+}
 
-  static evaluatorOf(typed: unknown): Evaluator {
-    if (!TypedFormula.isTyped(typed)) {
-      throw new Failure('invalid-input', 'The formula must come from `check`');
-    }
-    return typed.checked.evaluate;
+type OrRefusal<Success> = ({ readonly ok: true } & Success) | Refusal;
+
+export type ParseOutcome = OrRefusal<{ readonly tree: FormulaTree }>;
+export type CompileOutcome = OrRefusal<{ readonly formula: Formula }>;
+export type DependenciesOutcome = OrRefusal<{
+  readonly reads: readonly Read[];
+}>;
+
+export interface EvaluationError<Known = ErrorReason> extends Problem<Known> {
+  readonly ok: false;
+}
+
+export type Outcome<Known = ErrorReason> =
+  | { readonly ok: true; readonly value: FormulaValue }
+  | EvaluationError<Known>;
+
+export type RunOptions = LimitOptions & Pick<JsonContext, 'field'>;
+
+const roots = new WeakMap<FormulaTree, Node>();
+
+function treeOf(source: string, root: Node): FormulaTree {
+  const tree = Object.freeze({ source });
+  roots.set(tree, root);
+  return tree;
+}
+
+function rootOf(tree: FormulaTree): Node {
+  const root = roots.get(tree);
+  if (!root) {
+    throw invalidInput('The tree must come from `parse` or `rename`');
   }
+  return root;
+}
+
+function refusalOf(source: unknown, failures: readonly unknown[]): Refusal {
+  const problems = failures
+    .map((thrown) => failureOf(thrown).describe<ProblemReason>(source))
+    .sort((one, other) => one.offset - other.offset);
+  return { ok: false, problems };
+}
+
+function sourceOf(tree: FormulaTree): string {
+  return roots.has(tree) ? tree.source : '';
 }
 
 export function parse(source: string, options?: LimitOptions): ParseOutcome {
   try {
-    return { ok: true, tree: parseTree(source, limitsOf(options)) };
+    const limits = limitsOf(options);
+    requireText(source);
+    return { ok: true, tree: treeOf(source, parseFormula(source, limits)) };
   } catch (thrown) {
-    return refusalOf(thrown, source);
+    return refusalOf(typeof source === 'string' ? source : '', [thrown]);
+  }
+}
+
+function requireText(source: unknown): void {
+  if (typeof source !== 'string') {
+    throw invalidInput('The formula must be a string');
   }
 }
 
@@ -82,66 +120,167 @@ export function parse(source: string, options?: LimitOptions): ParseOutcome {
 export function check(
   tree: FormulaTree,
   types: TypeSource,
-  options?: LimitOptions,
-): CheckOutcome {
+  options?: CheckOptions,
+): CompileOutcome {
   try {
-    requireTree(tree);
-    const checker = new Checker(tree, types, new Budget(limitsOf(options)));
-    const checked = checker.check();
-    return checked
-      ? { ok: true, typed: new TypedFormula(tree, checked) }
-      : refusalOfAll(checker.problems, tree.source);
+    const root = rootOf(tree);
+    const checker = new Checker(types, new Budget(limitsOf(options)));
+    const checked = checker.check(root);
+    if (!checked) {
+      return refusalOf(tree.source, checker.problems);
+    }
+    requireResult(checked, options?.result);
+    const formula: Formula = {
+      tree,
+      kind: checked.type.kind as Formula['kind'],
+      nullable: checked.nullable,
+      reads: readsOf(root, types.field),
+      evaluate: evaluationOf(tree, checked),
+    };
+    return { ok: true, formula: Object.freeze(formula) };
   } catch (thrown) {
-    return refusalOf(thrown, sourceOf(tree));
+    return refusalOf(sourceOf(tree), [thrown]);
   }
 }
 
-export function evaluate(
-  typed: TypedFormula,
-  values: ValueSource,
-  options?: LimitOptions,
-): EvaluateOutcome {
-  try {
-    const evaluator = TypedFormula.evaluatorOf(typed);
-    const evaluation = new Evaluation(values, limitsOf(options));
-    return { ok: true, value: evaluator(evaluation) as FormulaValue };
-  } catch (thrown) {
-    const source = TypedFormula.isTyped(typed) ? typed.tree.source : '';
-    return { ok: false, ...describe<FailureReason>(thrown, source) };
+/** Reads a formula and checks it against the types of the fields, once for all the rows. */
+export function compile(
+  source: string,
+  types: TypeSource,
+  options?: CheckOptions,
+): CompileOutcome {
+  const parsed = parse(source, options);
+  return parsed.ok ? check(parsed.tree, types, options) : parsed;
+}
+
+const RESULTS: ReadonlySet<unknown> = new Set<ScalarKind>([
+  'integer',
+  'number',
+  'text',
+  'boolean',
+]);
+
+/** A whole number is a number too. */
+function requireResult(
+  { type: { kind }, node }: Checked,
+  wanted: ScalarKind | undefined,
+): void {
+  if (wanted === undefined) {
+    return;
+  }
+  if (!RESULTS.has(wanted)) {
+    throw invalidInput('There is no such kind of a result');
+  }
+  const fits =
+    kind === wanted ||
+    kind === 'null' ||
+    (kind === 'integer' && wanted === 'number');
+  if (!fits) {
+    throw new Failure(
+      'type-mismatch',
+      `The formula must give ${nameOfKind(wanted)}, not ${nameOfKind(kind)}`,
+      { span: node },
+    );
   }
 }
 
-const cache = new FormulaCache();
+/** Apart from `check`, so that a formula keeps nothing but its evaluator. */
+function evaluationOf(
+  { source }: FormulaTree,
+  { evaluate }: Checked,
+): Formula['evaluate'] {
+  return (values, options) => {
+    let evaluation: Evaluation | undefined;
+    try {
+      evaluation = new Evaluation(values, limitsOf(options));
+      return { ok: true, value: evaluate(evaluation) as FormulaValue };
+    } catch (thrown) {
+      return errorOf(thrown, source, evaluation);
+    }
+  };
+}
+
+function errorOf<Known extends Reason>(
+  thrown: unknown,
+  source: unknown,
+  evaluation?: Evaluation,
+): EvaluationError<Known> {
+  const failure = failureOf(thrown);
+  failure.locate(evaluation?.place);
+  return { ok: false, ...failure.describe<Known>(source) };
+}
 
 /**
- * Computes a formula over plain JSON data, with the types of the fields taken from the data.
- * One budget covers the check and the evaluation.
+ * Computes a formula over plain JSON data in one call, with the types of the fields taken from
+ * the data. One budget covers the check and the evaluation.
  */
 export function run(
   source: string,
   data: Readonly<Record<string, unknown>>,
   options?: RunOptions,
-): RunOutcome {
+): Outcome<Reason> {
+  const parsed = parse(source, options);
+  if (!parsed.ok) {
+    return { ok: false, ...(parsed.problems[0] as Problem) };
+  }
+  let evaluation: Evaluation | undefined;
   try {
-    const limits = limitsOf(options);
-    const formula = cache.get(source, limits);
-    if (!isPlainObject(data)) {
-      throw new Failure('invalid-input', 'The data must be a plain object');
+    const values = jsonValues({ rootData: data, field: options?.field });
+    evaluation = new Evaluation(values, limitsOf(options));
+    const checker = new Checker(dataTypes(values, evaluation), evaluation);
+    const checked = checker.check(rootOf(parsed.tree));
+    if (!checked) {
+      const { problems } = refusalOf(source, checker.problems);
+      return { ok: false, ...(problems[0] as Problem) };
     }
-    const values = jsonValues({ ...options, rootData: data });
-    return {
-      ok: true,
-      value: formula.evaluate(values, limits) as FormulaValue,
-    };
+    return { ok: true, value: checked.evaluate(evaluation) as FormulaValue };
   } catch (thrown) {
-    return { ok: false, ...describe(thrown, source) };
+    return errorOf(thrown, source, evaluation);
   }
 }
 
-function describe<Reason = ProblemReason>(
-  thrown: unknown,
-  source: unknown,
-): Problem<Reason> {
-  const text = typeof source === 'string' ? source : '';
-  return failureOf(thrown).describe(text);
+/**
+ * Everything a formula reads, in the order of the text. `field` tells where the formula is, such
+ * as `orders[0].total`, and so the paths of the reads.
+ */
+export function dependencies(
+  tree: FormulaTree,
+  field?: string,
+): DependenciesOutcome {
+  try {
+    return { ok: true, reads: readsOf(rootOf(tree), field) };
+  } catch (thrown) {
+    return refusalOf(sourceOf(tree), [thrown]);
+  }
+}
+
+/** Writes a formula in the canonical way; `parse` reads the same formula again. */
+export function print(tree: FormulaTree): string {
+  const root = roots.get(tree);
+  if (!root) {
+    throw new TypeError('The tree must come from `parse` or `rename`');
+  }
+  return printNode(root);
+}
+
+/**
+ * The formula that reads the same values after places of the schema were renamed or moved; the
+ * rest of its text stays as it is. The tree itself is given back when nothing changes.
+ */
+export function rename(
+  tree: FormulaTree,
+  change: SchemaChange,
+  options?: LimitOptions,
+): ParseOutcome {
+  try {
+    const root = rootOf(tree);
+    const renaming = new Renaming(tree.source, change);
+    const source = renaming.rewrite(root);
+    if (renaming.failures.length > 0) {
+      return refusalOf(tree.source, renaming.failures);
+    }
+    return source === tree.source ? { ok: true, tree } : parse(source, options);
+  } catch (thrown) {
+    return refusalOf(sourceOf(tree), [thrown]);
+  }
 }

@@ -3,42 +3,42 @@ import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from '@jest/globals';
 import {
   check,
+  compile,
   defaultLimits,
-  evaluate,
+  failedRead,
   fieldTypes,
+  formulaFunctions,
   jsonValues,
   parse,
   run,
-  type CheckOutcome,
+  type CheckOptions,
+  type CompileOutcome,
+  type Facts,
+  type Formula,
   type FormulaTree,
-  type Place,
-  type TypedFormula,
+  type Origin,
   type TypeSource,
   type ValueSource,
+  type ValueType,
 } from '../../core';
-import { FormulaCache } from '../../core/formula-cache';
+import { treeOf } from '../support/tree-of';
 
-function treeOf(source: string): FormulaTree {
-  const outcome = parse(source);
+function compiled(
+  source: string,
+  types: TypeSource,
+  options?: CheckOptions,
+): Formula {
+  const outcome = compile(source, types, options);
   if (!outcome.ok) {
     throw new Error(outcome.problems[0]?.message);
   }
-  return outcome.tree;
+  return outcome.formula;
 }
 
-function typedOf(source: string, types: TypeSource): TypedFormula {
-  const outcome = check(treeOf(source), types);
-  if (!outcome.ok) {
-    throw new Error(outcome.problems[0]?.message);
-  }
-  return outcome.typed;
-}
-
-const reasonsOf = (outcome: CheckOutcome) =>
+const reasonsOf = (outcome: CompileOutcome) =>
   outcome.ok ? [] : outcome.problems.map(({ reason }) => reason);
 
 const noFields = fieldTypes({});
-const noData = jsonValues({ rootData: {} });
 
 const failing = () => {
   throw new Error('hostile');
@@ -60,29 +60,38 @@ const HOSTILE_ARGUMENTS: readonly (readonly [string, unknown])[] = [
   ],
 ];
 
-describe('check', () => {
-  it('should tell the kind of the result and whether it may be null', () => {
-    const types = fieldTypes({ n: 'number', s: 'string?', nothing: 'number?' });
+describe('compile', () => {
+  const fields = { rate: 'number', items: [{ price: 'number' }] } as const;
 
-    expect(typedOf('n + 1', types)).toMatchObject({
-      kind: 'number',
-      nullable: false,
-    });
-    expect(typedOf('s + n', types)).toMatchObject({
-      kind: 'string',
+  it('should give one formula for many rows', () => {
+    const types = fieldTypes(fields, 'items[*].total');
+    const formula = compiled('price * @parent.rate', types);
+    const rootData = { rate: 2, items: [{ price: 1 }, { price: 5 }] };
+    const given = rootData.items.map((_, index) =>
+      formula.evaluate(
+        jsonValues({ rootData, field: `items[${index}].total` }),
+      ),
+    );
+
+    expect(given).toEqual([
+      { ok: true, value: 2 },
+      { ok: true, value: 10 },
+    ]);
+  });
+
+  it('should tell what the formula gives and reads', () => {
+    const types = fieldTypes({ note: 'text?' });
+
+    expect(compiled('"{note}!"', types)).toMatchObject({
+      kind: 'text',
       nullable: true,
+      tree: { source: '"{note}!"' },
+      reads: [{ path: 'note', start: 2, end: 6 }],
     });
-    expect(typedOf('null', types)).toMatchObject({
-      kind: 'null',
-      nullable: true,
-    });
-    expect(typedOf('coalesce(s, "")', types).nullable).toBe(false);
   });
 
   it('should report every problem in the order of the text', () => {
-    const outcome = check(treeOf('a + upper(1) * foo(2)'), noFields);
-
-    expect(outcome).toEqual({
+    expect(compile('a + upper(1) * foo(2)', noFields)).toEqual({
       ok: false,
       problems: [
         {
@@ -92,7 +101,7 @@ describe('check', () => {
         },
         {
           reason: 'type-mismatch',
-          message: '`upper` takes text, this is a number: `1`',
+          message: 'Expected text, this is a whole number: `1`',
           offset: 10,
         },
         {
@@ -104,62 +113,159 @@ describe('check', () => {
     });
   });
 
-  it('should quote the fragment as written, shortened when long', () => {
-    const [field] = [`x${'y'.repeat(200)}`];
-    const outcome = check(treeOf(`1 + /${field}`), noFields);
+  it('should shorten a long fragment in a message', () => {
+    const outcome = compile(`1 + a${'y'.repeat(200)}`, noFields);
 
     expect(outcome.ok ? '' : outcome.problems[0]?.message).toBe(
-      `There is no such field: \`/x${'y'.repeat(78)}…\``,
+      `There is no such field: \`a${'y'.repeat(79)}…\``,
     );
   });
 
-  it('should ask the types of the caller about places', () => {
-    const asked: Place[] = [];
-    const types: TypeSource = {
-      typeOf: (place) => {
-        asked.push(place);
-        return { kind: 'number', nullable: false };
-      },
-    };
-    typedOf('a + /b + ../../c + ["d e"] + #parent.index + #root.length', types);
+  it.each<[string, CheckOptions['result'], boolean]>([
+    ['1', 'integer', true],
+    ['1', 'number', true],
+    ['1 / 2', 'number', true],
+    ['1 / 2', 'integer', false],
+    ['round(1 / 2)', 'integer', true],
+    ['"a"', 'text', true],
+    ['"a"', 'number', false],
+    ['1 == 1', 'boolean', true],
+    ['1', 'text', false],
+    ['if(true, null, null)', 'boolean', true],
+  ])('should let %s into a field of %s: %s', (source, result, fits) => {
+    const outcome = compile(source, noFields, { result });
 
-    expect(asked).toEqual([
-      { origin: 'current', name: 'a' },
-      { origin: 'root', name: 'b' },
-      { origin: 'parent', levels: 2, name: 'c' },
-      { origin: 'current', name: 'd e' },
-      { origin: 'context', token: 'index', level: 1 },
-      { origin: 'context', token: 'length', level: 'root' },
-    ]);
+    expect(reasonsOf(outcome)).toEqual(fits ? [] : ['type-mismatch']);
   });
 
-  it.each(HOSTILE_ARGUMENTS)('should refuse %s as a tree', (_name, tree) => {
-    expect(reasonsOf(check(tree as FormulaTree, noFields))).toEqual([
-      'invalid-input',
-    ]);
+  it('should tell why the result does not fit', () => {
+    expect(compile('1 / 2', noFields, { result: 'integer' })).toMatchObject({
+      problems: [
+        {
+          message:
+            'The formula must give a whole number, not a number: `1 / 2`',
+        },
+      ],
+    });
   });
 
-  it('should refuse a tree that did not come from parse', () => {
-    const forged = { ...treeOf('1') } as FormulaTree;
-
-    expect(reasonsOf(check(forged, noFields))).toEqual(['invalid-input']);
-  });
-
-  it.each(HOSTILE_ARGUMENTS)('should refuse %s as types', (_name, types) => {
-    const outcome = check(treeOf('a'), types as TypeSource);
+  it.each<[string, unknown]>([
+    ['an unknown kind', { result: 'date' }],
+    ['options that are none', null],
+    ['limits that are none', { limits: 5 }],
+    ['an unknown limit', { limits: { size: 5 } }],
+    ['a limit of no number', { limits: { work: Number.NaN } }],
+    ['nesting too deep for the stack', { limits: { nestingDepth: 201 } }],
+  ])('should refuse %s', (_name, options) => {
+    const outcome = compile('1', noFields, options as CheckOptions);
 
     expect(reasonsOf(outcome)).toEqual(['invalid-input']);
+  });
+
+  it('should keep a type that never ends within the limit of nesting', () => {
+    const endless: ValueType = {
+      kind: 'list',
+      nullable: false,
+      item: () => endless,
+    };
+    const source = `count(a${'[*]'.repeat(80)})`;
+    const row: ValueType = {
+      kind: 'object',
+      nullable: false,
+      field: () => endless,
+    };
+
+    expect(reasonsOf(compile(source, { typeOf: () => row }))).toEqual([
+      'limit',
+    ]);
+  });
+});
+
+describe('the types of a host', () => {
+  const row: ValueType = {
+    kind: 'object',
+    nullable: false,
+    field: () => ({ kind: 'number', nullable: true }),
+  };
+
+  it('should be asked for the start of every read, with what is known there', () => {
+    const asked: [Origin, Facts][] = [];
+    const typeOf = (origin: Origin, facts: Facts) => {
+      asked.push([origin, new Set(facts)]);
+      return row;
+    };
+    compiled('if(isnull(@row.a), 1, @parent.b)', { typeOf });
+
+    expect(asked).toEqual([
+      [{ kind: 'row' }, new Set()],
+      [{ kind: 'parent', levels: 1 }, new Set(['@row.a'])],
+    ]);
+  });
+
+  it('should be free to be objects of classes', () => {
+    class NumberFields implements ValueType {
+      readonly kind = 'object';
+      readonly nullable = false;
+      private readonly known: ValueType = { kind: 'number', nullable: false };
+
+      field(): ValueType {
+        return this.known;
+      }
+    }
+    const formula = compiled('a.b', {
+      typeOf: () => ({ ...row, field: () => new NumberFields() }),
+    });
+
+    expect(formula.kind).toBe('number');
+  });
+
+  it('should make a link an object that may be null', () => {
+    const customer: ValueType = {
+      kind: 'object',
+      nullable: true,
+      field: (name) =>
+        name === 'discount' ? { kind: 'integer', nullable: false } : undefined,
+    };
+    const orders = { ...row, field: () => customer };
+    const formula = compiled('coalesce(customer.discount, 0)', {
+      typeOf: () => orders,
+    });
+
+    expect(formula).toMatchObject({ kind: 'integer', nullable: false });
+  });
+
+  it('should give rows of other tables when it can', () => {
+    const list: ValueType = { kind: 'list', nullable: false, item: () => row };
+    const source = 'sum(@referrers(orders.customer)[*].amount)';
+    const formula = compiled(source, {
+      typeOf: ({ kind }) => (kind === 'referrers' ? list : undefined),
+    });
+    const values: ValueSource = {
+      read: () => [{ amount: 2 }, { amount: 3 }],
+    };
+
+    expect(formula.evaluate(values)).toEqual({ ok: true, value: 5 });
+    expect(formula.reads).toMatchObject([
+      { origin: { kind: 'referrers', table: 'orders' } },
+    ]);
   });
 
   it.each([
     ['a failing one', { typeOf: failing }],
     ['one that gives a type without a kind', { typeOf: () => 5 }],
-  ])('should refuse types from %s', (_name, types) => {
-    const outcome = check(treeOf('a'), types as unknown as TypeSource);
-
-    expect(outcome.ok).toBe(false);
+    ['one that gives an unknown kind', { typeOf: () => ({ kind: 'date' }) }],
+  ])('should be refused from %s', (_name, types) => {
+    expect(compile('@prev', types as unknown as TypeSource).ok).toBe(false);
   });
 
+  it.each(HOSTILE_ARGUMENTS)('should not be %s', (_name, types) => {
+    expect(reasonsOf(compile('a', types as TypeSource))).toEqual([
+      'invalid-input',
+    ]);
+  });
+});
+
+describe('fieldTypes', () => {
   it.each([
     ['an unknown kind', { a: 'date' }],
     ['a number', { a: 5 }],
@@ -168,84 +274,100 @@ describe('check', () => {
   ])('should refuse fields described by %s', (_name, fields) => {
     const types = fieldTypes(fields as Parameters<typeof fieldTypes>[0]);
 
-    expect(reasonsOf(check(treeOf('a[0]'), types))).toEqual(['invalid-input']);
+    expect(reasonsOf(compile('a[0]', types))).toEqual(['invalid-input']);
   });
 
-  it.each(['items[', 'items[x]', '.a', 'a..b', '[0]'])(
-    'should refuse the path %s',
-    (path) => {
-      const types = fieldTypes({ items: [{ a: 'number' }] }, path);
+  it.each(['items[', 'items[0]x', '.a', 'a..b', '[0]', '@row.a', 'a + b'])(
+    'should refuse the field %s',
+    (field) => {
+      const types = fieldTypes({ items: [{ a: 'number' }] }, field);
 
-      expect(reasonsOf(check(treeOf('a'), types))).toEqual(['invalid-input']);
+      expect(reasonsOf(compile('a', types))).toEqual(['invalid-input']);
     },
   );
+});
 
-  it('should not follow a type that never ends deeper than the limit', () => {
-    const endless = {
-      kind: 'array' as const,
-      nullable: false,
-      item: () => endless,
-    };
-    const source = `count(a${'[*]'.repeat(80)})`;
-    const outcome = check(treeOf(source), { typeOf: () => endless });
+describe('check', () => {
+  it.each(HOSTILE_ARGUMENTS)('should refuse %s as a tree', (_name, tree) => {
+    expect(reasonsOf(check(tree as FormulaTree, noFields))).toEqual([
+      'invalid-input',
+    ]);
+  });
 
-    expect(reasonsOf(outcome)).toEqual(['limit']);
+  it('should refuse a tree that did not come from parse', () => {
+    expect(reasonsOf(check({ ...treeOf('1') }, noFields))).toEqual([
+      'invalid-input',
+    ]);
   });
 });
 
 describe('evaluate', () => {
-  const typed = typedOf('a * 2', fieldTypes({ a: 'number?' }));
+  const formula = compiled('a * 2', fieldTypes({ a: 'number?' }));
 
-  it('should read the values of the caller', () => {
-    const values: ValueSource = {
-      read: (place) => (place.origin === 'current' ? 21 : undefined),
-    };
-
-    expect(evaluate(typed, values)).toEqual({ ok: true, value: 42 });
-  });
-
-  it('should take one typed formula over many rows', () => {
-    const results = [1, null, 3].map((a) =>
-      evaluate(typed, jsonValues({ rootData: { a } })),
-    );
-
-    expect(results).toEqual([
-      { ok: true, value: 2 },
-      { ok: true, value: null },
-      { ok: true, value: 6 },
-    ]);
+  it('should read the values of a host', () => {
+    expect(formula.evaluate({ read: () => ({ a: 21 }) })).toEqual({
+      ok: true,
+      value: 42,
+    });
   });
 
   it('should never put a value of the row into a message', () => {
-    const outcome = evaluate(typed, jsonValues({ rootData: { a: 'secret' } }));
+    const values = jsonValues({ rootData: { a: 'secret' } });
 
-    expect(outcome).toEqual({
+    expect(formula.evaluate(values)).toEqual({
       ok: false,
-      reason: 'type-mismatch',
+      reason: 'data-mismatch',
       message: 'The value in the data is not a number: `a`',
       offset: 0,
     });
   });
 
-  it.each(HOSTILE_ARGUMENTS)(
-    'should refuse %s as a formula',
-    (_name, given) => {
-      expect(evaluate(given as TypedFormula, noData)).toMatchObject({
-        ok: false,
-        reason: 'invalid-input',
-      });
-    },
-  );
+  it('should pass on an error the host read, with its origin', () => {
+    const origin = { field: 'a', reason: 'division-by-zero' };
+    const rootData = { a: failedRead(origin) };
+
+    expect(formula.evaluate(jsonValues({ rootData }))).toEqual({
+      ok: false,
+      reason: 'upstream',
+      message: 'The value read is itself an error: `a`',
+      offset: 0,
+      origin,
+    });
+    expect(run('1 + a', { a: failedRead() })).toEqual({
+      ok: false,
+      reason: 'upstream',
+      message: 'The value read is itself an error: `a`',
+      offset: 4,
+    });
+  });
+
+  it('should not meet an error that is not read', () => {
+    const rootData = { a: failedRead('a'), l: [1, failedRead('l')] };
+
+    expect(run('if(true, 1, a)', rootData)).toEqual({ ok: true, value: 1 });
+    expect(run('l[0]', rootData)).toEqual({ ok: true, value: 1 });
+    expect(run('sum(l[*])', rootData)).toMatchObject({ origin: 'l' });
+  });
+
+  it('should keep the limits of each evaluation', () => {
+    const values = jsonValues({ rootData: { a: 1 } });
+
+    expect(formula.evaluate(values, { limits: { work: 1 } })).toMatchObject({
+      reason: 'limit',
+      message: 'The formula exceeds the limit `work` of 1: `a`',
+    });
+    expect(formula.evaluate(values)).toEqual({ ok: true, value: 2 });
+  });
 
   it.each(HOSTILE_ARGUMENTS)('should refuse %s as values', (_name, values) => {
-    expect(evaluate(typed, values as ValueSource)).toMatchObject({
+    expect(formula.evaluate(values as ValueSource)).toMatchObject({
       ok: false,
       reason: 'invalid-input',
     });
   });
 
   it('should return a failure of the values as an error', () => {
-    expect(evaluate(typed, { read: failing })).toEqual({
+    expect(formula.evaluate({ read: failing })).toEqual({
       ok: false,
       reason: 'invalid-input',
       message: 'The given arguments could not be read: `a`',
@@ -253,13 +375,31 @@ describe('evaluate', () => {
     });
   });
 
-  it('should return an error when the caller has exhausted the stack', () => {
+  it('should return an error when the host has exhausted the stack', () => {
     const endless = (): unknown => endless();
 
-    expect(evaluate(typed, { read: endless })).toMatchObject({
+    expect(formula.evaluate({ read: endless })).toMatchObject({
       ok: false,
       reason: 'limit',
     });
+  });
+
+  it('should keep nothing of a row', async () => {
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void;
+    const each = compiled(
+      'sum(l[*] * (2 + 1))',
+      fieldTypes({ l: ['integer'] }),
+    );
+    const weak = (() => {
+      const rootData = { l: [1, 2, 3] };
+      each.evaluate(jsonValues({ rootData }));
+      return new WeakRef(rootData);
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    collect();
+
+    expect(weak.deref()).toBeUndefined();
   });
 });
 
@@ -276,28 +416,29 @@ describe('run', () => {
   );
 
   it.each(HOSTILE_ARGUMENTS)('should refuse %s as data', (_name, data) => {
-    const outcome = run('a', data as Record<string, unknown>);
-
-    expect(outcome.ok).toBe(false);
+    expect(run('a', data as Record<string, unknown>).ok).toBe(false);
   });
 
   it.each(HOSTILE_ARGUMENTS)(
     'should never throw for options %s',
-    (_n, given) => {
+    (_name, given) => {
       const options = given as Parameters<typeof run>[2];
 
       expect(() => run('a', { a: 1 }, options)).not.toThrow();
-      expect(() => run('#index', { a: 1 }, options)).not.toThrow();
+      expect(() => run('@index', { a: 1 }, options)).not.toThrow();
     },
   );
 
-  it('should refuse a current item that is not an object', () => {
-    const options = { itemData: 5 };
+  it.each(['items', 'items[*].a', 'items[-1].a', 'items[i].a'])(
+    'should tell whether %s is a place in the data',
+    (field) => {
+      const outcome = run('1 + @count', { items: [{ a: 1 }] }, { field });
 
-    expect(run('a', { a: 1 }, options)).toMatchObject({
-      reason: 'invalid-input',
-    });
-  });
+      expect(outcome).toMatchObject({
+        reason: field === 'items' ? 'unknown-context' : 'invalid-input',
+      });
+    },
+  );
 
   it('should give one problem, the first in the text', () => {
     expect(run('b + c', { a: 1 })).toMatchObject({
@@ -306,15 +447,18 @@ describe('run', () => {
     });
   });
 
-  it('should take the type of a list from its first item that is not null', () => {
-    const rows = [{ x: null }, {}, { x: 2 }, { x: 3 }];
+  it('should take the type of a list from all of its items', () => {
+    const l = [{ x: null }, {}, { x: 2 }, { x: 3.5 }];
 
-    expect(run('sum(l[*].x)', { l: rows })).toEqual({ ok: true, value: 5 });
-    expect(run('sum(l[*].x)', { l: [{ x: null }] })).toEqual({
+    expect(run('sum(l[*].x)', { l })).toEqual({ ok: true, value: 5.5 });
+    expect(run('l[floor(l[3].x) - 1].x', { l })).toEqual({
       ok: true,
-      value: 0,
+      value: 2,
     });
-    expect(run('sum(l)', { l: [1, 'a'] })).toMatchObject({
+    expect(run('sum(l[*])', { l: [1, 'a'] })).toMatchObject({
+      reason: 'data-mismatch',
+    });
+    expect(run('sum(l[*])', { l: ['a', 1] })).toMatchObject({
       reason: 'type-mismatch',
     });
   });
@@ -323,165 +467,37 @@ describe('run', () => {
     const data = { nothing: null };
 
     expect(run('nothing.x[0] + 1', data)).toEqual({ ok: true, value: null });
-    expect(run('upper(nothing)', data)).toEqual({ ok: true, value: null });
-    expect(run('sum(nothing)', data)).toEqual({ ok: true, value: null });
+    expect(run('upper(nothing["a"])', data)).toEqual({ ok: true, value: null });
+    expect(run('sum(nothing[*])', data)).toEqual({ ok: true, value: 0 });
     expect(run('isnull(nothing)', data)).toEqual({ ok: true, value: true });
+    expect(run('l[0] == "a"', { l: [] })).toEqual({ ok: true, value: null });
+  });
+
+  it('should take an object of the data for a dictionary too', () => {
+    const data = { rates: { b: 2, a: 1 } };
+
+    expect(run('rates.b', data)).toEqual({ ok: true, value: 2 });
+    expect(run('rates["b"]', data)).toEqual({ ok: true, value: 2 });
+    expect(run('join(keys(rates), "")', data)).toEqual({
+      ok: true,
+      value: 'ab',
+    });
   });
 
   it('should charge the check and the evaluation to one budget', () => {
-    const data = { l: [...Array<null>(20).fill(null), 1] };
+    const l = [...Array<null>(20).fill(null), 1];
 
-    expect(run('sum(l)', data, { limits: { work: 200 } }).ok).toBe(true);
-    expect(run('sum(l)', data, { limits: { work: 80 } })).toMatchObject({
-      reason: 'limit',
-    });
+    expect(run('sum(l[*])', { l }, { limits: { work: 60 } }).ok).toBe(false);
+    expect(run('sum(l[*])', { l }, { limits: { work: 100 } }).ok).toBe(true);
   });
 });
 
-describe('limits', () => {
-  it('should name the limit and its value', () => {
-    const limits = { sourceLength: 3 };
-
-    expect(parse('1 + 1', { limits })).toEqual({
-      ok: false,
-      problems: [
-        {
-          reason: 'limit',
-          message: 'The formula exceeds the limit `sourceLength` of 3',
-          offset: 0,
-        },
-      ],
-    });
+describe('what is exported', () => {
+  it('should have 29 functions', () => {
+    expect([...formulaFunctions.keys()]).toHaveLength(29);
   });
 
-  it('should be the documented ones by default', () => {
-    expect(defaultLimits).toEqual({
-      sourceLength: 10_000,
-      nestingDepth: 64,
-      treeNodes: 5_000,
-      stringLength: 1_000_000,
-      work: 1_000_000,
-      cachedFormulas: 1_000,
-      cachedSource: 400_000,
-    });
+  it('should not let the limits be changed for everyone', () => {
     expect(Object.isFrozen(defaultLimits)).toBe(true);
-  });
-
-  it.each([
-    ['NaN', { work: Number.NaN }],
-    ['a negative number', { work: -1 }],
-    ['zero', { treeNodes: 0 }],
-    ['a fraction', { stringLength: 1.5 }],
-    ['infinity', { work: Infinity }],
-    ['undefined', { work: undefined }],
-    ['null', { work: null }],
-    ['text', { work: '10' }],
-    ['more nesting than the parser has', { nestingDepth: 201 }],
-    ['an unknown name', { wrok: 10 }],
-    ['an inherited name', { constructor: 10 }],
-    ['not an object', 5],
-    ['null instead of limits', null],
-  ])('should refuse %s', (_name, limits) => {
-    const options = { limits } as Parameters<typeof parse>[1];
-
-    expect(reasonsOf(check(treeOf('1'), noFields, options))).toEqual([
-      'invalid-input',
-    ]);
-    expect(parse('1', options).ok).toBe(false);
-    expect(run('1', {}, options).ok).toBe(false);
-    expect(evaluate(typedOf('1', noFields), noData, options)).toMatchObject({
-      reason: 'invalid-input',
-    });
-  });
-
-  it('should hold for a formula remembered under wider ones', () => {
-    const source = '1 + 2 + 3 + 4 + 5 + 6';
-
-    expect(run(source, {}).ok).toBe(true);
-    expect(run(source, {}, { limits: { treeNodes: 5 } })).toMatchObject({
-      reason: 'limit',
-    });
-  });
-});
-
-describe('a parsed tree', () => {
-  it('should not be changeable', () => {
-    const tree = treeOf('max(a, 1)');
-    const { root } = tree;
-
-    expect(Object.isFrozen(tree)).toBe(true);
-    expect(Object.isFrozen(root)).toBe(true);
-    expect(
-      root.type === 'CallExpression' && Object.isFrozen(root.arguments),
-    ).toBe(true);
-  });
-});
-
-describe('what run remembers', () => {
-  it('should not keep a row in memory', async () => {
-    setFlagsFromString('--expose-gc');
-    const collectGarbage = runInNewContext('gc') as () => void;
-    const source =
-      'sum(l[*].x * l[*].x) + sum(d{*}) + max(o.p, first(l).x) + (o.p > 1 ? l[0].x : -o.p)';
-    const runOverNewRow = () => {
-      const row = { l: [{ x: 1 }], d: { a: 1 }, o: { p: 2 } };
-      expect(run(source, row)).toEqual({ ok: true, value: 5 });
-      return new WeakRef(row);
-    };
-    const row = runOverNewRow();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    collectGarbage();
-
-    expect(row.deref()).toBeUndefined();
-  });
-});
-
-describe('the cache of run', () => {
-  const limitsOf = (changes: Partial<typeof defaultLimits>) => ({
-    ...defaultLimits,
-    ...changes,
-  });
-
-  it('should give the same tree for the same text', () => {
-    const cache = new FormulaCache();
-
-    expect(cache.get('1 + 1', defaultLimits)).toBe(
-      cache.get('1 + 1', defaultLimits),
-    );
-    expect(cache.size).toEqual({ formulas: 1, source: 5 });
-  });
-
-  it('should forget the formula not used for the longest time', () => {
-    const cache = new FormulaCache();
-    const limits = limitsOf({ cachedFormulas: 2 });
-    const first = cache.get('1', limits);
-    const second = cache.get('2', limits);
-    cache.get('1', limits);
-    cache.get('3', limits);
-
-    expect(cache.get('1', limits)).toBe(first);
-    expect(cache.get('2', limits)).not.toBe(second);
-    expect(cache.size.formulas).toBe(2);
-  });
-
-  it('should be bounded by the size of the texts too', () => {
-    const cache = new FormulaCache();
-    const limits = limitsOf({ cachedSource: 100 });
-    for (let i = 10; i < 60; i++) {
-      cache.get(`"${'a'.repeat(16)}${i}"`, limits);
-    }
-
-    expect(cache.size).toEqual({ formulas: 5, source: 100 });
-
-    cache.get(`"${'a'.repeat(200)}"`, limits);
-
-    expect(cache.size).toEqual({ formulas: 0, source: 0 });
-  });
-
-  it('should not keep what cannot be parsed', () => {
-    const cache = new FormulaCache();
-
-    expect(() => cache.get('1 +', defaultLimits)).toThrow();
-    expect(cache.size.formulas).toBe(0);
   });
 });

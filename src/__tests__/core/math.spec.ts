@@ -14,7 +14,7 @@ function valueOf(expression: string, data: Record<string, unknown>): unknown {
 }
 
 /**
- * The values `exp`, `log`, `log10` and `pow` give, bit for bit, on every runtime: they are
+ * The values `exp`, `ln`, `log10` and `^` give, bit for bit, on every runtime: they are
  * computed by fdlibm's algorithms in IEEE 754 arithmetic, never by the runtime's `Math`, which
  * ECMAScript lets approximate.
  */
@@ -40,8 +40,8 @@ describe('the values of the mathematical functions, the same on every runtime', 
     [7.5, 2.0149030205422647, 0.8750612633917001],
     [1e100, 230.25850929940458, 100],
     [1.7976931348623157e308, 709.782712893384, 308.25471555991675],
-  ])('log(%s) is %s and log10 %s', (x, natural, decimal) => {
-    expect(valueOf('log(x)', { x })).toBe(natural);
+  ])('ln(%s) is %s and log10 %s', (x, natural, decimal) => {
+    expect(valueOf('ln(x)', { x })).toBe(natural);
     expect(valueOf('log10(x)', { x })).toBe(decimal);
   });
 
@@ -57,8 +57,8 @@ describe('the values of the mathematical functions, the same on every runtime', 
     [1e-300, 0.9, 9.999999999999847e-271],
     [5, 0.00001, 1.0000160945086396],
     [2, 1023.5, 1.2711610061536462e308],
-  ])('pow(%s, %s) is %s', (x, y, expected) => {
-    expect(valueOf('pow(x, y)', { x, y })).toBe(expected);
+  ])('%s ^ %s is %s', (x, y, expected) => {
+    expect(valueOf('x ^ y', { x, y })).toBe(expected);
   });
 });
 
@@ -82,12 +82,12 @@ describe('the edges of their range', () => {
     [2, -1074, 5e-324],
     [9, 0.5, 3],
     [-1, 1e300, 1],
-  ])('pow(%s, %s) is %s', (x, y, expected) => {
-    expect(valueOf('pow(x, y)', { x, y })).toBe(expected);
+  ])('%s ^ %s is %s', (x, y, expected) => {
+    expect(valueOf('x ^ y', { x, y })).toBe(expected);
   });
 
   it('the logarithm of 0 and of a negative number is no finite number', () => {
-    expect(valueOf('log(x)', { x: 0 })).toBe('non-finite');
+    expect(valueOf('ln(x)', { x: 0 })).toBe('non-finite');
     expect(valueOf('log10(x)', { x: -1 })).toBe('non-finite');
   });
 });
@@ -105,7 +105,7 @@ describe('their accuracy', () => {
 
         if (
           safe &&
-          valueOf('pow(x, y)', { x: base, y: exponent }) !== Number(exact)
+          valueOf('x ^ y', { x: base, y: exponent }) !== Number(exact)
         ) {
           inexact.push(`${base}^${exponent}`);
         }
@@ -129,9 +129,9 @@ describe('rounding is decimal and the same everywhere', () => {
 
 describe('the functions behind them, for a caller computing the same bits', () => {
   it('give what an expression gives', () => {
-    expect(power(1.1, 10)).toBe(valueOf('pow(1.1, 10)', {}));
+    expect(power(1.1, 10)).toBe(valueOf('1.1 ^ 10', {}));
     expect(naturalExp(-2.5)).toBe(valueOf('exp(-2.5)', {}));
-    expect(naturalLog(7)).toBe(valueOf('log(7)', {}));
+    expect(naturalLog(7)).toBe(valueOf('ln(7)', {}));
     expect(decimalLog(2)).toBe(valueOf('log10(2)', {}));
   });
 });

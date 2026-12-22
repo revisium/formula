@@ -1,337 +1,312 @@
-import {
-  allowText,
-  countCharacters,
-  firstCharacters,
-  lastCharacters,
-} from './characters';
-import { finite } from './data';
-import { Failure } from './failure';
-import { SLOW_OPERATION, type Budget } from './limits';
+import { SLOW_OPERATION, type Budget } from '../syntax';
+import { changeCase, contains, joined, replaceEvery } from './text';
+import { compareTexts, countCharacters, substring } from './characters';
+import type { Evaluator } from './evaluation';
 import { decimalLog, naturalExp, naturalLog } from './math/exponentials';
-import { power } from './math/power';
-import { divide, parseNumber, round, wholeNumber } from './numbers';
-import type { Items } from './program';
-import {
-  takes,
-  type Operation,
-  type Parameter,
-  type Signature,
-  type SignatureEvaluator,
-} from './signature';
-import {
-  changeCase,
-  concatenate,
-  contains,
-  replaceEvery,
-  replaceFirst,
-  textOf,
-} from './text';
-import { SCALAR_KINDS, type ScalarKind, type ValueKind } from './types';
+import { parseNumber, round } from './numbers';
+import { strict, type Build, type Form, type Parameter } from './operation';
 
-const ANY_KIND: readonly ValueKind[] = [...SCALAR_KINDS, 'array', 'object'];
+export const NUMBER: Parameter = {
+  kinds: ['integer', 'number'],
+  name: 'a number',
+};
+export const INTEGER: Parameter = {
+  kinds: ['integer'],
+  name: 'a whole number',
+};
+export const TEXT: Parameter = { kinds: ['text'], name: 'text' };
+export const BOOLEAN: Parameter = {
+  kinds: ['boolean'],
+  name: 'a true/false value',
+};
+export const SCALAR: Parameter = {
+  kinds: ['integer', 'number', 'text', 'boolean'],
+  name: 'a number, text or true/false',
+};
+export const SAME: Parameter = { ...SCALAR, isShared: true };
+export const ORDERED: Parameter = {
+  kinds: ['integer', 'number', 'text'],
+  name: 'a number or text',
+  isShared: true,
+};
+const RESULT: Parameter = { ...SAME, takesNull: true };
+const DIGITS: Parameter = { ...INTEGER, range: [-15, 15] };
+const DICTIONARY: Parameter = { kinds: ['dictionary'], name: 'a dictionary' };
+const ANYTHING: Parameter = {
+  kinds: [...SCALAR.kinds, 'object', 'list', 'dictionary'],
+  name: 'a value',
+};
+const COUNTABLE: Parameter = {
+  kinds: ['integer', 'number', 'text', 'object', 'list', 'dictionary'],
+  name: 'items of a list that are not true/false',
+  isList: true,
+  hint: 'to count where a condition holds write `sum(if(…, 1, 0))`',
+};
 
-function one(...kinds: ValueKind[]): Parameter {
-  return { kinds, isList: false, takesNull: false };
+function listOf(parameter: Parameter, name: string): Parameter {
+  return { ...parameter, isList: true, name };
 }
 
-function listOf(...kinds: ValueKind[]): Parameter {
-  return { kinds, isList: true, takesNull: false };
-}
+const NUMBERS = listOf(NUMBER, 'numbers of a list');
+const TEXTS = listOf(TEXT, 'texts of a list');
+const VALUES = listOf(SAME, 'values of a list');
 
-function orNull(parameter: Parameter): Parameter {
-  return { ...parameter, takesNull: true };
-}
+type Options = Partial<Pick<Form, 'nullable' | 'isWalk'>>;
 
-export const number = one('number');
-export const text = one('string');
-export const boolean = one('boolean');
-export const printable = one(...SCALAR_KINDS);
-export const anything = orNull(one(...ANY_KIND));
-const numbers = listOf('number');
-const texts = listOf('string');
-const items = listOf(...ANY_KIND);
-
-function forEachKind(
-  signatureOf: (kind: ScalarKind) => Signature,
-): readonly Signature[] {
-  return SCALAR_KINDS.map(signatureOf);
+/** A `…` in the text of a form lets the last parameter take any number of arguments. */
+export function form(
+  text: string,
+  parameters: readonly Parameter[],
+  result: Form['result'],
+  build: Build,
+  options: Options = {},
+): Form {
+  const last = parameters.length - 1;
+  const isOpen = text.includes('…');
+  return {
+    text,
+    takes: (count) => (isOpen ? count > last : count === last + 1),
+    parameterAt: (index) => parameters[Math.min(index, last)] as Parameter,
+    result,
+    nullable: (args) => args.some(Boolean),
+    isWalk: false,
+    build,
+    ...options,
+  };
 }
 
 /** Stops at the first argument that decides; a null leaves the result open. */
-function decidedBy(decisive: boolean): SignatureEvaluator {
-  return (evaluation, first, others) => {
-    let value = first;
-    let hasNull = value === null;
-    for (const valueOf of others) {
+function decidedBy(decisive: boolean): Build {
+  return (args) => (evaluation) => {
+    evaluation.spend(args.length);
+    let hasNull = false;
+    for (const valueOf of args) {
+      const value = valueOf(evaluation);
       if (value === decisive) {
         return decisive;
       }
-      value = valueOf(evaluation);
       hasNull ||= value === null;
-    }
-    if (value === decisive) {
-      return decisive;
     }
     return hasNull ? null : !decisive;
   };
 }
 
-export const evaluateAnd = decidedBy(false);
-export const evaluateOr = decidedBy(true);
-
-const evaluateIf: SignatureEvaluator = (evaluation, condition, branches) => {
-  const chosen = condition ? branches[0] : branches[1];
-  return condition === null ? null : chosen?.(evaluation);
-};
-
-const evaluateCoalesce: SignatureEvaluator = (evaluation, first, others) => {
-  let value = first;
-  for (let index = 0; value === null && index < others.length; index++) {
-    value = others[index]?.(evaluation);
-  }
-  return value;
-};
-
-export function joinValues(budget: Budget, ...values: unknown[]): string {
-  const texts = values.map((value) => textOf(budget, value));
-  return concatenate(budget, texts);
-}
-
-function join(budget: Budget, list: Items, separator = ','): string {
-  const parts: string[] = [];
-  forEachPresent(list, (part: string) => parts.push(part));
-  const separators = Math.max(parts.length - 1, 0) * separator.length;
-  const length = parts.reduce((sum, part) => sum + part.length, separators);
-  allowText(budget, length, () => {
-    const texts = parts.map((part) => countCharacters(budget, part));
-    const gaps = Math.max(parts.length - 1, 0);
-    const gap = countCharacters(budget, separator);
-    return texts.reduce((sum, text) => sum + text, gaps * gap);
-  });
-  return parts.join(separator);
-}
-
-function parseBoolean(value: string): boolean {
-  if (value !== 'true' && value !== 'false') {
-    throw new Failure('invalid-value', 'The text is not `true` or `false`');
-  }
-  return value === 'true';
-}
-
-function takenCharacters(count: number): number {
-  return Math.max(wholeNumber(count, 'The number of characters'), 0);
-}
-
-function forEachPresent<Item>(list: Items, visit: (item: Item) => void): void {
-  list((item) => {
-    if (item !== null) {
-      visit(item as Item);
+/** Of conditions and values in turn, with the last value for when no condition is true. */
+const choose: Build = (args) => (evaluation) => {
+  const last = args.length - 1;
+  for (let index = 0; index < last; index += 2) {
+    evaluation.spend(1);
+    const isChosen = args[index]?.(evaluation);
+    if (isChosen !== false) {
+      return isChosen === null ? null : args[index + 1]?.(evaluation);
     }
-  });
-}
+  }
+  return args[last]?.(evaluation);
+};
 
-function sum(_: Budget, list: Items): number {
-  let total = 0;
-  forEachPresent(list, (item: number) => (total += item));
-  return finite(total);
-}
+const firstPresent: Build = (args) => (evaluation) => {
+  for (const valueOf of args) {
+    evaluation.spend(1);
+    const value = valueOf(evaluation);
+    if (value !== null) {
+      return value;
+    }
+  }
+  return null;
+};
 
-function count(_: Budget, list: Items): number {
-  let present = 0;
-  forEachPresent(list, () => present++);
-  return present;
-}
-
-function average(budget: Budget, list: Items): number | null {
-  const present = count(budget, list);
-  return present === 0 ? null : divide(sum(budget, list), present);
-}
-
-function length(_: Budget, list: Items): number {
-  let all = 0;
-  list(() => {
-    all++;
-  });
-  return all;
-}
-
-function first(_: Budget, list: Items): unknown {
-  let found: unknown = null;
-  list((item) => {
-    found = item;
-    return true;
-  });
-  return found;
-}
-
-function last(_: Budget, list: Items): unknown {
-  let found: unknown = null;
-  list((item) => {
-    found = item;
-  });
-  return found;
-}
-
-function includes(budget: Budget, list: Items, value: unknown): boolean {
-  const characters = typeof value === 'string' ? value.length : 0;
-  let isFound = false;
-  list((item) => {
-    budget.spendOnText(characters);
-    isFound = item === value;
-    return isFound;
-  });
-  return isFound;
-}
-
-function extreme(choose: (...values: number[]) => number): Signature[] {
-  const ofItems = (_: Budget, list: Items) => {
-    let best: number | null = null;
-    forEachPresent(list, (item: number) => {
-      best = best === null ? item : choose(best, item);
-    });
-    return best;
+const isNull: Build =
+  ([valueOf]) =>
+  (evaluation) => {
+    evaluation.spend(1);
+    return (valueOf as Evaluator)(evaluation) === null;
   };
-  const ofValues = (_: Budget, ...values: number[]) =>
-    values.reduce((best, value) => choose(best, value), choose());
+
+/** Every partial sum is checked: beyond the exact numbers a later one cannot be right. */
+const sum: Build = (args, finish, place) =>
+  strict((_, items: number[]) =>
+    items.reduce((total, item) => finish(total + item), 0),
+  )(args, finish, place);
+
+const average = (_: Budget, items: number[]) =>
+  items.length === 0
+    ? null
+    : items.reduce((total, item) => total + item, 0) / items.length;
+
+export function isEqual(budget: Budget, one: unknown, other: unknown): boolean {
+  if (typeof one === 'string') {
+    budget.spendOnText(one.length);
+  }
+  return one === other;
+}
+
+/** Negative when the first value comes first. */
+export function compare(
+  budget: Budget,
+  one: number | string,
+  other: number | string,
+): number {
+  return typeof one === 'string'
+    ? compareTexts(budget, one, other as string)
+    : one - (other as number);
+}
+
+function extreme(name: string, choice: (...values: number[]) => number) {
+  const choose = ([first = 0, ...others]: number[]) =>
+    others.reduce((best, value) => choice(best, value), first);
+  const ofItems = (_: Budget, items: number[]) =>
+    items.length === 0 ? null : choose(items);
   return [
-    takes(numbers).gives('number', ofItems, { nullable: 'always' }),
-    takes(number, number).gives('number', ofValues, { repeats: true }),
+    form(`${name}(list)`, [NUMBERS], 'numeric', strict(ofItems), {
+      nullable: () => true,
+    }),
+    form(
+      `${name}(a, b, …)`,
+      [NUMBER, NUMBER],
+      'numeric',
+      strict((_, ...values: number[]) => choose(values)),
+    ),
   ];
 }
 
-function numeric(calculate: (value: number) => number, steps = 0): Signature {
-  return takes(number).gives('number', (budget, value: number) => {
+/** Slow ones are charged for the time they take. */
+export function charged<Values extends unknown[]>(
+  steps: number,
+  calculate: (...values: Values) => unknown,
+): Build {
+  return strict((budget: Budget, ...values: Values) => {
     budget.spend(steps);
-    return finite(calculate(value));
+    return calculate(...values);
   });
 }
 
-/** Works also item by item when it is written as an operator. */
-export function numericPair(
-  calculate: (left: number, right: number) => number,
-  { steps = 0, ...options }: { steps?: number; isItemWise?: boolean } = {},
-): Signature {
-  const apply = (budget: Budget, left: number, right: number) => {
-    budget.spend(steps);
-    return finite(calculate(left, right));
-  };
-  return takes(number, number).gives('number', apply, options);
+function ofNumber(
+  text: string,
+  result: Form['result'],
+  calculate: (value: number) => number,
+  steps = 0,
+): Form {
+  return form(text, [NUMBER], result, charged(steps, calculate));
 }
 
-const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
-  {
-    and: takes(boolean).decides('boolean', evaluateAnd, { repeats: true }),
-    or: takes(boolean).decides('boolean', evaluateOr, { repeats: true }),
-    not: takes(boolean).gives('boolean', (_, value: boolean) => !value),
-    if: forEachKind((kind) =>
-      takes(boolean, orNull(one(kind)), orNull(one(kind))).decides(
-        kind,
-        evaluateIf,
-      ),
-    ),
-    coalesce: forEachKind((kind) =>
-      takes(orNull(one(kind))).decides(kind, evaluateCoalesce, {
-        repeats: true,
-        nullable: 'every-argument',
-      }),
-    ),
-    isnull: takes(anything).decides('boolean', (_, value) => value === null, {
-      nullable: 'never',
-    }),
-
-    concat: takes(printable).gives('string', joinValues, { repeats: true }),
-    upper: takes(text).gives('string', (budget, value: string) =>
-      changeCase(budget, value, (original) => original.toUpperCase()),
-    ),
-    lower: takes(text).gives('string', (budget, value: string) =>
-      changeCase(budget, value, (original) => original.toLowerCase()),
-    ),
-    trim: takes(text).gives('string', (budget, value: string) => {
-      budget.spendOnText(value.length);
-      return value.trim();
-    }),
-    left: takes(text, number).gives(
-      'string',
-      (budget, value: string, size: number) =>
-        firstCharacters(budget, value, takenCharacters(size)),
-    ),
-    right: takes(text, number).gives(
-      'string',
-      (budget, value: string, size: number) =>
-        lastCharacters(budget, value, takenCharacters(size)),
-    ),
-    replace: takes(text, text, text).gives('string', replaceFirst),
-    replaceall: takes(text, text, text).gives('string', replaceEvery),
-    join: takes(texts, text).gives('string', join, { optional: 1 }),
-    contains: takes(text, text).gives('boolean', contains),
-    startswith: takes(text, text).gives(
-      'boolean',
-      (budget, value: string, prefix: string) => {
-        budget.spendOnText(prefix.length);
-        return value.startsWith(prefix);
-      },
-    ),
-    endswith: takes(text, text).gives(
-      'boolean',
-      (budget, value: string, suffix: string) => {
-        budget.spendOnText(suffix.length);
-        return value.endsWith(suffix);
-      },
-    ),
-    length: [
-      takes(text).gives('number', countCharacters),
-      takes(items).gives('number', length),
-    ],
-
-    tostring: takes(printable).gives('string', textOf),
-    tonumber: takes(text).gives('number', (budget, value: string) => {
-      budget.spend(SLOW_OPERATION);
-      budget.spendOnText(value.length);
-      return parseNumber(value);
-    }),
-    toboolean: takes(text).gives('boolean', (_, value: string) =>
-      parseBoolean(value),
-    ),
-
-    round: takes(number, number).gives(
-      'number',
-      (budget, value: number, digits?: number) => {
-        budget.spend(2 * SLOW_OPERATION);
-        return round(value, digits);
-      },
-      { optional: 1 },
-    ),
-    floor: numeric(Math.floor),
-    ceil: numeric(Math.ceil),
-    abs: numeric(Math.abs),
-    sign: numeric(Math.sign),
-    sqrt: numeric(Math.sqrt),
-    exp: numeric(naturalExp, SLOW_OPERATION),
-    log: numeric(naturalLog, SLOW_OPERATION),
-    log10: numeric(decimalLog, SLOW_OPERATION),
-    pow: numericPair(power, { steps: SLOW_OPERATION }),
-    min: extreme(Math.min),
-    max: extreme(Math.max),
-
-    sum: takes(numbers).gives('number', sum),
-    avg: takes(numbers).gives('number', average, { nullable: 'always' }),
-    count: takes(items).gives('number', count),
-    first: takes(items).gives('item', first, { nullable: 'always' }),
-    last: takes(items).gives('item', last, { nullable: 'always' }),
-    includes: forEachKind((kind) =>
-      takes(listOf(kind), one(kind)).gives('boolean', includes),
-    ),
-  };
-
-export function operationsOf(
-  signaturesByName: Readonly<Record<string, Signature | readonly Signature[]>>,
-): ReadonlyMap<string, Operation> {
-  return new Map(
-    Object.entries(signaturesByName).map(([name, signatures]) => [
-      name,
-      { name, signatures: [signatures].flat() as readonly Signature[] },
-    ]),
+function ofTexts(
+  text: string,
+  result: Form['result'],
+  apply: (budget: Budget, ...texts: string[]) => unknown,
+): Form {
+  const [, names = ''] = text.split('(');
+  return form(
+    text,
+    names.split(',').map(() => TEXT),
+    result,
+    strict(apply),
   );
 }
 
-export const formulaFunctions = operationsOf(definitions);
+const forms: readonly Form[] = [
+  {
+    ...form('if(condition, then, …, else)', [BOOLEAN], 'shared', choose),
+    takes: (count) => count >= 3 && count % 2 === 1,
+    parameterAt: (index, count) =>
+      index % 2 === 0 && index < count - 1 ? BOOLEAN : RESULT,
+  },
+  form('isnull(x)', [ANYTHING], 'boolean', isNull, { nullable: () => false }),
+  form('coalesce(a, b, …)', [SAME, SAME], 'shared', firstPresent, {
+    nullable: (args) => args.every(Boolean),
+  }),
+
+  ofNumber('round(x)', 'integer', (value) => round(value), 20),
+  form('round(x, digits)', [NUMBER, DIGITS], 'number', charged(20, round)),
+  ofNumber('floor(x)', 'integer', Math.floor),
+  ofNumber('ceil(x)', 'integer', Math.ceil),
+  ofNumber('abs(x)', 'numeric', Math.abs),
+  ofNumber('sqrt(x)', 'number', Math.sqrt),
+  ofNumber('exp(x)', 'number', naturalExp, SLOW_OPERATION),
+  ofNumber('ln(x)', 'number', naturalLog, SLOW_OPERATION),
+  ofNumber('log10(x)', 'number', decimalLog, SLOW_OPERATION),
+  ...extreme('min', Math.min),
+  ...extreme('max', Math.max),
+
+  ofTexts('length(text)', 'integer', countCharacters),
+  ofTexts(
+    'upper(text)',
+    'text',
+    changeCase((text) => text.toUpperCase()),
+  ),
+  ofTexts(
+    'lower(text)',
+    'text',
+    changeCase((text) => text.toLowerCase()),
+  ),
+  ofTexts('trim(text)', 'text', (budget, text = '') => {
+    budget.spendOnText(text.length);
+    return text.trim();
+  }),
+  form(
+    'substring(text, start, n)',
+    [TEXT, INTEGER, INTEGER],
+    'text',
+    strict(substring),
+  ),
+  ofTexts('replace(text, find, with)', 'text', replaceEvery),
+  ofTexts('contains(text, part)', 'boolean', contains),
+  ofTexts(
+    'startswith(text, part)',
+    'boolean',
+    (budget, text = '', part = '') => {
+      budget.spendOnText(part.length);
+      return text.startsWith(part);
+    },
+  ),
+  ofTexts('endswith(text, part)', 'boolean', (budget, text = '', part = '') => {
+    budget.spendOnText(part.length);
+    return text.endsWith(part);
+  }),
+  ofTexts('number(text)', 'number', (budget, text = '') => {
+    budget.spend(SLOW_OPERATION);
+    budget.spendOnText(text.length);
+    return parseNumber(text);
+  }),
+
+  form('sum(list)', [NUMBERS], 'numeric', sum),
+  form('avg(list)', [NUMBERS], 'number', strict(average), {
+    nullable: () => true,
+  }),
+  form(
+    'count(list)',
+    [COUNTABLE],
+    'integer',
+    strict((_, items: unknown[]) => items.length),
+  ),
+  form('join(list, separator)', [TEXTS, TEXT], 'text', strict(joined)),
+  form(
+    'includes(list, value)',
+    [VALUES, SAME],
+    'boolean',
+    strict((budget, items: unknown[], value) =>
+      items.some((item) => isEqual(budget, item, value)),
+    ),
+  ),
+  form(
+    'keys(dictionary)',
+    [DICTIONARY],
+    'text',
+    () => (evaluation) => evaluation.key,
+    { nullable: () => false, isWalk: true },
+  ),
+];
+
+function byName(all: readonly Form[]): ReadonlyMap<string, readonly Form[]> {
+  const found = new Map<string, Form[]>();
+  for (const each of all) {
+    const name = each.text.slice(0, each.text.indexOf('('));
+    found.set(name, [...(found.get(name) ?? []), each]);
+  }
+  return found;
+}
+
+/** Every function by its name, with the ways to call it. */
+export const formulaFunctions = byName(forms);
+
+export const conjunction = decidedBy(false);
+export const disjunction = decidedBy(true);

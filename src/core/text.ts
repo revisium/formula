@@ -1,23 +1,15 @@
-import { allowText, countCharacters } from './characters';
-import { SLOW_OPERATION, type Budget } from './limits';
+import { limitFailure, SLOW_OPERATION, type Budget } from '../syntax';
+import { countCharacters } from './characters';
 
-const NATIVE_SEARCH_LENGTH = 16;
-
-type Finder = (text: string, from: number) => number;
+/** A search looks at a character about so many times. */
+const LOOKS = 2;
 
 /**
- * Finds a pattern in time linear in the text: the native search may compare every character
- * of the pattern at every position, which only short patterns can afford.
+ * Finds a pattern in time linear in the text, whatever they are (Knuth, Morris and Pratt): a
+ * mismatch resumes from the longest prefix still matched.
  */
-function finderOf(pattern: string): Finder {
-  return pattern.length <= NATIVE_SEARCH_LENGTH
-    ? (text, from) => text.indexOf(pattern, from)
-    : prefixFinderOf(pattern);
-}
-
-/** Knuth, Morris and Pratt: a mismatch resumes from the longest prefix still matched. */
-function prefixFinderOf(pattern: string): Finder {
-  const fallbacks = new Int32Array(pattern.length);
+function finderOf(budget: Budget, pattern: string) {
+  const fallbacks = [0];
   const extend = (matched: number, code: number): number => {
     let length = matched;
     while (length > 0 && pattern.charCodeAt(length) !== code) {
@@ -25,11 +17,12 @@ function prefixFinderOf(pattern: string): Finder {
     }
     return pattern.charCodeAt(length) === code ? length + 1 : length;
   };
+  budget.spendOnCharacters(LOOKS * pattern.length);
   for (let i = 1; i < pattern.length; i++) {
-    fallbacks[i] = extend(fallbacks[i - 1] ?? 0, pattern.charCodeAt(i));
+    fallbacks.push(extend(fallbacks[i - 1] ?? 0, pattern.charCodeAt(i)));
   }
 
-  return (text, from) => {
+  return (text: string, from: number): number => {
     let matched = 0;
     for (let i = from; i < text.length; i++) {
       matched = extend(matched, text.charCodeAt(i));
@@ -41,39 +34,16 @@ function prefixFinderOf(pattern: string): Finder {
   };
 }
 
-function spendOnSearch(budget: Budget, text: string, pattern: string): void {
-  const passes = Math.min(Math.max(pattern.length, 1), NATIVE_SEARCH_LENGTH);
-  budget.spendOnText(passes * (text.length + pattern.length));
-}
-
 export function contains(
   budget: Budget,
   text: string,
   pattern: string,
 ): boolean {
-  if (pattern.length > text.length) {
-    return false;
-  }
-  spendOnSearch(budget, text, pattern);
-  return finderOf(pattern)(text, 0) !== -1;
-}
-
-export function replaceFirst(
-  budget: Budget,
-  text: string,
-  pattern: string,
-  replacement: string,
-): string {
   if (pattern === '' || pattern.length > text.length) {
-    return text;
+    return pattern === '';
   }
-  spendOnSearch(budget, text, pattern);
-  const at = finderOf(pattern)(text, 0);
-  if (at === -1) {
-    return text;
-  }
-  allowReplacing(budget, text, pattern, replacement, 1);
-  return text.slice(0, at) + replacement + text.slice(at + pattern.length);
+  budget.spendOnCharacters(LOOKS * text.length);
+  return finderOf(budget, pattern)(text, 0) !== -1;
 }
 
 export function replaceEvery(
@@ -85,34 +55,8 @@ export function replaceEvery(
   if (pattern === '' || pattern.length > text.length) {
     return text;
   }
-  spendOnSearch(budget, text, pattern);
-  const pieces = piecesBetween(budget, text, pattern);
-  allowReplacing(budget, text, pattern, replacement, pieces.length - 1);
-  return pieces.join(replacement);
-}
-
-function allowReplacing(
-  budget: Budget,
-  text: string,
-  pattern: string,
-  replacement: string,
-  times: number,
-): void {
-  const built = (measure: (part: string) => number) =>
-    measure(text) + times * (measure(replacement) - measure(pattern));
-  allowText(
-    budget,
-    built((part) => part.length),
-    () => built((part) => countCharacters(budget, part)),
-  );
-}
-
-function piecesBetween(
-  budget: Budget,
-  text: string,
-  pattern: string,
-): string[] {
-  const find = finderOf(pattern);
+  budget.spendOnCharacters(LOOKS * text.length);
+  const find = finderOf(budget, pattern);
   const pieces: string[] = [];
   let start = 0;
   for (let at = find(text, 0); at !== -1; at = find(text, start)) {
@@ -120,19 +64,32 @@ function piecesBetween(
     pieces.push(text.slice(start, at));
     start = at + pattern.length;
   }
-  pieces.push(text.slice(start));
-  return pieces;
+  return joined(budget, [...pieces, text.slice(start)], replacement);
 }
 
-export function concatenate(budget: Budget, parts: readonly string[]): string {
-  const total = (measure: (part: string) => number) =>
-    parts.reduce((sum, part) => sum + measure(part), 0);
-  allowText(
-    budget,
-    total((part) => part.length),
-    () => total((part) => countCharacters(budget, part)),
-  );
-  return parts.join('');
+/**
+ * The only way a long text is built, checked before it is. Its characters are at least half as
+ * many as its UTF-16 units, so they are counted only when the units alone do not decide.
+ */
+export function joined(
+  budget: Budget,
+  parts: readonly string[],
+  separator = '',
+): string {
+  const { limits } = budget;
+  const gaps = Math.max(parts.length - 1, 0);
+  const sizeBy = (measure: (part: string) => number) =>
+    parts.reduce((sum, part) => sum + measure(part), gaps * measure(separator));
+  const units = sizeBy((part) => part.length);
+  const isTooLong =
+    units > limits.stringLength &&
+    (units > 2 * limits.stringLength ||
+      sizeBy((part) => countCharacters(budget, part)) > limits.stringLength);
+  if (isTooLong) {
+    throw limitFailure('stringLength', limits);
+  }
+  budget.spendOnCharacters(units);
+  return parts.join(separator);
 }
 
 /** A number is written with the fewest digits that read back as the same number. */
@@ -143,13 +100,7 @@ export function textOf(budget: Budget, value: unknown): string {
   return String(value);
 }
 
-export function changeCase(
-  budget: Budget,
-  text: string,
-  change: (text: string) => string,
-): string {
-  allowText(budget, text.length, () => countCharacters(budget, text));
-  const changed = change(text);
-  allowText(budget, changed.length, () => countCharacters(budget, changed));
-  return changed;
+export function changeCase(change: (text: string) => string) {
+  return (budget: Budget, text: string): string =>
+    joined(budget, [change(joined(budget, [text]))]);
 }

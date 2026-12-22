@@ -1,50 +1,49 @@
 export {
-  compile,
-  type CompiledFormula,
-  type CompileOptions,
-  type CompileOutcome,
-} from './compile';
-export {
   check,
-  evaluate,
-  parse,
-  run,
-  type CheckOutcome,
-  type EvaluateOutcome,
-  type FormulaValue,
-  type ParseOutcome,
-  type RunOptions,
-  type RunOutcome,
-  type TypedFormula,
-} from './formula';
-export type { FormulaTree } from './formula-tree';
-export type { ASTNode } from '../syntax';
-export {
+  compile,
   dependencies,
+  parse,
+  print,
+  rename,
+  run,
+  type CheckOptions,
+  type CompileOutcome,
   type DependenciesOutcome,
-  type Read,
-  type ReadOrigin,
-} from './dependencies';
-export { print } from './print';
-export { rename, type FieldMove, type SchemaChange } from './rename';
-export { matchesPath, pathText, type PathStep } from './path';
-export { power } from './math/power';
-export { decimalLog, naturalExp, naturalLog } from './math/exponentials';
-export type { FailureReason, Problem, ProblemReason } from './failure';
-export { formulaFunctions } from './functions';
-export type { Operation, Parameter, Signature } from './signature';
+  type EvaluationError,
+  type Formula,
+  type FormulaTree,
+  type FormulaValue,
+  type Outcome,
+  type ParseOutcome,
+  type Refusal,
+  type RunOptions,
+} from './formula';
+export {
+  defaultLimits,
+  pathText,
+  type ErrorReason,
+  type FormulaLimits,
+  type LimitOptions,
+  type Origin,
+  type PathStep,
+  type Problem,
+  type ProblemReason,
+  type Reason,
+} from '../syntax';
+export { failedRead } from './data';
+export type { Read } from './dependencies';
 export { fieldTypes, type FieldDescription } from './field-types';
-export { jsonValues, type ArrayLevel, type JsonContext } from './json-values';
-export { defaultLimits, type FormulaLimits, type LimitOptions } from './limits';
+export { formulaFunctions } from './functions';
+export { jsonValues, type JsonContext } from './json-values';
+export { decimalLog, naturalExp, naturalLog } from './math/exponentials';
+export { power } from './math/power';
+export type { Form, Parameter } from './operation';
+export type { FieldMove, SchemaChange } from './rename';
 export type {
-  ArrayType,
-  ContextTokenName,
-  NullType,
-  ObjectType,
-  Place,
+  Facts,
   ScalarKind,
-  ScalarType,
   TypeSource,
+  ValueKind,
   ValueSource,
   ValueType,
 } from './types';

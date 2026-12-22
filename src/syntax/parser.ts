@@ -1,407 +1,374 @@
-import type { ASTNode } from './ast';
-import { BINARY_PRECEDENCE } from './binary-precedence';
-import { KEYWORDS } from './names';
-import { Scanner } from './scanner';
 import {
-  FormulaSizeError,
-  FormulaSyntaxError,
-  TOO_DEEP_MESSAGE,
-  type SyntaxLimits,
-} from './syntax-error';
+  constantOf,
+  type ChainLink,
+  type Node,
+  type Origin,
+  type PathStep,
+  type Span,
+  type WrittenStep,
+} from './ast';
+import { Failure } from './failure';
+import { limitFailure, type FormulaLimits } from './limits';
 import {
-  CONTEXT_TOKEN,
-  NUMBER,
-  PATH_NAME,
-  TO_PARENTS,
-  TO_ROOT,
-  WORD,
-} from './tokens';
+  readQuotedName,
+  readWord,
+  requireName,
+  requireUnreserved,
+} from './names';
+import { Scanner, syntaxFailure } from './scanner';
+import { isQuote, readTemplate } from './text-literal';
+import { COMPARISON, LOOSEST, NEGATION, NOT, TIGHTNESS } from './tightness';
 
-/** Brackets are parsed by recursion, so their nesting is bounded for any caller. */
-export const MAX_BRACKET_NESTING = 200;
+const NUMBER = /(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const CONTEXT_WORDS = /@[A-Za-z]*(?:[ \t\n\r]*\.[ \t\n\r]*@[A-Za-z]*)*/y;
+const NEIGHBOURS: ReadonlyMap<string, -1 | 1> = new Map([
+  ['@prev', -1],
+  ['@next', 1],
+]);
+const POSITIONS: ReadonlySet<string> = new Set(['@index', '@count', '@key']);
+const LONE_SURROGATE = /\p{Surrogate}/u;
 
-const LITERALS: ReadonlyMap<string, ASTNode> = new Map<string, ASTNode>([
-  ['true', { type: 'BooleanLiteral', value: true }],
-  ['false', { type: 'BooleanLiteral', value: false }],
-  ['null', { type: 'NullLiteral' }],
+const LITERALS: ReadonlyMap<string, boolean | null> = new Map([
+  ['true', true],
+  ['false', false],
+  ['null', null],
 ]);
 
-const UNLIMITED: SyntaxLimits = {
-  nestingDepth: Number.POSITIVE_INFINITY,
-  treeNodes: Number.POSITIVE_INFINITY,
-};
+type WithoutSpan<Part> = Part extends Span ? Omit<Part, keyof Span> : never;
 
-export interface SourceSpan {
-  readonly start: number;
-  readonly end: number;
-}
-
-export interface ParsedSyntax {
-  readonly ast: ASTNode;
-  /** Where each node is written, brackets around the whole node excluded. */
-  readonly spans: ReadonlyMap<ASTNode, SourceSpan>;
-  /** The most brackets and ternaries open around one place. */
-  readonly depth: number;
-}
-
-interface PendingTernary {
-  readonly start: number;
-  readonly condition: ASTNode;
-  consequent?: ASTNode;
-}
-
-interface UnaryOperator {
-  readonly op: string;
-  readonly start: number;
-}
-
-interface PendingPower {
-  readonly operators: readonly UnaryOperator[];
-  readonly start: number;
-  readonly base: ASTNode;
-}
-
-export function parseSyntax(
-  source: string,
-  limits: SyntaxLimits = UNLIMITED,
-): ParsedSyntax {
+export function parseFormula(source: string, limits: FormulaLimits): Node {
+  if (source.length > limits.sourceLength) {
+    throw limitFailure('sourceLength', limits);
+  }
+  const surrogateAt = source.search(LONE_SURROGATE);
+  if (surrogateAt >= 0) {
+    throw syntaxFailure('Half of a character', surrogateAt);
+  }
   return new Parser(source, limits).parse();
 }
 
 class Parser {
   private readonly scanner: Scanner;
-  private readonly spans = new Map<ASTNode, SourceSpan>();
-  private brackets = 0;
-  private openTernaries = 0;
   private depth = 0;
+  private nodes = 0;
 
   constructor(
     source: string,
-    private readonly limits: SyntaxLimits,
+    private readonly limits: FormulaLimits,
   ) {
     this.scanner = new Scanner(source);
   }
 
-  parse(): ParsedSyntax {
-    if (this.scanner.atEnd) {
-      throw new FormulaSyntaxError('Empty expression', 0);
+  parse(): Node {
+    if (this.scanner.next === '') {
+      throw syntaxFailure('The formula is empty', 0);
     }
-    const ast = this.parseExpression();
-    if (!this.scanner.atEnd) {
-      throw this.scanner.unexpected('an operator or end of input');
+    const formula = this.chain(LOOSEST);
+    if (this.scanner.next !== '') {
+      throw this.scanner.unexpected('an operator or the end of the formula');
     }
-    return { ast, spans: this.spans, depth: this.depth };
+    return formula;
   }
 
-  private parseExpression(): ASTNode {
-    const pending: PendingTernary[] = [];
-    for (;;) {
-      const start = this.scanner.position;
-      const operand = this.parseBinary(0);
-      if (this.scanner.take('?')) {
-        pending.push({ start, condition: operand });
-        this.openTernaries++;
-        this.recordDepth();
-        continue;
-      }
-      const value = this.completeTernaries(pending, operand);
-      const enclosing = pending.at(-1);
-      if (!enclosing) {
-        return value;
-      }
-      this.scanner.expect(':');
-      this.openTernaries--;
-      enclosing.consequent = value;
+  /** One level of operators; the operands are of the tighter levels. */
+  private chain(level: number): Node {
+    if (level === NOT) {
+      return this.not();
     }
-  }
-
-  private completeTernaries(
-    pending: PendingTernary[],
-    lastOperand: ASTNode,
-  ): ASTNode {
-    let value = lastOperand;
-    for (;;) {
-      const { start = 0, condition, consequent } = pending.at(-1) ?? {};
-      if (!condition || !consequent) {
-        return value;
-      }
-      pending.pop();
-      value = this.node(start, {
-        type: 'TernaryOp',
-        condition,
-        consequent,
-        alternate: value,
-      });
+    if (level === NEGATION) {
+      return this.power();
     }
-  }
-
-  private parseBinary(minPrecedence: number): ASTNode {
     const start = this.scanner.position;
-    let left = this.parseUnary();
+    const first = this.chain(level + 1);
+    const rest = this.links(level);
+    return rest.length === 0
+      ? first
+      : this.node(start, { type: 'Chain', first, rest });
+  }
+
+  private links(level: number): ChainLink[] {
+    const links: ChainLink[] = [];
     for (;;) {
-      const op = this.peekBinaryOperator();
-      const precedence = BINARY_PRECEDENCE.get(op);
-      if (precedence === undefined || precedence < minPrecedence) {
-        return left;
+      const at = this.scanner.position;
+      const op = this.scanner.peekOperator();
+      if (TIGHTNESS.get(op) !== level) {
+        return links;
       }
-      this.scanner.take(op);
-      const right = this.parseBinary(precedence + 1);
-      left = this.node(start, { type: 'BinaryOp', op, left, right });
+      if (level === COMPARISON && links.length > 0) {
+        const message = 'A comparison cannot be compared again';
+        throw syntaxFailure(message, at, 'join two comparisons with `and`');
+      }
+      this.scanner.takeOperator(op);
+      const operand = this.chain(level + 1);
+      links.push({ op, at, end: this.scanner.lastTokenEnd, operand });
     }
   }
 
-  private peekBinaryOperator(): string {
-    const pair = this.scanner.peek(2);
-    return BINARY_PRECEDENCE.has(pair) ? pair : pair.charAt(0);
-  }
-
-  /** `-a ^ -b ^ c` is `-(a ^ (-(b ^ c)))`: a power binds its base first, its exponent last. */
-  private parseUnary(): ASTNode {
-    const pending: PendingPower[] = [];
-    for (;;) {
-      const operators = this.takeUnaryOperators();
-      const start = this.scanner.position;
-      const base = this.parsePostfix();
-      if (!this.scanner.take('^')) {
-        return this.completePowers(pending, this.applyUnary(operators, base));
-      }
-      pending.push({ operators, start, base });
-    }
-  }
-
-  private takeUnaryOperators(): UnaryOperator[] {
-    const operators: UnaryOperator[] = [];
-    for (;;) {
-      const op = this.scanner.peek(1);
-      if (op !== '-' && op !== '!') {
-        return operators;
-      }
-      operators.push({ op, start: this.scanner.position });
-      this.scanner.take(op);
-    }
-  }
-
-  private applyUnary(
-    operators: readonly UnaryOperator[],
-    operand: ASTNode,
-  ): ASTNode {
-    return operators.reduceRight(
-      (argument, { op, start }) =>
-        this.node(start, { type: 'UnaryOp', op, argument }),
-      operand,
-    );
-  }
-
-  private completePowers(
-    pending: readonly PendingPower[],
-    lastExponent: ASTNode,
-  ): ASTNode {
-    return pending.reduceRight((right, { operators, start, base }) => {
-      const power = this.node(start, {
-        type: 'BinaryOp',
-        op: '^',
-        left: base,
-        right,
-      });
-      return this.applyUnary(operators, power);
-    }, lastExponent);
-  }
-
-  private parsePostfix(): ASTNode {
+  private not(): Node {
     const start = this.scanner.position;
-    let node = this.parsePrimary();
-    for (;;) {
-      const extended = this.parsePostfixStep(node, start);
-      if (extended === null) {
-        return node;
-      }
-      node = extended;
+    if (!this.scanner.takeOperator('not')) {
+      return this.chain(COMPARISON);
     }
+    const operand = this.nested(() => this.not());
+    return this.node(start, { type: 'Unary', op: 'not', operand });
   }
 
-  private parsePostfixStep(object: ASTNode, start: number): ASTNode | null {
-    const openedAt = this.scanner.position;
-    if (this.scanner.take('.')) {
-      const property = this.fieldName();
-      return this.node(start, { type: 'MemberExpression', object, property });
+  private power(): Node {
+    const start = this.scanner.position;
+    const first = this.signed();
+    const base = this.textFrom(start);
+    const at = this.scanner.position;
+    if (!this.scanner.takeOperator('^')) {
+      return first;
     }
-    if (this.scanner.take('(')) {
-      const args = this.parseArguments(openedAt);
-      return this.node(start, {
-        type: 'CallExpression',
-        callee: object,
-        arguments: args,
-      });
-    }
-    if (this.scanner.take('[')) {
-      return this.parseBracketStep(object, start, openedAt);
-    }
-    if (this.scanner.take('{')) {
-      this.scanner.expect('*');
-      this.scanner.expectClosing('}', openedAt);
-      return this.node(start, { type: 'DictionaryValuesExpression', object });
-    }
-    return null;
-  }
-
-  private fieldName(): string {
-    const position = this.scanner.position;
-    const name = this.scanner.match(WORD);
-    if (name === null) {
-      throw this.scanner.unexpected('a field name');
-    }
-    if (KEYWORDS.has(name)) {
-      throw new FormulaSyntaxError(
-        `Reserved word \`${name}\` cannot be a field name after \`.\``,
-        position,
+    const exponentStart = this.scanner.position;
+    const operand = this.signed();
+    const end = this.scanner.lastTokenEnd;
+    const exponent = this.textFrom(exponentStart);
+    if (base.startsWith('-')) {
+      const negated = base.slice(1).trimStart();
+      throw ambiguous(
+        start,
+        `(${base}) ^ ${exponent}`,
+        `-(${negated} ^ ${exponent})`,
       );
     }
-    return name;
+    if (this.scanner.takeOperator('^')) {
+      const lastStart = this.scanner.position;
+      this.signed();
+      const last = this.textFrom(lastStart);
+      throw ambiguous(
+        start,
+        `(${base} ^ ${exponent}) ^ ${last}`,
+        `${base} ^ (${exponent} ^ ${last})`,
+      );
+    }
+    const rest = [{ op: '^', at, end, operand }];
+    return this.node(start, { type: 'Chain', first, rest });
   }
 
-  private parseArguments(openedAt: number): ASTNode[] {
+  private signed(): Node {
+    const start = this.scanner.position;
+    if (!this.scanner.takeOperator('-')) {
+      return this.primary();
+    }
+    const operand = this.nested(() => this.signed());
+    return this.node(start, { type: 'Unary', op: '-', operand });
+  }
+
+  private primary(): Node {
+    const { scanner } = this;
+    const start = scanner.position;
+    if (isQuote(scanner.next)) {
+      const parts = readTemplate(scanner, () => this.expression());
+      const [value = '', ...others] = parts;
+      return typeof value === 'string' && others.length === 0
+        ? this.node(start, { type: 'Literal', kind: 'text', value })
+        : this.node(start, { type: 'Template', parts });
+    }
+    const digits = scanner.match(NUMBER);
+    if (digits !== undefined) {
+      return this.number(digits, start);
+    }
+    if (scanner.take('(')) {
+      const inner = this.expression();
+      scanner.expectClosing(')', start);
+      return inner;
+    }
+    return this.word(start) ?? this.path(start);
+  }
+
+  private number(digits: string, start: number): Node {
+    this.scanner.requireGapAfterNumber();
+    const value = Number(digits);
+    const kind = /^\d+$/.test(digits) ? 'integer' : 'number';
+    const isKept = kind === 'integer' ? Number.isSafeInteger : Number.isFinite;
+    if (!isKept(value)) {
+      const span = { start, end: this.scanner.lastTokenEnd };
+      throw new Failure('invalid-value', 'The number is too large', { span });
+    }
+    return this.node(start, { type: 'Literal', kind, value });
+  }
+
+  /** A literal, a call, or a path that starts with a plain name. */
+  private word(start: number): Node | undefined {
+    const word = readWord(this.scanner);
+    if (word === undefined) {
+      return undefined;
+    }
+    const value = LITERALS.get(word);
+    if (value !== undefined) {
+      const kind = value === null ? 'null' : 'boolean';
+      return this.node(start, { type: 'Literal', kind, value });
+    }
+    if (word === 'not') {
+      const message = '`not` cannot follow another operator';
+      throw syntaxFailure(message, start, 'write `(not …)`');
+    }
+    requireUnreserved(word, start);
+    const openedAt = this.scanner.position;
+    if (!this.scanner.take('(')) {
+      return this.ownPath(start, word);
+    }
+    const args = this.args(openedAt);
+    return this.node(start, { type: 'Call', name: word, args });
+  }
+
+  private args(openedAt: number): Node[] {
     if (this.scanner.take(')')) {
       return [];
     }
-    const args: ASTNode[] = [];
+    const args: Node[] = [];
     do {
-      args.push(this.parseNested());
+      args.push(this.expression());
     } while (this.scanner.take(','));
     this.scanner.expectClosing(')', openedAt);
     return args;
   }
 
-  private parseBracketStep(
-    object: ASTNode,
-    start: number,
-    openedAt: number,
-  ): ASTNode {
-    if (this.scanner.take('*')) {
-      this.scanner.expectClosing(']', openedAt);
-      return this.node(start, { type: 'WildcardExpression', object });
+  private path(start: number): Node {
+    const name = readQuotedName(this.scanner);
+    if (name !== undefined) {
+      return this.ownPath(start, name);
     }
-    const index = this.parseNested();
-    this.scanner.expectClosing(']', openedAt);
-    if (index.type !== 'StringLiteral') {
-      return this.node(start, { type: 'IndexExpression', object, index });
+    const words = this.scanner.match(CONTEXT_WORDS);
+    if (words === undefined) {
+      throw this.scanner.unexpected('a value');
     }
-    const property = index.value;
-    return this.node(start, {
-      type: 'BracketedMemberExpression',
-      object,
-      property,
-    });
+    const origin = this.origin(words.split(/\s*\.\s*/), start);
+    return this.node(start, { type: 'Path', origin, steps: this.steps() });
   }
 
-  private parsePrimary(): ASTNode {
-    return (
-      this.parseWord() ??
-      this.parseLiteral() ??
-      this.parsePath() ??
-      this.parseBracketedPrimary()
-    );
+  private ownPath(start: number, name: string): Node {
+    const end = this.scanner.lastTokenEnd;
+    const first: WrittenStep = { kind: 'field', name, start, end };
+    const steps = [first, ...this.steps()];
+    return this.node(start, { type: 'Path', origin: { kind: 'own' }, steps });
   }
 
-  private parseWord(): ASTNode | null {
-    const start = this.scanner.position;
-    const name = this.scanner.match(WORD);
-    if (name === null) {
-      return null;
+  private origin(words: readonly string[], start: number): Origin {
+    const last = words.at(-1) ?? '';
+    const outer = words.length - 1;
+    const isAfterOuter = words.slice(0, -1).every((word) => word === '@outer');
+    if (words.every((word) => word === '@parent')) {
+      return { kind: 'parent', levels: words.length };
     }
-    const literal = LITERALS.get(name);
-    return this.node(
-      start,
-      literal ? { ...literal } : { type: 'Identifier', name },
-    );
+    if (isAfterOuter && NEIGHBOURS.has(last)) {
+      const offset = NEIGHBOURS.get(last) as -1 | 1;
+      return { kind: 'neighbour', outer, offset };
+    }
+    if (isAfterOuter && POSITIONS.has(last)) {
+      const word = last.slice(1) as 'index' | 'count' | 'key';
+      return { kind: 'position', outer, word };
+    }
+    if (outer === 0 && last === '@row') {
+      return { kind: 'row' };
+    }
+    if (outer === 0 && last === '@referrers') {
+      return this.referrers();
+    }
+    const span = { start, end: this.scanner.lastTokenEnd };
+    const message = 'There is no such word with `@`';
+    const hint =
+      last === '@outer' ? 'write `@outer.@index` or such' : undefined;
+    throw new Failure('unknown-context', message, { hint, span });
   }
 
-  private parseLiteral(): ASTNode | null {
-    const start = this.scanner.position;
-    const digits = this.scanner.match(NUMBER);
-    if (digits !== null) {
-      const value = Number.parseFloat(digits);
-      return this.node(start, { type: 'NumberLiteral', value });
+  private referrers(): Origin {
+    const { scanner } = this;
+    const openedAt = scanner.position;
+    if (!scanner.take('(')) {
+      throw scanner.unexpected('`(` and a link such as `orders.customer`');
     }
-    const value = this.scanner.matchString();
-    return value === null
-      ? null
-      : this.node(start, { type: 'StringLiteral', value });
+    const table = requireName(scanner);
+    const path: PathStep[] = [];
+    while (path.length === 0 || scanner.next !== ')') {
+      path.push(this.linkStep(openedAt));
+    }
+    scanner.take(')');
+    return { kind: 'referrers', table, path };
   }
 
-  private parsePath(): ASTNode | null {
-    const start = this.scanner.position;
-    if (this.scanner.match(TO_ROOT) !== null) {
-      const name = this.pathName();
-      return this.node(start, { type: 'RootPath', name });
-    }
-    const toParents = this.scanner.match(TO_PARENTS);
-    if (toParents !== null) {
-      const levels = toParents.length / '../'.length;
-      const name = this.pathName();
-      return this.node(start, { type: 'RelativePath', levels, name });
-    }
-    const name = this.scanner.match(CONTEXT_TOKEN);
-    return name === null
-      ? null
-      : this.node(start, { type: 'ContextToken', name });
-  }
-
-  private pathName(): string {
-    const openedAt = this.scanner.position;
-    const name = this.scanner.match(PATH_NAME);
-    if (name !== null) {
-      return name;
-    }
-    this.scanner.expect('[');
-    return this.quotedName(openedAt);
-  }
-
-  private parseBracketedPrimary(): ASTNode {
-    const openedAt = this.scanner.position;
-    if (this.scanner.take('(')) {
-      const inner = this.parseNested();
-      this.scanner.expectClosing(')', openedAt);
-      return inner;
-    }
+  private linkStep(openedAt: number): PathStep {
+    this.count();
     if (this.scanner.take('[')) {
-      const name = this.quotedName(openedAt);
-      return this.node(openedAt, { type: 'BracketedIdentifier', name });
+      this.scanner.expectClosing('*', openedAt);
+      this.scanner.expectClosing(']', openedAt);
+      return { kind: 'each' };
     }
-    throw this.scanner.unexpected('a value');
+    this.scanner.expectClosing('.', openedAt);
+    return { kind: 'field', name: requireName(this.scanner) };
   }
 
-  private quotedName(openedAt: number): string {
-    const name = this.scanner.matchString();
-    if (name === null) {
-      throw this.scanner.unexpected('a quoted field name');
+  private steps(): WrittenStep[] {
+    const steps: WrittenStep[] = [];
+    for (;;) {
+      const openedAt = this.scanner.position;
+      if (this.scanner.take('.')) {
+        const start = this.scanner.position;
+        const name = requireName(this.scanner);
+        const end = this.scanner.lastTokenEnd;
+        steps.push({ kind: 'field', name, start, end });
+      } else if (this.scanner.take('[')) {
+        steps.push(this.bracketStep(openedAt));
+      } else {
+        return steps;
+      }
+      this.count();
     }
-    this.scanner.expectClosing(']', openedAt);
-    return name;
   }
 
-  private parseNested(): ASTNode {
-    if (this.brackets === MAX_BRACKET_NESTING) {
-      throw new FormulaSyntaxError(TOO_DEEP_MESSAGE, this.scanner.position);
-    }
-    this.brackets++;
-    this.recordDepth();
-    const expression = this.parseExpression();
-    this.brackets--;
-    return expression;
+  private bracketStep(start: number): WrittenStep {
+    const inside = this.scanner.take('*') ? undefined : this.expression();
+    this.scanner.expectClosing(']', start);
+    const end = this.scanner.lastTokenEnd;
+    return inside
+      ? { kind: 'entry', at: constantOf(inside), inside, start, end }
+      : { kind: 'each', start, end };
   }
 
-  private recordDepth(): void {
-    this.depth = Math.max(this.depth, this.brackets + this.openTernaries);
+  private expression(): Node {
+    return this.nested(() => this.chain(LOOSEST));
+  }
+
+  private nested(parse: () => Node): Node {
+    this.depth++;
     if (this.depth > this.limits.nestingDepth) {
-      throw new FormulaSizeError('nestingDepth', this.scanner.position);
+      throw this.overLimit('nestingDepth');
     }
-  }
-
-  private node(start: number, node: ASTNode): ASTNode {
-    this.spans.set(node, { start, end: this.scanner.lastTokenEnd });
-    if (this.spans.size > this.limits.treeNodes) {
-      throw new FormulaSizeError('treeNodes', start);
-    }
+    const node = parse();
+    this.depth--;
     return node;
   }
+
+  private node(start: number, node: WithoutSpan<Node>): Node {
+    this.count();
+    return { ...node, start, end: this.scanner.lastTokenEnd };
+  }
+
+  private count(): void {
+    this.nodes++;
+    if (this.nodes > this.limits.treeNodes) {
+      throw this.overLimit('treeNodes');
+    }
+  }
+
+  private overLimit(limit: 'nestingDepth' | 'treeNodes'): Failure {
+    const failure = limitFailure(limit, this.limits);
+    const { position } = this.scanner;
+    failure.locate({ start: position, end: position });
+    return failure;
+  }
+
+  private textFrom(start: number): string {
+    return this.scanner.source.slice(start, this.scanner.lastTokenEnd);
+  }
+}
+
+function ambiguous(start: number, one: string, other: string): Failure {
+  return syntaxFailure(
+    'The order of `^` must be shown',
+    start,
+    `write \`${one}\` or \`${other}\``,
+  );
 }

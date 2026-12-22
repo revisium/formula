@@ -1,172 +1,79 @@
-import { fieldNames, isPlainObject, readField, readItem } from './data';
-import { Failure } from './failure';
-import { SLOW_OPERATION } from './limits';
-import type { Evaluation } from './program';
-import {
-  isScalarKind,
-  NULL_TYPE,
-  type Place,
-  type TypeSource,
-  type ValueKind,
-  type ValueType,
-} from './types';
-
-/** Hands over what a read meets in a row: one value, or many along a list, until told `true`. */
-type Samples = (
-  row: Evaluation,
-  visit: (sample: unknown) => boolean,
-) => boolean;
-
-type Answer = ValueKind | undefined;
-
-/** What the check wanted to know about the data. It holds on to no row. */
-interface Question {
-  readonly samples: Samples;
-  /** The answer when there are no samples: the values of an empty list are always null. */
-  readonly ofNone: 'null' | undefined;
-  /** The question about what the values are in; below a null nothing is asked. */
-  readonly container: Question | undefined;
-}
-
-interface AnsweredQuestion extends Question {
-  readonly answer: Answer;
-}
+import { Failure, SLOW_OPERATION, type Budget } from '../syntax';
+import { isMissing, isPlainObject, keysOf, readField, readItem } from './data';
+import { NULL_TYPE } from './types';
+import type { TypeSource, ValueKind, ValueSource, ValueType } from './types';
 
 /**
- * Types taken from the data itself: of the items of a list, the first that is not null decides.
- * What is absent everywhere is unknown, and what is null everywhere fits any kind.
+ * Types taken from the data itself: the first value that is not null decides, and numbers are
+ * whole when all of them are. What is null everywhere fits any kind.
  */
-export class DataTypes implements TypeSource {
-  readonly questions: AnsweredQuestion[] = [];
-  private stepsOfAnswers = 0;
-
-  constructor(private readonly row: Evaluation) {}
-
-  /** The work of the check itself, the same for any row. */
-  get stepsOfCheck(): number {
-    return this.row.spent - this.stepsOfAnswers;
-  }
-
-  typeOf(place: Place): ValueType | undefined {
-    const samples: Samples = (row, visit) => visit(row.values.read(place));
-    return this.ask({ samples, ofNone: undefined, container: undefined });
-  }
-
-  private ask(question: Question): ValueType | undefined {
-    const spentBefore = this.row.spent;
-    const answer = answerTo(question, this.row);
-    this.stepsOfAnswers += this.row.spent - spentBefore;
-    const answered = { ...question, answer };
-    this.questions.push(answered);
-    return answer && this.typeFrom(answer, answered);
-  }
-
-  private typeFrom(kind: ValueKind, container: AnsweredQuestion): ValueType {
-    const ofEvery = (samples: Samples) => () =>
-      this.ask({ samples, ofNone: 'null', container }) as ValueType;
-
-    switch (kind) {
-      case 'null':
-        return NULL_TYPE;
-      case 'array':
-        return { kind, nullable: true, item: ofEvery(itemsOf(container)) };
-      case 'object':
-        return {
-          kind,
-          nullable: true,
-          field: (name) =>
-            this.ask({
-              samples: fieldOf(container, name),
-              ofNone: undefined,
-              container,
-            }),
-          values: ofEvery(valuesOf(container)),
-        };
-      default:
-        return { kind, nullable: true };
-    }
-  }
+export function dataTypes(values: ValueSource, budget: Budget): TypeSource {
+  return { typeOf: (origin) => typeOfAll([values.read(origin)], budget) };
 }
 
-/**
- * Whether the check would end the same for this row. A null where there was a value does not
- * matter: it fits wherever the value did, and nothing below it is asked about.
- */
-export function areAnsweredAlike(
-  questions: readonly AnsweredQuestion[],
-  row: Evaluation,
-): boolean {
-  const empty: Question[] = [];
-  for (const question of questions) {
-    const { answer, container } = question;
-    const isBelowNull = container !== undefined && empty.includes(container);
-    const current = isBelowNull ? 'null' : answerTo(question, row);
-    if (current === 'null' && answer !== undefined) {
-      empty.push(question);
-    } else if (current !== answer) {
-      return false;
-    }
+/** The type of all the values met at one place; `undefined` when it is absent everywhere. */
+function typeOfAll(
+  values: readonly unknown[],
+  budget: Budget,
+): ValueType | undefined {
+  budget.spend(values.length);
+  const kind = commonKind(values);
+  if (kind !== 'object' && kind !== 'list') {
+    return kind && { kind, nullable: true };
   }
-  return true;
+  const item = () =>
+    typeOfAll(
+      values.flatMap((value) => itemsOf(value, budget)),
+      budget,
+    ) ?? NULL_TYPE;
+  const field = (name: string) =>
+    typeOfAll(
+      values.map((value) =>
+        isPlainObject(value) ? readField(value, name) : undefined,
+      ),
+      budget,
+    );
+  return { kind, nullable: true, item, ...(kind === 'object' && { field }) };
 }
 
-function answerTo({ samples, ofNone }: Question, row: Evaluation): Answer {
-  let answer: Answer = ofNone;
-  samples(row, (sample) => {
-    row.spend(1);
-    if (sample !== undefined) {
-      answer = sample === null ? 'null' : kindOf(sample);
-    }
-    return sample !== undefined && sample !== null;
-  });
-  return answer;
+function commonKind(values: readonly unknown[]): ValueKind | undefined {
+  const present = values.find((value) => !isMissing(value));
+  if (present === undefined) {
+    return values.some((value) => value !== undefined) ? 'null' : undefined;
+  }
+  const isFraction = (value: unknown) =>
+    typeof value === 'number' && !Number.isSafeInteger(value);
+  return typeof present === 'number' && values.some(isFraction)
+    ? 'number'
+    : kindOf(present);
 }
 
 function kindOf(value: unknown): ValueKind {
-  const kind = typeof value;
-  if (isScalarKind(kind)) {
-    return kind;
-  }
-  if (Array.isArray(value)) {
-    return 'array';
-  }
   if (isPlainObject(value)) {
     return 'object';
   }
-  throw new Failure('type-mismatch', 'The value in the data is not JSON');
+  const kind = Array.isArray(value) ? 'list' : KINDS.get(typeof value);
+  if (!kind) {
+    throw new Failure('data-mismatch', 'The value in the data is not JSON');
+  }
+  return kind;
 }
 
-function fieldOf({ samples }: Question, name: string): Samples {
-  return (row, visit) =>
-    samples(
-      row,
-      (object) => isPlainObject(object) && visit(readField(object, name)),
-    );
-}
+const KINDS: ReadonlyMap<string, ValueKind> = new Map([
+  ['number', 'integer'],
+  ['string', 'text'],
+  ['boolean', 'boolean'],
+]);
 
-function itemsOf({ samples }: Question): Samples {
-  return (row, visit) =>
-    samples(row, (list) => {
-      row.spend(1);
-      const length = Array.isArray(list) ? list.length : 0;
-      for (let index = 0; index < length; index++) {
-        if (visit(readItem(list as unknown[], index))) {
-          return true;
-        }
-      }
-      return false;
-    });
-}
-
-function valuesOf({ samples }: Question): Samples {
-  return (row, visit) =>
-    samples(row, (dictionary) => {
-      row.spend(1);
-      if (!isPlainObject(dictionary)) {
-        return false;
-      }
-      const names = fieldNames(dictionary);
-      row.spend(names.length * SLOW_OPERATION);
-      return names.some((name) => visit(readField(dictionary, name)));
-    });
+function itemsOf(container: unknown, budget: Budget): unknown[] {
+  if (Array.isArray(container)) {
+    budget.spend(container.length);
+    return Array.from(container.keys(), (index) => readItem(container, index));
+  }
+  if (!isPlainObject(container)) {
+    return [];
+  }
+  const keys = keysOf(container);
+  budget.spend(keys.length * SLOW_OPERATION);
+  return keys.map((key) => readField(container, key));
 }

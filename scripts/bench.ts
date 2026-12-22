@@ -8,37 +8,51 @@ const ROUND_MS = 30;
 const FORMULAS = [
   'price * quantity * (1 + taxRate) - 5',
   'round(max(abs(b), min(a, 10), sqrt(16)) * 1.5, 2)',
-  'price * quantity * (1 - /discount)',
+  'price * quantity * (1 - @parent.discount)',
   'sum(items[*].price)',
+  'sum(if(items[*].gift, 0, items[*].price * items[*].qty))',
 ];
 
+/** Every formula is computed in the object `order`. */
+const field = 'order.total';
+
 const rootData = {
-  price: 100,
-  quantity: 3,
-  taxRate: 0.2,
   discount: 0.1,
-  a: 1,
-  b: 2,
-  items: Array.from({ length: 20 }, (_, index) => ({ price: index + 1 })),
+  order: {
+    price: 100,
+    quantity: 3,
+    taxRate: 0.2,
+    a: 1,
+    b: 2,
+    items: Array.from({ length: 20 }, (_, index) => ({
+      price: index + 1,
+      qty: 2,
+      gift: index % 4 === 0,
+    })),
+  },
 };
 
-const types = fieldTypes({
-  price: 'number',
-  quantity: 'number',
-  taxRate: 'number',
-  discount: 'number',
-  a: 'number',
-  b: 'number',
-  items: [{ price: 'number' }],
-});
+const types = fieldTypes(
+  {
+    discount: 'number',
+    order: {
+      price: 'number',
+      quantity: 'number',
+      taxRate: 'number',
+      a: 'number',
+      b: 'number',
+      items: [{ price: 'number', qty: 'integer', gift: 'boolean' }],
+    },
+  },
+  field,
+);
 
-function median(measured: (iteration: number) => unknown): string {
-  let iteration = 0;
+function median(measured: () => unknown): string {
   const round = (): number => {
     const startedAt = performance.now();
     let calls = 0;
     while (performance.now() - startedAt < ROUND_MS) {
-      measured(iteration++);
+      measured();
       calls++;
     }
     return ((performance.now() - startedAt) * 1000) / calls;
@@ -59,9 +73,8 @@ console.table(
       source,
       parse: median(() => parse(source)),
       compile: median(() => compile(source, types)),
-      evaluate: median(() => formula.evaluate(jsonValues({ rootData }))),
-      'run, cached': median(() => run(source, rootData)),
-      'run, cold': median((i) => run(`${source} + ${i}`, rootData)),
+      evaluate: median(() => formula.evaluate(jsonValues({ rootData, field }))),
+      run: median(() => run(source, rootData, { field })),
     };
   }),
 );

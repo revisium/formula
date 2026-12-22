@@ -1,20 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   dependencies,
-  parse,
-  print,
   rename,
   type FieldMove,
   type FormulaTree,
 } from '../../core';
-
-function treeOf(source: string): FormulaTree {
-  const parsed = parse(source);
-  if (!parsed.ok) {
-    throw new Error(`${source}: ${parsed.problems[0]?.message}`);
-  }
-  return parsed.tree;
-}
+import { treeOf } from '../support/tree-of';
 
 type Moves = Readonly<Record<string, string>>;
 
@@ -25,118 +16,25 @@ const movesOf = (moves: Moves): FieldMove[] =>
 function renamed(source: string, field: string, moves: Moves): string {
   const outcome = rename(treeOf(source), { field, moves: movesOf(moves) });
   return outcome.ok
-    ? print(outcome.tree)
+    ? outcome.tree.source
     : outcome.problems.map(({ reason }) => reason).join(' ');
 }
-
-describe('the defects of the rename before', () => {
-  it.each<[string, string, string, Moves, string]>([
-    [
-      'a root path became a division',
-      'p * /config.tax',
-      'items[*].total',
-      { 'config.tax': 'config.vat' },
-      'p * /config.vat',
-    ],
-    [
-      'an index became a wildcard',
-      'items[0].p * 2',
-      'total',
-      { 'items[*].p': 'items[*].q' },
-      'items[0].q * 2',
-    ],
-    [
-      'a neighbour was forgotten',
-      'if(#first, 0, @prev.v)',
-      'items[*].total',
-      { 'items[*].v': 'items[*].w' },
-      'if(#first, 0, @prev.w)',
-    ],
-    [
-      'a name became a subtraction',
-      'price * 2',
-      'total',
-      { price: 'unit-price' },
-      '["unit-price"] * 2',
-    ],
-    [
-      'control characters of a text were lost',
-      'a + "v\t|\n"',
-      'total',
-      { a: 'z' },
-      'z + "v\t|\n"',
-    ],
-    [
-      'a small number got an exponent',
-      'a * 0.0000001',
-      'total',
-      { a: 'z' },
-      'z * 0.0000001',
-    ],
-    [
-      'a large number got an exponent',
-      'a * 1000000000000000000000',
-      'total',
-      { a: 'z' },
-      'z * 1000000000000000000000',
-    ],
-    [
-      'a called expression lost its brackets',
-      '(a ? 1 : upper)("q")',
-      'total',
-      { a: 'z' },
-      '(z ? 1 : upper)("q")',
-    ],
-    [
-      'a quoted name was not found',
-      "['x y'] + 1",
-      'total',
-      { 'x y': 'z' },
-      'z + 1',
-    ],
-    [
-      'a quoted name after another was not found',
-      "o['x y'] + 1",
-      'total',
-      { 'o["x y"]': 'o.z' },
-      'o.z + 1',
-    ],
-    [
-      'a name with a quote was not found',
-      '["q\\"r"] + 1',
-      'total',
-      { 'q"r': 'z' },
-      'z + 1',
-    ],
-    [
-      'a name looked like a path',
-      '["a\\"][\\"b"] + 1',
-      'total',
-      { '["a"]["b"]': 'z' },
-      '["a\\"][\\"b"] + 1',
-    ],
-    [
-      'an inherited name was taken for a move',
-      'constructor + valueOf + toString',
-      'total',
-      {},
-      'constructor + valueOf + toString',
-    ],
-  ])('%s', (_defect, source, field, moves, expected) => {
-    expect(renamed(source, field, moves)).toBe(expected);
-  });
-});
 
 describe('a field with another name', () => {
   it.each<[string, string, Moves, string]>([
     ['a + b * a', 'total', { a: 'x' }, 'x + b * x'],
     ['a.b + a', 'total', { a: 'x' }, 'x.b + x'],
     ['a.b + b', 'total', { 'a.b': 'a.c' }, 'a.c + b'],
-    ['a["b"].c', 'total', { a: 'x' }, 'x["b"].c'],
     ['x.a.b', 'total', { 'x.a': 'x.c', x: 'y' }, 'x.c.b'],
-    ['x.a.b', 'total', { x: 'y', 'x.a': 'x.c' }, 'x.c.b'],
+    ['x.a.b', 'total', { x: 'y', 'x.a': 'y.c' }, 'y.c.b'],
     ['a + b', 'total', { a: 'b', b: 'a' }, 'b + a'],
+    ['price * 2', 'total', { price: '`unit-price`' }, '`unit-price` * 2'],
+    ['`x y` + 1', 'total', { '`x y`': 'z' }, 'z + 1'],
+    ['a', 'total', { a: '`in`' }, '`in`'],
+    ['sum(sum)', 'total', { sum: 'x' }, 'sum(x)'],
+    ['"a {a} {"{a}"}"', 'total', { a: 'x' }, '"a {x} {"{x}"}"'],
     ['sum(items[*].p)', 'total', { items: 'lines' }, 'sum(lines[*].p)'],
+    ['items[0].p', 'total', { 'items[*].p': 'items[*].q' }, 'items[0].q'],
     ['items[i].p', 'total', { i: 'j', items: 'l' }, 'l[j].p'],
     [
       'items[items[0].n].p',
@@ -144,76 +42,40 @@ describe('a field with another name', () => {
       { 'items[*].n': 'items[*].m' },
       'items[items[0].m].p',
     ],
-    ['max(d{*}.p)', 'total', { 'd{*}.p': 'd{*}.q' }, 'max(d{*}.q)'],
-    ['d.key.p', 'total', { 'd{*}.p': 'd{*}.q' }, 'd.key.q'],
+    ['d[key].p', 'total', { 'd[*].p': 'd[*].q', key: 'k' }, 'd[k].q'],
+    ['count(keys(d))', 'total', { d: 'e' }, 'count(keys(e))'],
+    ['p', 'items[*].t', { 'items[*].p': 'items[*].q' }, 'q'],
+    ['p', 'items[*].t', { p: 'q' }, 'p'],
+    ['@row.config.tax', 'items[*].t', { 'config.tax': 'vat' }, '@row.vat'],
+    ['p * @parent.rate', 'items[*].t', { rate: 'vat' }, 'p * @parent.vat'],
     [
-      'first(items).p',
-      'total',
-      { 'items[*].p': 'items[*].q' },
-      'first(items).q',
-    ],
-    [
-      'last(items[*].s).w',
-      'total',
-      { 'items[*].s': 'items[*].t' },
-      'last(items[*].t).w',
-    ],
-    ['sum(price)', 'total', { sum: 'x' }, 'sum(price)'],
-    ['["a"](1)', 'total', { a: 'sum' }, '["sum"](1)'],
-    ['a', 'total', { a: 'true' }, '["true"]'],
-    ['o.a', 'total', { 'o.a': 'o.null' }, 'o["null"]'],
-    ['o.a', 'total', { 'o.a': 'o["x.y"]' }, 'o["x.y"]'],
-    ['/a', 'total', { a: 'x y' }, '/["x y"]'],
-    ['a', 'total', { a: '1st' }, '["1st"]'],
-    ['/a', 'total', { a: '1st' }, '/1st'],
-    ['a', 'total', { a: 'say "\\"' }, '["say \\"\\\\\\""]'],
-    [
-      'price * 2',
-      'items[*].total',
-      { 'items[*].price': 'items[*].cost' },
-      'cost * 2',
-    ],
-    ['price * 2', 'items[*].total', { price: 'cost' }, 'price * 2'],
-    ['price * ../rate', 'items[*].total', { rate: 'vat' }, 'price * ../vat'],
-    [
-      '../../a + ../b',
+      '@parent.@parent.a + @parent.b',
       'o[*].l[*].t',
       { a: 'x', 'o[*].b': 'o[*].y' },
-      '../../x + ../y',
+      '@parent.@parent.x + @parent.y',
     ],
+    ['p * @parent.rate', 'items[*].t', { items: 'l' }, 'p * @parent.rate'],
+    ['@parent.items[0].p', 'items[*].t', { items: 'l' }, '@parent.l[0].p'],
+    ['@prev.v', 'items[*].t', { 'items[*].v': 'items[*].w' }, '@prev.w'],
     [
-      'price * ../rate',
-      'items[*].total',
-      { items: 'lines' },
-      'price * ../rate',
-    ],
-    [
-      '../items[0].price',
-      'items[*].total',
-      { items: 'lines' },
-      '../lines[0].price',
-    ],
-    [
-      '@parent.prev.id',
+      '@outer.@next.id',
       'o[*].l[*].t',
       { 'o[*].id': 'o[*].key' },
-      '@parent.prev.key',
+      '@outer.@next.key',
     ],
-    [
-      '@root.next.id',
-      'o[*].l[*].t',
-      { 'o[*].id': 'o[*].key' },
-      '@root.next.key',
-    ],
-    [
-      '@prev["v"].x',
-      'items[*].t',
-      { 'items[*].v': 'items[*].a-b' },
-      '@prev["a-b"].x',
-    ],
-    ['@parent.prev + #index', 'm[*][*].t', { m: 'n' }, '@parent.prev + #index'],
+    ['@outer.@prev + @index', 'm[*][*]', { m: 'n' }, '@outer.@prev + @index'],
+    ['w', 'items[*].size.area', { 'items[*].size.w': 'items[*].size.v' }, 'v'],
   ])('%s of %s', (source, field, moves, expected) => {
     expect(renamed(source, field, moves)).toBe(expected);
+  });
+
+  it('should keep the text the author wrote around it', () => {
+    const source = ` sum( items[ * ].p\n* `.concat(`items[*] . q ) / 'n'`);
+
+    expect(renamed(source, 'total', { n: 'x' })).toBe(source);
+    expect(renamed(source, 'total', { 'items[*].p': 'items[*].x' })).toBe(
+      ` sum( items[ * ].x\n* items[*] . q ) / 'n'`,
+    );
   });
 });
 
@@ -226,23 +88,22 @@ describe('a field in another place', () => {
       'rate * 2',
       'items[*].t',
       { 'items[*].rate': 'rate' },
-      '../rate * 2',
+      '@parent.rate * 2',
     ],
     [
       'up two levels',
       'rate',
       'o[*].l[*].t',
       { 'o[*].l[*].rate': 'rate' },
-      '../../rate',
+      '@parent.@parent.rate',
     ],
     [
-      'beside a parent',
-      '../rate',
+      'beside the formula',
+      '@parent.rate',
       'o[*].l[*].t',
       { 'o[*].rate': 'o[*].l[*].rate' },
       'rate',
     ],
-    ['from the root path', '/a.b', 'items[*].t', { 'a.b': 'c' }, '/c'],
     [
       'out of a list read by index',
       'items[0].x',
@@ -286,13 +147,6 @@ describe('a field in another place', () => {
       { 'items[*].x': 'items[*].s.x' },
       '@prev.s.x',
     ],
-    [
-      'out of the closed walk',
-      'first(items[*].s.a).b',
-      'total',
-      { 'items[*].s.a': 'items[*].a' },
-      'first(items[*]).a.b',
-    ],
   ])('%s', (_name, source, field, moves, expected) => {
     expect(renamed(source, field, moves)).toBe(expected);
   });
@@ -301,70 +155,68 @@ describe('a field in another place', () => {
 describe('the formula in another place', () => {
   it.each<[string, string, string, Moves, string]>([
     ['another name', 'a + b', 'total', { total: 'sum' }, 'a + b'],
-    ['into an object', 'a + /b', 'total', { total: 'o.total' }, '../a + /b'],
+    [
+      'into an object',
+      'a + @row.b',
+      'total',
+      { total: 'o.total' },
+      '@parent.a + @row.b',
+    ],
     [
       'beside what it reads',
       'o.a + b',
       'total',
       { total: 'o.total' },
-      'a + ../b',
+      'a + @parent.b',
     ],
     [
       'out of an object',
-      '../a + b',
+      '@parent.a + b',
       'o.total',
       { 'o.total': 'total' },
       'a + o.b',
     ],
-    ['out of a list', 'a + ../b', 'l[*].t', { 'l[*].t': 't' }, 'unreachable'],
     [
-      'out of a list, reading the root',
-      '../b',
+      'out of a list',
+      'a + @parent.b',
       'l[*].t',
       { 'l[*].t': 't' },
-      'b',
-    ],
-    [
-      'with what it reads',
-      'a + ../b',
-      'o.t',
-      { 'o.t': 't', 'o.a': 'a' },
-      'a + b',
+      'unreachable',
     ],
     [
       'into a list with what it reads',
       'a * b',
       't',
       { t: 'l[*].t', a: 'l[*].a' },
-      'a * ../b',
+      'a * @parent.b',
     ],
     [
       'deeper, reading positions',
-      '#index + @prev.v',
+      '@index + @prev.v',
       'l[*].t',
       { 'l[*].t': 'l[*].m[*].t' },
-      '#parent.index + @parent.prev.v',
+      '@outer.@index + @outer.@prev.v',
+    ],
+    [
+      'less deep, reading positions',
+      '@outer.@index',
+      'l[*].m[*].t',
+      { 'l[*].m[*].t': 'l[*].t' },
+      '@index',
     ],
     [
       'the list around it',
-      'a + #index + @prev.a',
+      'a + @index + @prev.a',
       'l[*].t',
       { l: 'o.k' },
-      'a + #index + @prev.a',
+      'a + @index + @prev.a',
     ],
     [
       'out of the list of its position',
-      '#index',
+      '@index',
       'l[*].t',
       { 'l[*].t': 't' },
       'unreachable',
-    ],
-    [
-      'positions of the outermost list',
-      '#root.index',
-      'l[*].m[*].t',
-      { 'l[*].m[*].t': 'l[*].t' },
-      '#root.index',
     ],
   ])('%s', (_name, source, field, moves, expected) => {
     expect(renamed(source, field, moves)).toBe(expected);
@@ -373,7 +225,7 @@ describe('the formula in another place', () => {
 
 describe('rename', () => {
   it('should give the same tree when nothing changes', () => {
-    const tree = treeOf(' price*  /tax ');
+    const tree = treeOf(' price*  @row.tax ');
     const outcome = rename(tree, {
       field: 'items[*].total',
       moves: movesOf({ price: 'cost', other: 'x', items: 'lines' }),
@@ -382,15 +234,14 @@ describe('rename', () => {
     expect(outcome.ok && outcome.tree).toBe(tree);
   });
 
-  it('should give a tree of its own text, that can be used as any other', () => {
+  it('should give a tree of its own text', () => {
     const outcome = rename(treeOf('price*2'), {
       field: 'total',
-      moves: [{ from: 'price', to: 'unit-price' }],
+      moves: [{ from: 'price', to: '`unit-price`' }],
     });
 
-    expect(outcome.ok && outcome.tree.source).toBe('["unit-price"] * 2');
     expect(outcome.ok && dependencies(outcome.tree)).toMatchObject({
-      reads: [{ path: 'unit-price', start: 0, end: 14 }],
+      reads: [{ path: '`unit-price`', start: 0, end: 12 }],
     });
   });
 
@@ -414,11 +265,16 @@ describe('rename', () => {
     });
   });
 
+  it('should leave what is outside of the row', () => {
+    const source = 'sum(@referrers(orders.customer)[*].a) + @parent.a';
+
+    expect(renamed(source, 'total', { a: 'x', orders: 'y' })).toBe(source);
+  });
+
   it('should keep to the limits', () => {
-    const long = 'x'.repeat(100);
     const outcome = rename(
       treeOf('a + a'),
-      { field: 'total', moves: [{ from: 'a', to: long }] },
+      { field: 'total', moves: [{ from: 'a', to: 'x'.repeat(100) }] },
       { limits: { sourceLength: 200 } },
     );
 
@@ -427,15 +283,16 @@ describe('rename', () => {
 
   it('should take a path of the data for its place', () => {
     expect(
-      renamed('a + /items[1].b', 'items[3].t', { 'items[0].b': 'items[0].c' }),
-    ).toBe('a + /items[1].c');
+      renamed('a + @row.items[1].b', 'items[3].t', {
+        'items[0].b': 'items[0].c',
+      }),
+    ).toBe('a + @row.items[1].c');
   });
 
   it.each<[string, unknown, unknown]>([
     ['tree', {}, { field: 'a', moves: [] }],
     ['change', treeOf('a'), null],
     ['field', treeOf('a'), { moves: [] }],
-    ['field that is an item', treeOf('a'), { field: 'a[*]', moves: [] }],
     ['moves', treeOf('a'), { field: 't', moves: 'a' }],
     ['move', treeOf('a'), { field: 't', moves: [null] }],
     ['from', treeOf('a'), { field: 't', moves: [{ from: 'a[', to: 'b' }] }],
