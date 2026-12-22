@@ -1,4 +1,3 @@
-import { finite } from './data';
 import {
   anything,
   boolean,
@@ -7,11 +6,12 @@ import {
   formulaFunctions,
   joinValues,
   number,
+  numericPair,
   operationsOf,
   printable,
   text,
 } from './functions';
-import type { Budget } from './limits';
+import { SLOW_OPERATION, type Budget } from './limits';
 import { power } from './math/power';
 import { divide, remainder } from './numbers';
 import {
@@ -26,12 +26,9 @@ const literalNull: Parameter = { kinds: [], isList: false, takesNull: true };
 
 function arithmetic(
   calculate: (left: number, right: number) => number,
+  steps?: number,
 ): Signature {
-  return takes(number, number).gives(
-    'number',
-    (_, left: number, right: number) => finite(calculate(left, right)),
-    { isItemWise: true },
-  );
+  return numericPair(calculate, { steps, isItemWise: true });
 }
 
 type Ordered = string | number;
@@ -92,7 +89,7 @@ export const binaryOperators = operationsOf({
   '/': arithmetic(divide),
   '%': arithmetic(remainder),
   /** Chains to the right, so its exponent is computed first. */
-  '^': arithmetic((exponent, base) => power(base, exponent)),
+  '^': arithmetic((exponent, base) => power(base, exponent), SLOW_OPERATION),
 });
 
 export const unaryOperators = operationsOf({

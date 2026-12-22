@@ -9,7 +9,7 @@ export interface FormulaLimits {
   readonly treeNodes: number;
   /** Characters of any text a formula produces. */
   readonly stringLength: number;
-  /** Nodes visited, items and keys read, and 64-character blocks of text processed. */
+  /** Steps: a node visited, an item read, 64 characters read or 16 built; slow ones count more. */
   readonly work: number;
   /** Formulas `run` remembers. */
   readonly cachedFormulas: number;
@@ -86,6 +86,12 @@ export function limitFailure(
   );
 }
 
+/** Steps charged for what takes as long as reading that many fields. */
+export const SLOW_OPERATION = 10;
+
+const CHARACTERS_READ_IN_STEP = 64;
+const CHARACTERS_BUILT_IN_STEP = 16;
+
 /** What one check or one evaluation may still do. */
 export class Budget {
   private remaining: number;
@@ -102,7 +108,7 @@ export class Budget {
   }
 
   spendOnText(characters: number): void {
-    this.spend(Math.floor(characters / 64));
+    this.spend(Math.floor(characters / CHARACTERS_READ_IN_STEP));
   }
 
   /** To be asked before the text is built. */
@@ -110,6 +116,6 @@ export class Budget {
     if (length > this.limits.stringLength) {
       throw limitFailure('stringLength', this.limits);
     }
-    this.spendOnText(length);
+    this.spend(Math.floor(length / CHARACTERS_BUILT_IN_STEP));
   }
 }

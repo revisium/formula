@@ -52,6 +52,9 @@ const CONVERSIONS: Readonly<Record<ValueKind, Conversion>> = {
 };
 
 export function conversionTo(kind: ValueKind): Conversion {
+  if (!Object.hasOwn(CONVERSIONS, kind)) {
+    throw new Failure('invalid-input', 'The type source gave no known kind');
+  }
   return CONVERSIONS[kind];
 }
 

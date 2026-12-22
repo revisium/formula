@@ -1,6 +1,6 @@
 import { fieldNames, isPlainObject, readField, type PlainObject } from './data';
 import { Failure } from './failure';
-import type { Budget } from './limits';
+import { SLOW_OPERATION, type Budget } from './limits';
 import {
   isScalarKind,
   NULL_TYPE,
@@ -92,6 +92,6 @@ function fieldOf(sample: unknown, name: string): Iterable<unknown> {
 
 function valuesOf(sample: unknown, budget: Budget): Iterable<unknown> {
   const names = isPlainObject(sample) ? fieldNames(sample) : [];
-  budget.spend(names.length);
+  budget.spend(names.length * SLOW_OPERATION);
   return names.map((name) => readField(sample as PlainObject, name));
 }

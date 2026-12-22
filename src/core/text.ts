@@ -1,4 +1,4 @@
-import type { Budget } from './limits';
+import { SLOW_OPERATION, type Budget } from './limits';
 
 const NATIVE_SEARCH_LENGTH = 16;
 
@@ -42,7 +42,7 @@ function prefixFinderOf(pattern: string): Finder {
 
 function spendOnSearch(budget: Budget, text: string, pattern: string): void {
   const passes = Math.min(Math.max(pattern.length, 1), NATIVE_SEARCH_LENGTH);
-  budget.spendOnText(passes * text.length);
+  budget.spendOnText(passes * (text.length + pattern.length));
 }
 
 export function contains(
@@ -85,36 +85,40 @@ export function replaceEvery(
     return text;
   }
   spendOnSearch(budget, text, pattern);
-  const find = finderOf(pattern);
-  const matches: number[] = [];
-  for (let at = find(text, 0); at !== -1; ) {
-    budget.spend(1);
-    matches.push(at);
-    at = find(text, at + pattern.length);
-  }
+  const pieces = piecesBetween(budget, text, pattern);
   const growth = replacement.length - pattern.length;
-  budget.allowText(text.length + matches.length * growth);
-  return replaceAt(text, matches, pattern.length, replacement);
+  budget.allowText(text.length + (pieces.length - 1) * growth);
+  return pieces.join(replacement);
 }
 
-function replaceAt(
+function piecesBetween(
+  budget: Budget,
   text: string,
-  matches: readonly number[],
-  length: number,
-  replacement: string,
-): string {
-  let result = '';
-  let copied = 0;
-  for (const at of matches) {
-    result += text.slice(copied, at) + replacement;
-    copied = at + length;
+  pattern: string,
+): string[] {
+  const find = finderOf(pattern);
+  const pieces: string[] = [];
+  let start = 0;
+  for (let at = find(text, 0); at !== -1; at = find(text, start)) {
+    budget.spend(1);
+    pieces.push(text.slice(start, at));
+    start = at + pattern.length;
   }
-  return result + text.slice(copied);
+  pieces.push(text.slice(start));
+  return pieces;
 }
 
 export function concatenate(budget: Budget, parts: readonly string[]): string {
   budget.allowText(parts.reduce((length, part) => length + part.length, 0));
   return parts.join('');
+}
+
+/** A number is written with the fewest digits that read back as the same number. */
+export function textOf(budget: Budget, value: unknown): string {
+  if (typeof value === 'number') {
+    budget.spend(SLOW_OPERATION);
+  }
+  return String(value);
 }
 
 export function changeCase(

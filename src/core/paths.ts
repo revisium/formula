@@ -5,6 +5,7 @@ import type { PlainObject } from './data';
 import { startingAt, type Expression } from './expression';
 import { Failure } from './failure';
 import { indexing } from './operators';
+import { SLOW_OPERATION } from './limits';
 import { wholeNumber } from './numbers';
 import type { Evaluation, Walk } from './program';
 import { itemTypeOf, nameOfKind, NULL_TYPE, type ValueType } from './types';
@@ -87,7 +88,7 @@ export function everyValueOf(
 
 function valuesOf(dictionary: PlainObject, evaluation: Evaluation): unknown[] {
   const names = fieldNames(dictionary);
-  evaluation.spend(names.length);
+  evaluation.spend(names.length * SLOW_OPERATION);
   return names.map((name) => readField(dictionary, name));
 }
 

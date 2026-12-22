@@ -1,6 +1,6 @@
 import { finite } from './data';
 import { Failure } from './failure';
-import type { Budget } from './limits';
+import { SLOW_OPERATION, type Budget } from './limits';
 import { decimalLog, naturalExp, naturalLog } from './math/exponentials';
 import { power } from './math/power';
 import { divide, parseNumber, round, wholeNumber } from './numbers';
@@ -18,6 +18,7 @@ import {
   contains,
   replaceEvery,
   replaceFirst,
+  textOf,
 } from './text';
 import { SCALAR_KINDS, type ScalarKind, type ValueKind } from './types';
 
@@ -86,7 +87,8 @@ const evaluateCoalesce: SignatureEvaluator = (evaluation, first, others) => {
 };
 
 export function joinValues(budget: Budget, ...values: unknown[]): string {
-  return concatenate(budget, values.map(String));
+  const texts = values.map((value) => textOf(budget, value));
+  return concatenate(budget, texts);
 }
 
 function join(budget: Budget, list: Items, separator = ','): string {
@@ -186,10 +188,23 @@ function extreme(choose: (...values: number[]) => number): Signature[] {
   ];
 }
 
-function numeric(calculate: (value: number) => number): Signature {
-  return takes(number).gives('number', (_, value: number) =>
-    finite(calculate(value)),
-  );
+function numeric(calculate: (value: number) => number, steps = 0): Signature {
+  return takes(number).gives('number', (budget, value: number) => {
+    budget.spend(steps);
+    return finite(calculate(value));
+  });
+}
+
+/** Works also item by item when it is written as an operator. */
+export function numericPair(
+  calculate: (left: number, right: number) => number,
+  { steps = 0, ...options }: { steps?: number; isItemWise?: boolean } = {},
+): Signature {
+  const apply = (budget: Budget, left: number, right: number) => {
+    budget.spend(steps);
+    return finite(calculate(left, right));
+  };
+  return takes(number, number).gives('number', apply, options);
 }
 
 const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
@@ -256,8 +271,9 @@ const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
       takes(items).gives('number', length),
     ],
 
-    tostring: takes(printable).gives('string', (_, value) => String(value)),
+    tostring: takes(printable).gives('string', textOf),
     tonumber: takes(text).gives('number', (budget, value: string) => {
+      budget.spend(SLOW_OPERATION);
       budget.spendOnText(value.length);
       return parseNumber(value);
     }),
@@ -267,7 +283,10 @@ const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
 
     round: takes(number, number).gives(
       'number',
-      (_, value: number, digits?: number) => finite(round(value, digits)),
+      (budget, value: number, digits?: number) => {
+        budget.spend(2 * SLOW_OPERATION);
+        return round(value, digits);
+      },
       { optional: 1 },
     ),
     floor: numeric(Math.floor),
@@ -275,13 +294,10 @@ const definitions: Readonly<Record<string, Signature | readonly Signature[]>> =
     abs: numeric(Math.abs),
     sign: numeric(Math.sign),
     sqrt: numeric(Math.sqrt),
-    exp: numeric(naturalExp),
-    log: numeric(naturalLog),
-    log10: numeric(decimalLog),
-    pow: takes(number, number).gives(
-      'number',
-      (_, base: number, exponent: number) => finite(power(base, exponent)),
-    ),
+    exp: numeric(naturalExp, SLOW_OPERATION),
+    log: numeric(naturalLog, SLOW_OPERATION),
+    log10: numeric(decimalLog, SLOW_OPERATION),
+    pow: numericPair(power, { steps: SLOW_OPERATION }),
     min: extreme(Math.min),
     max: extreme(Math.max),
 
