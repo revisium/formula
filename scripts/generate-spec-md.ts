@@ -165,6 +165,9 @@ The \`evaluate\` function executes a formula with a given context:
 ${formulaSpec.apiExamples.find((e) => e.name === 'Evaluate expressions')?.code}
 \`\`\`
 
+**Rules:**
+${formulaSpec.evaluationRules.map((r) => `- ${r}`).join('\n')}
+
 ## AST Utilities
 
 ${formulaSpec.astUtilities

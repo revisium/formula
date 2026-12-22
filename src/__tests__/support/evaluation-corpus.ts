@@ -33,6 +33,14 @@ function recorder(log: unknown[]): (value: unknown) => unknown {
   };
 }
 
+export function defineObservedRead(
+  target: object,
+  name: string,
+  read: () => unknown,
+): void {
+  Object.defineProperty(target, name, { get: read });
+}
+
 // ---------------------------------------------------------------- specification examples
 
 function withoutComment(example: string): string {
@@ -222,8 +230,13 @@ const SPECIAL_PATHS = [
   '["w-x"]',
   '["__proto__"]',
   "['p']",
-  'nested.bump()',
-  'nested.record(p)',
+  'nested.tick',
+  'nested.boomOnRead',
+  'nested.inherited',
+  '/nested.inherited',
+  '../nested.toString',
+  '/constructor',
+  '../valueOf',
 ];
 
 const BINARY_OPERATORS = [
@@ -274,6 +287,9 @@ const POSTFIXES = [
   '[p]',
   '[w]',
   '(1)',
+  '.constructor',
+  '.inherited',
+  '["toString"]',
 ];
 
 const SYNTAX_ERRORS = [
@@ -412,6 +428,11 @@ function nestedObject(random: Random, log: unknown[]): Record<string, unknown> {
       return nested.v;
     },
   };
+  defineObservedRead(nested, 'tick', () => log.push('tick'));
+  defineObservedRead(nested, 'boomOnRead', () => {
+    log.push('boom');
+    throw new TypeError('boom');
+  });
   Object.setPrototypeOf(nested, { inherited: true });
   return nested;
 }
@@ -528,8 +549,13 @@ const ITEM_ATOMS = [
   'sum(groups[*].items[*].v)',
   'count(items)',
   'tools.record(v)',
-  'tools.record(#index)',
   'tools.bump()',
+  'tools.tick',
+  '/tools.tick',
+  '../tools.tick',
+  '/inherited',
+  '../inherited',
+  '../constructor',
   '1',
   '"s"',
   'null',
@@ -552,7 +578,8 @@ function generateRootData(random: Random): Record<string, unknown> {
     record: recorder(log),
     bump: () => log.push('bump'),
   };
-  return {
+  defineObservedRead(tools, 'tick', () => log.push('tick'));
+  const rootData = {
     p: scalarValue(random),
     discount: pickFrom(random, [0, 10, '5', null]),
     taxRate: pickFrom(random, [0.2, 0.1, null]),
@@ -565,6 +592,8 @@ function generateRootData(random: Random): Record<string, unknown> {
     tools,
     log,
   };
+  Object.setPrototypeOf(rootData, { inherited: 'leak' });
+  return rootData;
 }
 
 function itemOptions(

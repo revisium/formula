@@ -756,6 +756,12 @@ evaluate('a + b * c', { a: 1, b: 2, c: 3 })
 // 7
 ```
 
+**Rules:**
+- Only built-in functions can be called; functions found in the data are never invoked
+- Only own properties of the data are readable; inherited properties and any key named `__proto__` evaluate to undefined
+- Expressions longer than 10000 characters (MAX_EXPRESSION_LENGTH) are rejected
+- Expressions nested too deeply are rejected with the error "Expression is too deeply nested"
+
 ## AST Utilities
 
 ### serializeAst

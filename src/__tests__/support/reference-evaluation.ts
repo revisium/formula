@@ -1,12 +1,15 @@
 // Reference meaning of evaluation: the Ohm `eval(ctx)` operation (renamed
-// `referenceEval`), its built-in functions and the evaluate/evaluateWithContext
-// composition of @revisium/formula 0.10.0, copied verbatim so differential tests
-// compare the AST evaluator against code that production changes cannot reach.
+// `referenceEval`), its built-in functions, the limits and the
+// evaluate/evaluateWithContext composition of master commit 3096731, copied verbatim
+// so differential tests compare the AST evaluator against code that production
+// changes cannot reach.
+import type { MatchResult } from 'ohm-js';
 import { grammar } from '../../ohm/grammar';
 import { semantics } from '../../ohm/semantics';
 import {
   buildArrayContextTokens,
   buildPathReferences,
+  readOwn,
 } from './reference-evaluation-context';
 import type {
   EvaluateContextOptions,
@@ -16,6 +19,38 @@ import type { ASTNode } from '../../ohm/core/types';
 import type { FormulaFeature, FormulaMinorVersion } from '../../types';
 
 const referenceSemantics = grammar.extendSemantics(semantics);
+
+const MAX_EXPRESSION_LENGTH = 10000;
+
+const TOO_DEEP_MESSAGE = 'Expression is too deeply nested';
+
+function findLengthError(expression: string): string | null {
+  if (expression.length <= MAX_EXPRESSION_LENGTH) {
+    return null;
+  }
+
+  return `Expression exceeds the maximum length of ${MAX_EXPRESSION_LENGTH} characters`;
+}
+
+// Engines disagree on the error class (V8 and JavaScriptCore throw RangeError,
+// SpiderMonkey throws InternalError), so the message is the common ground.
+function isStackExhaustion(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /call stack size exceeded|too much recursion/i.test(error.message)
+  );
+}
+
+function rejectDeepNesting<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (isStackExhaustion(error)) {
+      throw new Error(TOO_DEEP_MESSAGE);
+    }
+    throw error;
+  }
+}
 
 const BUILTINS: Record<string, (...args: unknown[]) => unknown> = {
   // Logical
@@ -96,18 +131,36 @@ const BUILTINS: Record<string, (...args: unknown[]) => unknown> = {
 
 export const REFERENCE_BUILTIN_NAMES = Object.keys(BUILTINS);
 
-function isSafePropertyName(name: string): boolean {
-  return name !== '__proto__';
+function findBuiltin(
+  callee: ASTNode,
+): ((...args: unknown[]) => unknown) | undefined {
+  if (callee.type !== 'Identifier') {
+    return undefined;
+  }
+
+  const name = callee.name.toLowerCase();
+  return Object.hasOwn(BUILTINS, name) ? BUILTINS[name] : undefined;
 }
 
 function getByPath(obj: unknown, path: string): unknown {
-  const parts = path.split('.');
-  let current = obj;
-  for (const part of parts) {
-    if (current === null || current === undefined) return undefined;
-    current = (current as Record<string, unknown>)[part];
+  return path.split('.').reduce(readOwn, obj);
+}
+
+function readProperty(target: unknown, name: string): unknown {
+  if (Array.isArray(target)) {
+    return target.map((item) => readOwn(item, name));
   }
-  return current;
+
+  return readOwn(target, name);
+}
+
+function readIndex(target: unknown, index: unknown): unknown {
+  if (typeof index !== 'string' && (index as number) < 0) {
+    const length = readOwn(target, 'length') as number;
+    return readOwn(target, length + (index as number));
+  }
+
+  return readOwn(target, index);
 }
 
 referenceSemantics.addOperation<unknown>('referenceEval(ctx)', {
@@ -236,56 +289,27 @@ referenceSemantics.addOperation<unknown>('referenceEval(ctx)', {
 
   Postfix_call(callee, _lp, args, _rp) {
     const calleeAST = callee.toAST() as ASTNode;
-
-    const getArgValues = (): unknown[] => {
-      const argsNode = args.children[0];
-      if (!argsNode) {
-        return [];
-      }
-      return argsNode.referenceEval(this.args.ctx) as unknown[];
-    };
-
-    if (calleeAST.type === 'Identifier') {
-      const fnName = calleeAST.name.toLowerCase();
-      const builtinFn = BUILTINS[fnName];
-      if (builtinFn) {
-        return builtinFn(...getArgValues());
-      }
+    const builtin = findBuiltin(calleeAST);
+    if (!builtin) {
+      const calleeName =
+        calleeAST.type === 'Identifier' ? calleeAST.name : 'expression';
+      throw new Error(`'${calleeName}' is not a function`);
     }
 
-    const fn = callee.referenceEval(this.args.ctx);
-    if (typeof fn === 'function') {
-      return fn(...getArgValues());
-    }
-
-    const calleeName =
-      calleeAST.type === 'Identifier' ? calleeAST.name : 'expression';
-    throw new Error(`'${calleeName}' is not a function`);
+    const argsNode = args.children[0];
+    const argValues = argsNode
+      ? (argsNode.referenceEval(this.args.ctx) as unknown[])
+      : [];
+    return builtin(...argValues);
   },
   Postfix_property(obj, _dot, prop) {
-    const objVal = obj.referenceEval(this.args.ctx);
-    const propName = prop.sourceString;
-    if (Array.isArray(objVal)) {
-      return objVal.map(
-        (item) => (item as Record<string, unknown>)?.[propName],
-      );
-    }
-    return (objVal as Record<string, unknown>)?.[propName];
+    return readProperty(obj.referenceEval(this.args.ctx), prop.sourceString);
   },
   Postfix_index(obj, _lb, index, _rb) {
-    const objVal = obj.referenceEval(this.args.ctx);
-    const idx = index.referenceEval(this.args.ctx);
-    if (typeof idx === 'string') {
-      if (!isSafePropertyName(idx)) {
-        return undefined;
-      }
-      return (objVal as Record<string, unknown>)?.[idx];
-    }
-    const numIdx = idx as number;
-    if (numIdx < 0) {
-      return (objVal as unknown[])?.[(objVal as unknown[]).length + numIdx];
-    }
-    return (objVal as unknown[])?.[numIdx];
+    return readIndex(
+      obj.referenceEval(this.args.ctx),
+      index.referenceEval(this.args.ctx),
+    );
   },
   Postfix_wildcard(obj, _lb, _star, _rb) {
     const objVal = obj.referenceEval(this.args.ctx);
@@ -313,11 +337,7 @@ referenceSemantics.addOperation<unknown>('referenceEval(ctx)', {
     return expr.referenceEval(this.args.ctx);
   },
   Primary_bracketedField(_lb, str, _rb) {
-    const fieldName = str.referenceEval(this.args.ctx) as string;
-    if (!isSafePropertyName(fieldName)) {
-      return undefined;
-    }
-    return this.args.ctx[fieldName];
+    return readOwn(this.args.ctx, str.referenceEval(this.args.ctx));
   },
   Primary(e) {
     return e.referenceEval(this.args.ctx);
@@ -346,43 +366,44 @@ referenceSemantics.addOperation<unknown>('referenceEval(ctx)', {
   },
 
   identifier(_start, _rest) {
-    const name = this.sourceString;
-    return this.args.ctx[name];
+    return readOwn(this.args.ctx, this.sourceString);
   },
 
   rootPath(_slash, _path) {
+    const ctx = this.args.ctx as Record<string, unknown>;
     const fullPath = this.sourceString;
-    if (fullPath in this.args.ctx) {
-      return this.args.ctx[fullPath];
+    if (Object.hasOwn(ctx, fullPath)) {
+      return readOwn(ctx, fullPath);
     }
     const parts = fullPath.slice(1).split('.');
     const firstPart = parts[0];
     if (!firstPart) return undefined;
     const rootKey = '/' + firstPart;
-    let value = this.args.ctx[rootKey];
+    let value = readOwn(ctx, rootKey);
     for (let i = 1; i < parts.length; i++) {
       if (value === null || value === undefined) return undefined;
       const part = parts[i];
       if (!part) continue;
-      value = (value as Record<string, unknown>)[part];
+      value = readOwn(value, part);
     }
     return value;
   },
 
   relativePath(_dotSlashes, _parts) {
+    const ctx = this.args.ctx as Record<string, unknown>;
     const fullPath = this.sourceString;
-    if (fullPath in this.args.ctx) {
-      return this.args.ctx[fullPath];
+    if (Object.hasOwn(ctx, fullPath)) {
+      return readOwn(ctx, fullPath);
     }
     const path = fullPath.replace(/^(\.\.\/)+/, '');
-    return getByPath(this.args.ctx, path);
+    return getByPath(ctx, path);
   },
 
   contextToken_at(_at, _path) {
-    return this.args.ctx[this.sourceString];
+    return readOwn(this.args.ctx, this.sourceString);
   },
   contextToken_hash(_hash, _path) {
-    return this.args.ctx[this.sourceString];
+    return readOwn(this.args.ctx, this.sourceString);
   },
 
   _nonterminal(...children) {
@@ -404,65 +425,6 @@ referenceSemantics.addOperation<unknown>('referenceEval(ctx)', {
   },
 });
 
-export function referenceEvaluate(
-  expression: string,
-  context: Record<string, unknown>,
-): unknown {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    throw new Error('Empty expression');
-  }
-
-  const matchResult = grammar.match(trimmed);
-  if (matchResult.failed()) {
-    throw new Error(matchResult.message ?? 'Parse error');
-  }
-
-  const safeContext: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(context)) {
-    if (typeof value !== 'function') {
-      safeContext[key] = value;
-    }
-  }
-
-  return referenceSemantics(matchResult).referenceEval(safeContext);
-}
-
-function referenceDependencies(trimmed: string): string[] {
-  const matchResult = grammar.match(trimmed);
-  if (matchResult.failed()) {
-    throw new Error(matchResult.message ?? 'Parse error');
-  }
-  return [
-    ...new Set(referenceSemantics(matchResult).dependencies() as string[]),
-  ];
-}
-
-export function referenceEvaluateWithContext(
-  expression: string,
-  options: EvaluateContextOptions,
-): unknown {
-  const { rootData, itemData, currentPath, arrayContext } = options;
-  const trimmed = expression.trim();
-
-  if (!trimmed) {
-    throw new Error('Empty expression');
-  }
-
-  const dependencies = referenceDependencies(trimmed);
-  const pathRefs = buildPathReferences(rootData, dependencies, currentPath);
-  const arrayTokens = buildArrayContextTokens(arrayContext);
-
-  const context: Record<string, unknown> = {
-    ...rootData,
-    ...itemData,
-    ...pathRefs,
-    ...arrayTokens,
-  };
-
-  return referenceEvaluate(trimmed, context);
-}
-
 function detectMinVersion(features: FormulaFeature[]): FormulaMinorVersion {
   if (features.includes('context_token')) {
     return '1.2';
@@ -473,18 +435,31 @@ function detectMinVersion(features: FormulaFeature[]): FormulaMinorVersion {
   return '1.0';
 }
 
-export function referenceParseFormula(expression: string): ParseResult {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    throw new Error('Empty expression');
+function findInputError(expression: string): string | null {
+  const lengthError = findLengthError(expression);
+  if (lengthError !== null) {
+    return lengthError;
   }
 
-  const matchResult = grammar.match(trimmed);
+  return expression.trim() ? null : 'Empty expression';
+}
+
+function matchExpression(expression: string): MatchResult {
+  const inputError = findInputError(expression);
+  if (inputError !== null) {
+    throw new Error(inputError);
+  }
+
+  const matchResult = grammar.match(expression.trim());
   if (matchResult.failed()) {
     throw new Error(matchResult.message ?? 'Parse error');
   }
 
-  const adapter = referenceSemantics(matchResult);
+  return matchResult;
+}
+
+function analyzeExpression(expression: string): ParseResult {
+  const adapter = referenceSemantics(matchExpression(expression));
   const ast = adapter.toAST() as ASTNode;
   const dependencies = [...new Set(adapter.dependencies() as string[])];
   const allFeatures = adapter.features() as FormulaFeature[];
@@ -492,4 +467,56 @@ export function referenceParseFormula(expression: string): ParseResult {
   const minVersion: FormulaMinorVersion = detectMinVersion(features);
 
   return { ast, dependencies, features, minVersion };
+}
+
+export function referenceParseFormula(expression: string): ParseResult {
+  return rejectDeepNesting(() => analyzeExpression(expression));
+}
+
+function createEvaluationContext(
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  const context = Object.create(null) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== 'function') {
+      context[key] = value;
+    }
+  }
+
+  return context;
+}
+
+export function referenceEvaluate(
+  expression: string,
+  context: Record<string, unknown>,
+): unknown {
+  return rejectDeepNesting(
+    () =>
+      referenceSemantics(matchExpression(expression)).referenceEval(
+        createEvaluationContext(context),
+      ) as unknown,
+  );
+}
+
+export function referenceEvaluateWithContext(
+  expression: string,
+  options: EvaluateContextOptions,
+): unknown {
+  const { rootData, itemData, currentPath, arrayContext } = options;
+  const parsed = referenceParseFormula(expression);
+  const pathRefs = buildPathReferences(
+    rootData,
+    parsed.dependencies,
+    currentPath,
+  );
+  const arrayTokens = buildArrayContextTokens(arrayContext);
+
+  const context: Record<string, unknown> = {
+    ...rootData,
+    ...itemData,
+    ...pathRefs,
+    ...arrayTokens,
+  };
+
+  return referenceEvaluate(expression, context);
 }

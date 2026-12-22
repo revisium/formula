@@ -1,11 +1,17 @@
 import { describe, it, expect } from '@jest/globals';
-import { evaluate, evaluateWithContext, parseFormula } from '../ohm';
+import {
+  MAX_EXPRESSION_LENGTH,
+  evaluate,
+  evaluateWithContext,
+  parseFormula,
+} from '../ohm';
 import type { EvaluateContextOptions } from '../ohm';
 import {
   compareWithReference,
   type EvaluationCase,
 } from './support/differential-comparison';
 import {
+  defineObservedRead,
   generateEvaluateCases,
   generateEvaluateWithContextCases,
   parseCases,
@@ -39,6 +45,21 @@ function casesOf<I>(
   return expressions.map((expression) => ({ expression, createInput }));
 }
 
+function observedReads(log: unknown[]): object {
+  const observed = {};
+  for (const [name, value] of Object.entries({ a: 1, b: 0, c: 2 })) {
+    defineObservedRead(observed, name, () => {
+      log.push(name);
+      return value;
+    });
+  }
+  defineObservedRead(observed, 'boom', () => {
+    log.push('boom');
+    throw new TypeError('boom');
+  });
+  return observed;
+}
+
 const edgeContext = (): Record<string, unknown> => {
   const log: unknown[] = [];
   const nested = {
@@ -64,6 +85,13 @@ const edgeContext = (): Record<string, unknown> => {
     matrix: [[1, 2], [3]],
     empty: [],
     nested,
+    track: observedReads(log),
+    '/nested': nested,
+    names: ['toString'],
+    inheriting: Object.create({ v: 1, 0: 'leak', length: 1 }) as unknown,
+    inheritingLength: Object.assign(Object.create({ length: 1 }) as object, {
+      0: 'own',
+    }),
     log,
     obj: { v: 1, length: 4 },
     text: 'Hello',
@@ -89,6 +117,7 @@ const EDGE_EXPRESSIONS = [
   'foo(1)',
   'p(1)',
   'topLevelFunction()',
+  'topLevelFunction',
   'nested.v(1)',
   '(1)(2)',
   'items[0](1)',
@@ -149,14 +178,49 @@ const EDGE_EXPRESSIONS = [
   'sum(items[*].v) + count(items)',
   'join(matrix[*], "-")',
   'if(p, "yes", foo())',
-  'nested.record(1) + nested.record(2)',
-  'max(nested.record(3), nested.record(1))',
-  'nested.record(1) ? nested.record(2) : nested.record(3)',
-  'false && nested.record(1)',
-  'nested.bump() + nested.bump() * nested.v',
+  'nested.record(1)',
+  'nested.bump() + nested.v',
   'nested.record(foo())',
-  'foo(nested.record(1))',
-  'nested.record(nested.boom())',
+  'track.a + track.b * track.c',
+  'max(track.c, track.a)',
+  'track.a ? track.b : track.c',
+  'track.b ? track.a : track.c',
+  'false && track.a',
+  'true || track.a',
+  'if(track.a, track.b, track.c)',
+  'track.a[track.b]',
+  'track.boom + foo()',
+  'foo() + track.boom',
+  'foo(track.a)',
+  'p(track.a)',
+  'nested.record(track.a)',
+  'track.a(track.b)',
+  'track.boom(1)',
+  'max(track.boom, track.a)',
+  'track.boom["__proto__"]',
+  'track.a["__proto__"]',
+  'first(nested.fn)(1)',
+  '"".constructor',
+  'text.constructor',
+  'text["slice"]',
+  'text.length + text[0] + text[-1]',
+  'items["map"]',
+  'items.constructor',
+  'items["length"]',
+  'obj[names]',
+  'obj.constructor',
+  'obj.__proto__',
+  'inheriting.v',
+  'inheriting[0]',
+  'inheriting[-1]',
+  'inheritingLength[-1]',
+  '["constructor"]',
+  '/constructor',
+  '/nested.toString',
+  '/nested.__proto__',
+  '../valueOf',
+  '../nested.constructor',
+  '@prev',
   'matrix[0]',
   'matrix[-1]',
   'items[1]',
@@ -209,7 +273,7 @@ describe('evaluation equals the reference Ohm semantics', () => {
 
     expect(
       compareEvaluate([
-        ...casesOf(ownProtoKey, ['p + q']),
+        ...casesOf(ownProtoKey, ['p + q', '__proto__', '__proto__.p']),
         ...casesOf(missingContext, ['p + 1', 'p +']),
       ]).mismatches,
     ).toEqual([]);
@@ -229,6 +293,27 @@ describe('evaluation equals the reference Ohm semantics', () => {
 
     expect(comparison.referenceThrows).toBeGreaterThan(30);
     expect(comparison.mismatches).toEqual([]);
+  });
+
+  it('on expressions around the length limit and nested beyond the stack', () => {
+    const emptyContext = (): Record<string, unknown> => ({});
+    const rootOnly = (): EvaluateContextOptions => ({ rootData: {} });
+    const expressions = [
+      `"${'a'.repeat(MAX_EXPRESSION_LENGTH - 2)}"`,
+      `"${'a'.repeat(MAX_EXPRESSION_LENGTH - 1)}"`,
+      `1${' '.repeat(MAX_EXPRESSION_LENGTH)}`,
+      ' '.repeat(MAX_EXPRESSION_LENGTH + 1),
+      '-'.repeat(MAX_EXPRESSION_LENGTH - 1) + '1',
+      '('.repeat(MAX_EXPRESSION_LENGTH),
+      '1' + '+1'.repeat(4999),
+    ];
+
+    expect(
+      compareEvaluate(casesOf(emptyContext, expressions)).mismatches,
+    ).toEqual([]);
+    expect(
+      compareEvaluateWithContext(casesOf(rootOnly, expressions)).mismatches,
+    ).toEqual([]);
   });
 
   it('on an expression that is not a string', () => {

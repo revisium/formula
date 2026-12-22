@@ -1,4 +1,20 @@
 import type { ArrayContext, ArrayLevelContext } from '../../types';
+import { readOwn } from './own-property';
+
+export type EvaluationContext = Record<string, unknown>;
+
+export function createEvaluationContext(
+  data: Record<string, unknown>,
+): EvaluationContext {
+  const context = Object.create(null) as EvaluationContext;
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== 'function') {
+      context[key] = value;
+    }
+  }
+
+  return context;
+}
 
 function parseCurrentPath(currentPath: string): string[] {
   const segments: string[] = [];
@@ -45,13 +61,13 @@ function getValueByPath(data: Record<string, unknown>, path: string): unknown {
     if (bracketMatch?.[1] && bracketMatch[2]) {
       const fieldName = bracketMatch[1];
       const index = Number.parseInt(bracketMatch[2], 10);
-      const arr = (current as Record<string, unknown>)[fieldName];
+      const arr = readOwn(current, fieldName);
       if (!Array.isArray(arr)) {
         return undefined;
       }
-      current = arr[index];
+      current = readOwn(arr, index);
     } else {
-      current = (current as Record<string, unknown>)[segment];
+      current = readOwn(current, segment);
     }
   }
 
@@ -190,12 +206,12 @@ export function buildPathReferences(
       const fieldPath = dep.slice(1);
       const rootField = extractRootField(fieldPath);
       const contextKey = '/' + rootField;
-      if (!(contextKey in refs)) {
+      if (!Object.hasOwn(refs, contextKey)) {
         refs[contextKey] = getValueByPath(rootData, rootField);
       }
     } else if (dep.startsWith('../')) {
       const contextKey = extractRelativeBase(dep);
-      if (!(contextKey in refs)) {
+      if (!Object.hasOwn(refs, contextKey)) {
         refs[contextKey] = resolveRelativePath(
           rootData,
           currentPath,

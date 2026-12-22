@@ -1,48 +1,40 @@
 import { grammar } from '../grammar';
-import { getCompiledFormula } from './compiled-formula';
+import { getCompiledFormula, type CompiledFormula } from './compiled-formula';
 import {
   buildArrayContextTokens,
   buildPathReferences,
+  createEvaluationContext,
 } from './evaluation-context';
+import {
+  TOO_DEEP_MESSAGE,
+  findInputError,
+  isStackExhaustion,
+  rejectDeepNesting,
+} from './limits';
+import { readOwn } from './own-property';
 import { createParseResult, type ParseResult } from './parse-result';
 import type { ASTNode } from './types';
 import type { ArrayContext } from '../../types';
 
 export type { ParseResult } from './parse-result';
 
-function trimNonEmpty(expression: string): string {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    throw new Error('Empty expression');
-  }
-  return trimmed;
-}
-
-function withoutFunctions(
-  context: Record<string, unknown>,
-): Record<string, unknown> {
-  const safeContext: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(context)) {
-    if (typeof value !== 'function') {
-      safeContext[key] = value;
-    }
-  }
-  return safeContext;
-}
-
 export function parseFormula(expression: string): ParseResult {
-  return createParseResult(getCompiledFormula(trimNonEmpty(expression)));
+  return rejectDeepNesting(() =>
+    createParseResult(getCompiledFormula(expression)),
+  );
 }
 
-export function validateSyntax(
-  expression: string,
-): { isValid: true } | { isValid: false; error: string; position?: number } {
-  const trimmed = expression.trim();
-  if (!trimmed) {
-    return { isValid: false, error: 'Empty expression' };
+type SyntaxCheck =
+  | { isValid: true }
+  | { isValid: false; error: string; position?: number };
+
+function checkSyntax(expression: string): SyntaxCheck {
+  const inputError = findInputError(expression);
+  if (inputError !== null) {
+    return { isValid: false, error: inputError };
   }
 
-  const matchResult = grammar.match(trimmed);
+  const matchResult = grammar.match(expression.trim());
   if (matchResult.failed()) {
     const pos = matchResult.getRightmostFailurePosition?.();
     return {
@@ -55,13 +47,33 @@ export function validateSyntax(
   return { isValid: true };
 }
 
+export function validateSyntax(
+  expression: string,
+): { isValid: true } | { isValid: false; error: string; position?: number } {
+  try {
+    return checkSyntax(expression);
+  } catch (error) {
+    if (isStackExhaustion(error)) {
+      return { isValid: false, error: TOO_DEEP_MESSAGE };
+    }
+    throw error;
+  }
+}
+
 export function evaluate(
   expression: string,
   context: Record<string, unknown>,
 ): unknown {
-  const formula = getCompiledFormula(trimNonEmpty(expression));
+  return evaluateCompiled(getCompiledFormula(expression), context);
+}
 
-  return formula.evaluate(withoutFunctions(context));
+function evaluateCompiled(
+  formula: CompiledFormula,
+  data: Record<string, unknown>,
+): unknown {
+  return rejectDeepNesting(() =>
+    formula.evaluate(createEvaluationContext(data)),
+  );
 }
 
 export interface EvaluateContextOptions {
@@ -76,7 +88,7 @@ export function evaluateWithContext(
   options: EvaluateContextOptions,
 ): unknown {
   const { rootData, itemData, currentPath, arrayContext } = options;
-  const formula = getCompiledFormula(trimNonEmpty(expression));
+  const formula = getCompiledFormula(expression);
 
   const pathRefs = buildPathReferences(
     rootData,
@@ -92,7 +104,7 @@ export function evaluateWithContext(
     ...arrayTokens,
   };
 
-  return formula.evaluate(withoutFunctions(context));
+  return evaluateCompiled(formula, context);
 }
 
 export type InferredType = 'number' | 'boolean' | 'string' | 'unknown';
@@ -148,7 +160,7 @@ const BOOLEAN_FUNCTIONS = new Set([
 
 function getFieldType(path: string, fieldTypes: FieldTypes): InferredType {
   const rootField = path.split('.')[0]?.split('[')[0] || path;
-  const schemaType = fieldTypes[rootField];
+  const schemaType = readOwn(fieldTypes, rootField);
   if (schemaType === 'number') return 'number';
   if (schemaType === 'string') return 'string';
   if (schemaType === 'boolean') return 'boolean';

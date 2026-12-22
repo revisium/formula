@@ -120,10 +120,9 @@ evaluateWithContext('price * (1 - ../discount)', {
 | `inferFormulaType` | Infer return type of expression |
 | `serializeAst` | Serialize AST back to expression string (inverse of `parseFormula`) |
 | `replaceDependencies` | Replace dependency paths in AST (returns new AST) |
+| `MAX_EXPRESSION_LENGTH` | Maximum accepted expression length |
 
 `parseFormula`, `evaluate` and `evaluateWithContext` parse each distinct expression once and remember up to 1,000 parsed formulas (first in, first out). Every `parseFormula` call still returns its own result with a fresh copy of the AST, so callers may modify it.
-
-**Limitation:** an expression nested more deeply than roughly 600–750 levels (for example, a sum of about 750 terms; the exact limit depends on the runtime's stack) cannot be parsed and throws `RangeError: Maximum call stack size exceeded`. `evaluate` parses the whole expression before evaluating it, so the limit also applies to parts that evaluation would skip, such as `false && (…)`. In 0.10.0 the same limit applied to `parseFormula` and `evaluateWithContext`, while `evaluate` reached about 1,800 levels. Since schema-toolkit parses every formula with `parseFormula`, formulas this deep could not be stored in revisium schemas before this change either.
 
 ### Expression API
 
@@ -150,6 +149,16 @@ evaluateWithContext('price * (1 - ../discount)', {
 | `arr[-1]` | Last element | `items[-1]` |
 | `/field` | Absolute path (from root) | `/taxRate`, `/config.tax` |
 | `../field` | Relative path (parent scope) | `../discount`, `../settings.multiplier` |
+
+## Safety and Limits
+
+- Only built-in functions can be called. Functions found in the data are never invoked.
+- Only own properties of the data are readable. Inherited properties and any key named `__proto__` evaluate to `undefined`.
+- Expressions longer than `MAX_EXPRESSION_LENGTH` (10000 characters) are rejected.
+- Expressions nested too deeply are rejected with `Expression is too deeply nested`. The exact depth depends on the runtime's stack: on Node.js a sum of roughly 600 terms or 80 nested parentheses is accepted. `evaluate` parses the whole expression before evaluating it, so the limit also applies to parts that evaluation would skip, such as `false && (…)`.
+- Rejections apply to every call: an over-long expression is refused before the parsed-formula cache is consulted, and a cached formula holds no data from earlier calls.
+
+`validateSyntax` and `validateFormulaSyntax` report both limits as `{ isValid: false, error }`; the other functions throw an `Error`.
 
 ## Version Detection
 

@@ -2,10 +2,9 @@ function isList(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
-export const BUILTIN_FUNCTIONS: Record<
-  string,
-  (...args: unknown[]) => unknown
-> = {
+type BuiltinFunction = (...args: unknown[]) => unknown;
+
+export const BUILTIN_FUNCTIONS: Record<string, BuiltinFunction> = {
   // Logical
   and: (a, b) => Boolean(a) && Boolean(b),
   or: (a, b) => Boolean(a) || Boolean(b),
@@ -81,3 +80,10 @@ export const BUILTIN_FUNCTIONS: Record<
   // Conditional
   if: (cond, ifTrue, ifFalse) => (cond ? ifTrue : ifFalse),
 };
+
+export function findBuiltin(name: string): BuiltinFunction | undefined {
+  const builtinName = name.toLowerCase();
+  return Object.hasOwn(BUILTIN_FUNCTIONS, builtinName)
+    ? BUILTIN_FUNCTIONS[builtinName]
+    : undefined;
+}

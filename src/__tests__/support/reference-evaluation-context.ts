@@ -1,6 +1,20 @@
-// Path and array-context helpers of @revisium/formula 0.10.0 (src/ohm/core/parser.ts),
-// copied verbatim so the reference evaluation does not depend on production code.
+// Own-property reads and the path and array-context helpers of master commit 3096731
+// (src/ohm/core/own-property.ts, src/ohm/core/parser.ts), copied verbatim so the
+// reference evaluation does not depend on production code.
 import type { ArrayContext, ArrayLevelContext } from '../../types';
+
+export function readOwn(target: unknown, key: unknown): unknown {
+  if (target === null || target === undefined) {
+    return undefined;
+  }
+
+  const name = String(key);
+  if (name === '__proto__' || !Object.hasOwn(target, name)) {
+    return undefined;
+  }
+
+  return (target as Record<string, unknown>)[name];
+}
 
 function parseCurrentPath(currentPath: string): string[] {
   const segments: string[] = [];
@@ -47,13 +61,13 @@ function getValueByPath(data: Record<string, unknown>, path: string): unknown {
     if (bracketMatch?.[1] && bracketMatch[2]) {
       const fieldName = bracketMatch[1];
       const index = Number.parseInt(bracketMatch[2], 10);
-      const arr = (current as Record<string, unknown>)[fieldName];
+      const arr = readOwn(current, fieldName);
       if (!Array.isArray(arr)) {
         return undefined;
       }
-      current = arr[index];
+      current = readOwn(arr, index);
     } else {
-      current = (current as Record<string, unknown>)[segment];
+      current = readOwn(current, segment);
     }
   }
 
@@ -192,12 +206,12 @@ export function buildPathReferences(
       const fieldPath = dep.slice(1);
       const rootField = extractRootField(fieldPath);
       const contextKey = '/' + rootField;
-      if (!(contextKey in refs)) {
+      if (!Object.hasOwn(refs, contextKey)) {
         refs[contextKey] = getValueByPath(rootData, rootField);
       }
     } else if (dep.startsWith('../')) {
       const contextKey = extractRelativeBase(dep);
-      if (!(contextKey in refs)) {
+      if (!Object.hasOwn(refs, contextKey)) {
         refs[contextKey] = resolveRelativePath(
           rootData,
           currentPath,

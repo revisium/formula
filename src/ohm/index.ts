@@ -14,5 +14,6 @@ export type {
   InferredType,
   FieldTypes,
 } from './core/parser';
+export { MAX_EXPRESSION_LENGTH } from './core/limits';
 export { serializeAst } from './core/serialize-ast';
 export { replaceDependencies } from './core/replace-dependencies';

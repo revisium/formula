@@ -2,6 +2,7 @@ import { grammar } from '../grammar';
 import { semantics } from '../semantics';
 import { BoundedMemo } from './bounded-memo';
 import { compileEvaluator, type FormulaEvaluator } from './formula-evaluator';
+import { findInputError, rejectDeepNesting } from './limits';
 import type { ASTNode } from './types';
 import type { FormulaFeature, FormulaMinorVersion } from '../../types';
 
@@ -30,8 +31,15 @@ const compiledFormulas = new BoundedMemo<string, Compilation>(
   compileFormula,
 );
 
-export function getCompiledFormula(trimmedExpression: string): CompiledFormula {
-  const compilation = compiledFormulas.get(trimmedExpression);
+export function getCompiledFormula(expression: string): CompiledFormula {
+  const inputError = findInputError(expression);
+  if (inputError !== null) {
+    throw new Error(inputError);
+  }
+
+  const compilation = rejectDeepNesting(() =>
+    compiledFormulas.get(expression.trim()),
+  );
   if ('parseError' in compilation) {
     throw new Error(compilation.parseError);
   }

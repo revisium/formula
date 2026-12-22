@@ -1,10 +1,10 @@
-import { BUILTIN_FUNCTIONS } from './builtin-functions';
+import { findBuiltin } from './builtin-functions';
+import type { EvaluationContext } from './evaluation-context';
+import { readOwn } from './own-property';
 import type {
   ASTNode,
   BinaryOp,
-  BracketedMemberExpression,
   CallExpression,
-  IndexExpression,
   MemberExpression,
   RelativePath,
   RootPath,
@@ -13,28 +13,29 @@ import type {
   WildcardExpression,
 } from './types';
 
-export type EvaluationContext = Record<string, unknown>;
-
 export type FormulaEvaluator = (context: EvaluationContext) => unknown;
 
 type ArgumentsEvaluator = (context: EvaluationContext) => unknown[];
 
-type AnyFunction = (...args: unknown[]) => unknown;
-
-function isSafePropertyName(name: string): boolean {
-  return name !== '__proto__';
+function getByPath(obj: unknown, path: string): unknown {
+  return path.split('.').reduce(readOwn, obj);
 }
 
-function getByPath(obj: unknown, path: string): unknown {
-  const parts = path.split('.');
-  let current = obj;
-  for (const part of parts) {
-    if (current === null || current === undefined) {
-      return undefined;
-    }
-    current = (current as Record<string, unknown>)[part];
+function readProperty(target: unknown, name: string): unknown {
+  if (Array.isArray(target)) {
+    return target.map((item) => readOwn(item, name));
   }
-  return current;
+
+  return readOwn(target, name);
+}
+
+function readIndex(target: unknown, index: unknown): unknown {
+  if (typeof index !== 'string' && (index as number) < 0) {
+    const length = readOwn(target, 'length') as number;
+    return readOwn(target, length + (index as number));
+  }
+
+  return readOwn(target, index);
 }
 
 export function compileEvaluator(node: ASTNode): FormulaEvaluator {
@@ -47,9 +48,8 @@ export function compileEvaluator(node: ASTNode): FormulaEvaluator {
       return compileConstant(null);
     case 'Identifier':
     case 'ContextToken':
-      return compileContextLookup(node.name);
     case 'BracketedIdentifier':
-      return compileBracketedIdentifier(node.name);
+      return compileContextLookup(node.name);
     case 'RootPath':
       return compileRootPath(node);
     case 'RelativePath':
@@ -65,9 +65,9 @@ export function compileEvaluator(node: ASTNode): FormulaEvaluator {
     case 'MemberExpression':
       return compileMemberExpression(node);
     case 'BracketedMemberExpression':
-      return compileBracketedMemberExpression(node);
+      return compileIndexedRead(node.object, compileConstant(node.property));
     case 'IndexExpression':
-      return compileIndexExpression(node);
+      return compileIndexedRead(node.object, compileEvaluator(node.index));
     case 'WildcardExpression':
       return compileWildcardExpression(node);
   }
@@ -78,14 +78,7 @@ function compileConstant(value: unknown): FormulaEvaluator {
 }
 
 function compileContextLookup(name: string): FormulaEvaluator {
-  return (context) => context[name];
-}
-
-function compileBracketedIdentifier(name: string): FormulaEvaluator {
-  if (!isSafePropertyName(name)) {
-    return () => undefined;
-  }
-  return (context) => context[name];
+  return (context) => readOwn(context, name);
 }
 
 function compileRootPath(node: RootPath): FormulaEvaluator {
@@ -94,20 +87,20 @@ function compileRootPath(node: RootPath): FormulaEvaluator {
   const firstPart = parts[0];
 
   return (context) => {
-    if (fullPath in context) {
-      return context[fullPath];
+    if (Object.hasOwn(context, fullPath)) {
+      return readOwn(context, fullPath);
     }
     if (!firstPart) {
       return undefined;
     }
-    let value = context['/' + firstPart];
+    let value = readOwn(context, '/' + firstPart);
     for (let i = 1; i < parts.length; i++) {
       if (value === null || value === undefined) {
         return undefined;
       }
       const part = parts[i];
       if (part) {
-        value = (value as Record<string, unknown>)[part];
+        value = readOwn(value, part);
       }
     }
     return value;
@@ -119,8 +112,8 @@ function compileRelativePath(node: RelativePath): FormulaEvaluator {
   const pathAfterParents = fullPath.replace(/^(\.\.\/)+/, '');
 
   return (context) => {
-    if (fullPath in context) {
-      return context[fullPath];
+    if (Object.hasOwn(context, fullPath)) {
+      return readOwn(context, fullPath);
     }
     return getByPath(context, pathAfterParents);
   };
@@ -207,110 +200,49 @@ function compileArguments(nodes: ASTNode[]): ArgumentsEvaluator {
 
 function compileCall(node: CallExpression): FormulaEvaluator {
   const { callee } = node;
-  const evaluateArguments = compileArguments(node.arguments);
-
-  if (callee.type === 'Identifier') {
-    return compileNamedCall(callee.name, evaluateArguments);
+  if (callee.type !== 'Identifier') {
+    return () => rejectCall('expression');
   }
-  return compileValueCall(
-    compileEvaluator(callee),
-    'expression',
-    evaluateArguments,
-  );
+
+  return compileBuiltinCall(callee.name, compileArguments(node.arguments));
 }
 
-function compileNamedCall(
+function compileBuiltinCall(
   name: string,
   evaluateArguments: ArgumentsEvaluator,
 ): FormulaEvaluator {
-  const builtinName = name.toLowerCase();
-  const callContextValue = compileValueCall(
-    compileContextLookup(name),
-    name,
-    evaluateArguments,
-  );
-
   return (context) => {
-    // The name is observable: `__proto__(1)` throws "builtinFn is not a function".
-    const builtinFn = BUILTIN_FUNCTIONS[builtinName];
-    if (builtinFn) {
-      return builtinFn(...evaluateArguments(context));
+    const builtin = findBuiltin(name);
+    if (!builtin) {
+      return rejectCall(name);
     }
-    return callContextValue(context);
+
+    return builtin(...evaluateArguments(context));
   };
 }
 
-function compileValueCall(
-  evaluateCallee: FormulaEvaluator,
-  calleeName: string,
-  evaluateArguments: ArgumentsEvaluator,
-): FormulaEvaluator {
-  return (context) => {
-    const fn = evaluateCallee(context);
-    if (typeof fn === 'function') {
-      return (fn as AnyFunction)(...evaluateArguments(context));
-    }
-    throw new Error(`'${calleeName}' is not a function`);
-  };
+function rejectCall(calleeName: string): never {
+  throw new Error(`'${calleeName}' is not a function`);
 }
 
-// Local names below match 0.10.0 because V8 puts them into TypeError messages,
-// e.g. "objVal.map is not a function" for an array whose own `map` is not a function.
 function compileMemberExpression(node: MemberExpression): FormulaEvaluator {
   const evaluateObject = compileEvaluator(node.object);
-  const propName = node.property;
 
-  return (context) => {
-    const objVal = evaluateObject(context);
-    if (Array.isArray(objVal)) {
-      return objVal.map(
-        (item) => (item as Record<string, unknown>)?.[propName],
-      );
-    }
-    return (objVal as Record<string, unknown>)?.[propName];
-  };
+  return (context) => readProperty(evaluateObject(context), node.property);
 }
 
-function compileBracketedMemberExpression(
-  node: BracketedMemberExpression,
+function compileIndexedRead(
+  object: ASTNode,
+  evaluateIndex: FormulaEvaluator,
 ): FormulaEvaluator {
-  const evaluateObject = compileEvaluator(node.object);
-  const idx = node.property;
+  const evaluateObject = compileEvaluator(object);
 
-  if (!isSafePropertyName(idx)) {
-    return (context) => {
-      evaluateObject(context);
-      return undefined;
-    };
-  }
-
-  return (context) => {
-    const objVal = evaluateObject(context);
-    return (objVal as Record<string, unknown>)?.[idx];
-  };
+  return (context) =>
+    readIndex(evaluateObject(context), evaluateIndex(context));
 }
 
-function compileIndexExpression(node: IndexExpression): FormulaEvaluator {
-  const evaluateObject = compileEvaluator(node.object);
-  const evaluateIndex = compileEvaluator(node.index);
-
-  return (context) => {
-    const objVal = evaluateObject(context);
-    const idx = evaluateIndex(context);
-    if (typeof idx === 'string') {
-      if (!isSafePropertyName(idx)) {
-        return undefined;
-      }
-      return (objVal as Record<string, unknown>)?.[idx];
-    }
-    const numIdx = idx as number;
-    if (numIdx < 0) {
-      return (objVal as unknown[])?.[(objVal as unknown[]).length + numIdx];
-    }
-    return (objVal as unknown[])?.[numIdx];
-  };
-}
-
+// `objVal` is observable: V8 puts it into "objVal.flat is not a function" for an
+// array whose own `flat` is not a function.
 function compileWildcardExpression(node: WildcardExpression): FormulaEvaluator {
   const evaluateObject = compileEvaluator(node.object);
 
