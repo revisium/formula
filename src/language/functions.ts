@@ -1,11 +1,7 @@
+import { SLOW_OPERATION, type Budget } from '../base/budget';
 import { frozen } from '../base/frozen';
-import { SLOW_OPERATION, type Budget } from '../syntax/limits';
-import {
-  compareTexts,
-  countCharacters,
-  right,
-  substring,
-} from '../values/characters';
+import { countCharacters, right, substring } from '../values/characters';
+import { isEqual } from '../values/comparison';
 import { format, parseNumber, round } from '../values/numbers';
 import {
   contains,
@@ -18,140 +14,33 @@ import {
   trim,
   upper,
 } from '../values/text';
-import type { ValueKind } from '../values/types';
-import type { Evaluator } from '../evaluation/evaluation';
-import { strict, type Build, type Form, type Parameter } from './operation';
-
-const takes = (name: string, ...kinds: ValueKind[]): Parameter => ({
-  name,
-  kinds,
-});
-
-export const NUMBER = takes('a number', 'integer', 'number');
-export const INTEGER = takes('a whole number', 'integer');
-export const TEXT = takes('text', 'text');
-export const BOOLEAN = takes('a true/false value', 'boolean');
-export const SCALAR = takes(
-  'a number, text or true/false',
-  ...(['integer', 'number', 'text', 'boolean'] as const),
-);
-export const SAME: Parameter = { ...SCALAR, isShared: true };
-export const ORDERED: Parameter = {
-  ...takes('a number or text', 'integer', 'number', 'text'),
-  isShared: true,
-};
-const RESULT: Parameter = { ...SAME, takesNull: true };
-const ROUNDED: Parameter = { ...INTEGER, range: [-15, 15] };
-const DECIMALS: Parameter = { ...INTEGER, range: [0, 15] };
-const CONTAINERS = ['object', 'list', 'dictionary'] as const;
-const DICTIONARY = takes('a dictionary', 'dictionary');
-const ANYTHING = takes('a value', ...SCALAR.kinds, ...CONTAINERS);
-const COUNTABLE: Parameter = {
-  ...takes(
-    'items of a list that are not true/false',
-    ...ORDERED.kinds,
-    ...CONTAINERS,
-  ),
-  isList: true,
-};
-
-export const TEMPLATE_HINT = 'text is joined in a template: `"{a}{b}"`';
-
-function listOf(parameter: Parameter, name: string): Parameter {
-  return { ...parameter, isList: true, name };
-}
-
-const NUMBERS = listOf(NUMBER, 'numbers of a list');
-const TEXTS = listOf(TEXT, 'texts of a list');
-const PAIR = [TEXT, TEXT];
-const VALUES = listOf(SAME, 'values of a list');
-
-type Options = Partial<Pick<Form, 'nullable' | 'isWalk'>>;
-
-const ALWAYS_NULLABLE: Options = { nullable: () => true };
-const NEVER_NULLABLE: Options = { nullable: () => false };
-
-/** A `…` in the text of a form lets the last parameter take any number of arguments. */
-export function form(
-  text: string,
-  parameters: readonly Parameter[],
-  result: Form['result'],
-  build: Build,
-  options: Options = {},
-): Form {
-  const last = parameters.length - 1;
-  const isOpen = text.includes('…');
-  return {
-    text,
-    takes: (count) => (isOpen ? count > last : count === last + 1),
-    parameterAt: (index) => parameters[Math.min(index, last)] as Parameter,
-    result,
-    nullable: (args) => args.some(Boolean),
-    isWalk: false,
-    build,
-    ...options,
-  };
-}
-
-/** A form that is computed from its values, and gives null when one of them is null. */
-export function strictForm<Values extends unknown[]>(
-  text: string,
-  parameters: readonly Parameter[],
-  result: Form['result'],
-  apply: (budget: Budget, ...values: Values) => unknown,
-  options?: Options,
-): Form {
-  return form(text, parameters, result, strict(apply), options);
-}
-
-/** Stops at the first argument that decides; a null leaves the result open. */
-function decidedBy(decisive: boolean): Build {
-  return (args) => (evaluation) => {
-    evaluation.spend(args.length);
-    let hasNull = false;
-    for (const valueOf of args) {
-      const value = valueOf(evaluation);
-      if (value === decisive) {
-        return decisive;
-      }
-      hasNull ||= value === null;
-    }
-    return hasNull ? null : !decisive;
-  };
-}
-
-/** Of conditions and values in turn, with the last value for when no condition is true. */
-const choose: Build = (args) => (evaluation) => {
-  const last = args.length - 1;
-  for (let index = 0; index < last; index += 2) {
-    evaluation.spend(1);
-    const isChosen = args[index]?.(evaluation);
-    if (isChosen !== false) {
-      return isChosen === null ? null : args[index + 1]?.(evaluation);
-    }
-  }
-  return args[last]?.(evaluation);
-};
-
-const firstPresent: Build = (args) => (evaluation) => {
-  for (const valueOf of args) {
-    evaluation.spend(1);
-    const value = valueOf(evaluation);
-    if (value !== null) {
-      return value;
-    }
-  }
-  return null;
-};
-
-const isNull: Build =
-  ([valueOf]) =>
-  (evaluation) => {
-    evaluation.spend(1);
-    return (valueOf as Evaluator)(evaluation) === null;
-  };
-
-const keyOfItem: Build = () => (evaluation) => evaluation.key;
+import { choose, firstPresent, isNull, keyOfItem } from './control';
+import {
+  ALWAYS_NULLABLE,
+  form,
+  NEVER_NULLABLE,
+  strict,
+  strictForm,
+  type Build,
+  type Form,
+} from './form';
+import {
+  ANYTHING,
+  BOOLEAN,
+  COUNTABLE,
+  DECIMALS,
+  DICTIONARY,
+  INTEGER,
+  NUMBER,
+  NUMBERS,
+  PAIR,
+  RESULT,
+  ROUNDED,
+  SAME,
+  TEXT,
+  TEXTS,
+  VALUES,
+} from './parameters';
 
 /** Every partial sum is checked: beyond the exact numbers a later one cannot be right. */
 const sum: Build = (args, finish, place) =>
@@ -163,24 +52,6 @@ const average = (_: Budget, items: number[]) =>
   items.length === 0
     ? null
     : items.reduce((total, item) => total + item, 0) / items.length;
-
-export function isEqual(budget: Budget, one: unknown, other: unknown): boolean {
-  if (typeof one === 'string') {
-    budget.spendOnText(one.length);
-  }
-  return one === other;
-}
-
-/** Negative when the first value comes first. */
-export function compare(
-  budget: Budget,
-  one: number | string,
-  other: number | string,
-): number {
-  return typeof one === 'string'
-    ? compareTexts(budget, one, other as string)
-    : one - (other as number);
-}
 
 type Calculation = (...values: number[]) => number;
 
@@ -330,6 +201,3 @@ export const functionTable: ReadonlyMap<string, readonly Form[]> = new Map(
 export const formulaFunctions: ReadonlyMap<string, readonly Form[]> = new Map(
   functionTable,
 );
-
-export const conjunction = decidedBy(false);
-export const disjunction = decidedBy(true);

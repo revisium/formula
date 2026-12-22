@@ -1,5 +1,5 @@
 import { LONGEST_MESSAGE } from '../base/visible';
-import { MOST_PROBLEMS } from '../syntax/failure';
+import { MOST_PROBLEMS } from '../formula/outcome';
 import { defaultLimits, formulaFunctions, type FormulaLimits } from '../index';
 import { functionDocs, functionsIn } from './function-docs';
 import { contextWords, operators, precedence } from './guide';

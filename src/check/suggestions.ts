@@ -1,7 +1,7 @@
 import { partsOf, type Call, type Chain, type Node } from '../syntax/ast';
 import { printNode, templateText } from '../syntax/print';
 import { functionTable } from '../language/functions';
-import { isNullLiteral, type Checked } from '../language/operation';
+import { isNullLiteral, type Checked } from './fit';
 
 const TEMPLATE = '"{a}{b}"';
 const LAST_ITEM = 'a[-1]';

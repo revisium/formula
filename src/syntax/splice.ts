@@ -1,5 +1,5 @@
-import type { Span } from './ast';
-import { limitFailure, type FormulaLimits } from './limits';
+import type { Span } from '../base/failure';
+import { limitFailure, type FormulaLimits } from '../base/limits';
 
 /** What to write instead of a fragment. */
 export interface Replacement extends Span {

@@ -1,4 +1,4 @@
-import { Failure } from '../syntax/failure';
+import { Failure } from '../base/failure';
 
 const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 const MOST_DIGITS = 15;

@@ -1,6 +1,3 @@
-import type { Origin } from '../syntax/ast';
-import type { Spend } from '../syntax/limits';
-
 export type ScalarKind = 'integer' | 'number' | 'text' | 'boolean';
 
 export type ValueKind =
@@ -20,25 +17,6 @@ export interface ValueType {
   field?(name: string): ValueType | undefined;
   /** Given by a list and a dictionary: the type of their every item. */
   item?(): ValueType;
-}
-
-/** What a formula has made sure of, as formulas: `coupon` is not null, `@index != 0` is true. */
-export type Facts = ReadonlySet<string>;
-
-export interface TypeSource {
-  /** Where the formula is, such as `orders[*].total`: tells the paths of its reads. */
-  readonly field?: string;
-  /** `undefined` when there is no such place around the formula. */
-  typeOf(origin: Origin, facts: Facts): ValueType | undefined;
-}
-
-export interface ValueSource {
-  /**
-   * Asked once for each origin in an evaluation. `undefined` and null both read as null;
-   * `failedRead` tells of a value that is an error. `spend` takes the steps of work that a read
-   * needs beyond a constant time.
-   */
-  read(origin: Origin, spend?: Spend): unknown;
 }
 
 const KIND_NAMES: Readonly<Record<ValueKind, string>> = {

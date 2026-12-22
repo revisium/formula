@@ -1,5 +1,5 @@
-import { shorten } from '../base/visible';
 import { Failure, invalidInput } from './failure';
+import { shorten } from './visible';
 
 export interface FormulaLimits {
   /** Characters of source text. */
@@ -77,39 +77,4 @@ export function limitFailure(
     'limit',
     `The formula exceeds the limit \`${name}\` of ${limits[name]}`,
   );
-}
-
-/** Steps charged for what takes as long as reading that many fields. */
-export const SLOW_OPERATION = 10;
-
-const CHARACTERS_READ_IN_STEP = 64;
-const CHARACTERS_BUILT_IN_STEP = 16;
-
-/** Takes the work done, in steps, and throws when there is more of it than allowed. */
-export type Spend = (steps: number) => void;
-
-/** What one check, evaluation or rename may still do. */
-export class Budget {
-  private remaining: number;
-
-  constructor(readonly limits: FormulaLimits) {
-    this.remaining = limits.work;
-  }
-
-  spend(steps: number): void {
-    this.remaining -= steps;
-    if (this.remaining < 0) {
-      throw limitFailure('work', this.limits);
-    }
-  }
-
-  /** For a native search or comparison. */
-  spendOnText(characters: number): void {
-    this.spend(Math.floor(characters / CHARACTERS_READ_IN_STEP));
-  }
-
-  /** For what looks at characters one by one, or builds a text of them. */
-  spendOnCharacters(characters: number): void {
-    this.spend(Math.floor(characters / CHARACTERS_BUILT_IN_STEP));
-  }
 }

@@ -1,16 +1,13 @@
+import { Failure } from '../base/failure';
 import { shorten } from '../base/visible';
 import { constantOf, type Node } from '../syntax/ast';
-import { Failure, type Place } from '../syntax/failure';
-import type { Budget } from '../syntax/limits';
 import { printNode } from '../syntax/print';
+import { nameOfKind, type ValueKind, type ValueType } from '../values/kinds';
 import { exact, finite } from '../values/numbers';
-import {
-  nameOfKind,
-  type ScalarKind,
-  type ValueKind,
-  type ValueType,
-} from '../values/types';
-import { walkInto, type Evaluator, type Walk } from '../evaluation/evaluation';
+import type { Evaluator } from '../evaluation/evaluation';
+import { walkInto, type Walk } from '../evaluation/walk';
+import type { Finish, Form } from '../language/form';
+import type { Parameter } from '../language/parameters';
 
 /** A checked part of a formula: what it gives and how to compute it. */
 export interface Checked {
@@ -22,64 +19,8 @@ export interface Checked {
   readonly evaluate: Evaluator;
 }
 
-export interface Parameter {
-  readonly kinds: readonly ValueKind[];
-  /** As a message calls it. */
-  readonly name: string;
-  /** Takes a value for each item, written with `[*]`. */
-  readonly isList?: true;
-  /** All such arguments of one call are of one kind. */
-  readonly isShared?: true;
-  /** Whether `null` may be written there. */
-  readonly takesNull?: true;
-  readonly range?: readonly [least: number, most: number];
-  /** What to do about an argument of another kind. */
-  readonly hints?: Partial<Readonly<Record<ValueKind, string>>>;
-}
-
-/** Applied to every number a form computes. */
-export type Finish = (value: number) => number;
-
-/** One way to call a function or to use an operator. */
-export interface Form {
-  /** `round(x, digits)` */
-  readonly text: string;
-  readonly takes: (count: number) => boolean;
-  readonly parameterAt: (index: number, count: number) => Parameter;
-  /**
-   * `numeric`: whole when every number given is whole; `shared`: the one kind of the
-   * arguments that share it.
-   */
-  readonly result: ScalarKind | 'numeric' | 'shared';
-  /** Whether the result may be null, by whether each single argument may be. */
-  readonly nullable: (args: readonly boolean[]) => boolean;
-  /** Gives a value for each entry of a dictionary, for `keys`. */
-  readonly isWalk: boolean;
-  readonly build: Build;
-}
-
-export type Build = (
-  args: readonly Evaluator[],
-  finish: Finish,
-  place: Place,
-) => Evaluator;
-
 interface Match extends Omit<Checked, 'node' | 'evaluate'> {
   readonly finish: Finish;
-}
-
-/** Empty gives empty: one null argument makes the result null, but every one is computed. */
-export function strict<Values extends unknown[]>(
-  apply: (budget: Budget, ...values: Values) => unknown,
-): Build {
-  const applyTo = apply as (budget: Budget, ...values: unknown[]) => unknown;
-
-  return (args, finish, place) => (evaluation) => {
-    const values = args.map((valueOf) => valueOf(evaluation));
-    evaluation.enter(place, args.length + 1);
-    const value = values.includes(null) ? null : applyTo(evaluation, ...values);
-    return value === null ? null : finish(value as number);
-  };
 }
 
 /** Checks the arguments of a form, and tells what it gives for them. */

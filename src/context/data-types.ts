@@ -1,20 +1,11 @@
-import { Failure } from '../syntax/failure';
-import type { Budget } from '../syntax/limits';
+import type { Budget } from '../base/budget';
+import { Failure } from '../base/failure';
+import { isPlainObject, keysOf, readField, readItem } from '../base/plain-data';
 import { originText } from '../syntax/print';
-import {
-  NULL_TYPE,
-  type TypeSource,
-  type ValueKind,
-  type ValueType,
-} from '../values/types';
-import {
-  isMissing,
-  isPlainObject,
-  keysOf,
-  readField,
-  readItem,
-} from '../evaluation/data';
+import { NULL_TYPE, type ValueKind, type ValueType } from '../values/kinds';
 import type { Evaluation } from '../evaluation/evaluation';
+import { isMissing } from '../evaluation/value-source';
+import type { TypeSource } from '../check/type-source';
 
 /**
  * Types taken from the data itself: the first value that is not null decides, and numbers are

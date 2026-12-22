@@ -10,6 +10,16 @@ import tseslint from 'typescript-eslint';
 const LAYERS = Object.keys(JSON.parse(readFileSync(new URL('layers.json', import.meta.url), 'utf8')));
 const ABOVE_LAYERS = ['docs', '__tests__', 'index', 'formula-spec'];
 
+/** What a layer may not take even from below: a place of a formula is found without the checker. */
+const HIDDEN = {
+  context: [
+    {
+      regex: '^(?:\\.\\.?/)+check/(?!type-source$)',
+      message: '`context` takes only `type-source` from `check`',
+    },
+  ],
+};
+
 const layerRules = LAYERS.map((layer, index) => {
   const above = [...LAYERS.slice(index + 1), ...ABOVE_LAYERS].join('|');
   return {
@@ -23,6 +33,7 @@ const layerRules = LAYERS.map((layer, index) => {
               regex: `^(?:\\.\\.?/)+(?:${above})(?:/|$)`,
               message: `\`${layer}\` imports only from itself and the layers below it`,
             },
+            ...(HIDDEN[layer] ?? []),
           ],
         },
       ],

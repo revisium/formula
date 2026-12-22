@@ -1,4 +1,6 @@
+import { Failure, type Span } from '../base/failure';
 import { frozen } from '../base/frozen';
+import { limitFailure, type FormulaLimits } from '../base/limits';
 import { isShowable } from '../base/visible';
 import {
   constantOf,
@@ -8,11 +10,8 @@ import {
   type Node,
   type Origin,
   type PathStep,
-  type Span,
   type WrittenStep,
 } from './ast';
-import { Failure } from './failure';
-import { limitFailure, type FormulaLimits } from './limits';
 import {
   readQuotedName,
   readWord,

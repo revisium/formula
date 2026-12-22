@@ -1,4 +1,4 @@
-import type { Budget } from '../syntax/limits';
+import type { Budget } from '../base/budget';
 
 const FIRST_HALF = 0xd800 >> 10;
 const SECOND_HALF = 0xdc00 >> 10;

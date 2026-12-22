@@ -1,34 +1,16 @@
+import { Failure, type Fragment, type Span } from '../base/failure';
+import { limitFailure, type FormulaLimits } from '../base/limits';
+import { readField, readItem, type PlainObject } from '../base/plain-data';
 import { shorten } from '../base/visible';
-import type { Origin, Path, PathStep, Span, WrittenStep } from '../syntax/ast';
-import { Failure, type Place } from '../syntax/failure';
-import { limitFailure, type FormulaLimits } from '../syntax/limits';
+import type { Origin, Path, PathStep, WrittenStep } from '../syntax/ast';
 import { originText, pathText, stepText } from '../syntax/print';
-import {
-  nameOfKind,
-  type Facts,
-  type TypeSource,
-  type ValueType,
-} from '../values/types';
-import {
-  conversionTo,
-  readField,
-  readItem,
-  type Conversion,
-  type PlainObject,
-} from '../evaluation/data';
-import {
-  walkInto,
-  type Evaluation,
-  type Evaluator,
-  type Walk,
-} from '../evaluation/evaluation';
-import { INTEGER, TEXT } from '../language/functions';
-import {
-  commonWalk,
-  ITEMS_HINT,
-  requireFit,
-  type Checked,
-} from '../language/operation';
+import { nameOfKind, type ValueType } from '../values/kinds';
+import { conversionTo, type Conversion } from '../evaluation/conversion';
+import type { Evaluation, Evaluator } from '../evaluation/evaluation';
+import { walkInto, type Walk } from '../evaluation/walk';
+import { INTEGER, TEXT } from '../language/parameters';
+import { commonWalk, ITEMS_HINT, requireFit, type Checked } from './fit';
+import type { Facts, TypeSource } from './type-source';
 
 type Read = (container: unknown, evaluation: Evaluation) => unknown;
 
@@ -162,7 +144,7 @@ export class PathChecker {
   }
 
   /** The path to the end of a step, reported at the step itself. */
-  private upTo({ start: at, end }: Span): Place {
+  private upTo({ start: at, end }: Span): Fragment {
     return { start: this.path.start, end, at };
   }
 

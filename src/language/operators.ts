@@ -1,21 +1,17 @@
-import type { Budget } from '../syntax/limits';
+import type { Budget } from '../base/budget';
+import { compare, isEqual } from '../values/comparison';
 import { divide, remainder } from '../values/numbers';
 import { joined, textOf } from '../values/text';
+import { conjunction, disjunction } from './control';
+import { form, strictForm, type Form } from './form';
 import {
   BOOLEAN,
-  compare,
-  conjunction,
-  disjunction,
-  form,
-  isEqual,
   NUMBER,
   ORDERED,
   SAME,
   SCALAR,
-  strictForm,
   TEMPLATE_HINT,
-} from './functions';
-import type { Form } from './operation';
+} from './parameters';
 
 function arithmetic(
   op: string,

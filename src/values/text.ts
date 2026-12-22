@@ -1,4 +1,5 @@
-import { limitFailure, SLOW_OPERATION, type Budget } from '../syntax/limits';
+import { SLOW_OPERATION, type Budget } from '../base/budget';
+import { limitFailure } from '../base/limits';
 import { countCharacters } from './characters';
 
 /** A search takes for a character the time of building so many. */

@@ -1,8 +1,9 @@
+import type { Spend } from '../base/budget';
+import { invalidInput } from '../base/failure';
+import { limitsOf, type LimitOptions } from '../base/limits';
+import { isPlainObject, keysOf, readField, readItem } from '../base/plain-data';
 import type { Origin, PathStep } from '../syntax/ast';
-import { invalidInput } from '../syntax/failure';
-import { limitsOf, type LimitOptions, type Spend } from '../syntax/limits';
-import type { ValueSource } from '../values/types';
-import { isPlainObject, keysOf, readField, readItem } from '../evaluation/data';
+import type { ValueSource } from '../evaluation/value-source';
 import { Surroundings, type Steps } from './surroundings';
 
 export interface JsonContext extends LimitOptions {

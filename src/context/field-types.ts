@@ -1,9 +1,10 @@
+import { invalidInput, type Failure } from '../base/failure';
+import { limitsOf, type LimitOptions } from '../base/limits';
+import { isPlainObject, readField } from '../base/plain-data';
 import type { Origin } from '../syntax/ast';
-import { invalidInput, type Failure } from '../syntax/failure';
-import { limitsOf, type LimitOptions } from '../syntax/limits';
 import { originText } from '../syntax/print';
-import type { Facts, ScalarKind, TypeSource, ValueType } from '../values/types';
-import { isPlainObject, readField } from '../evaluation/data';
+import type { ScalarKind, ValueType } from '../values/kinds';
+import type { Facts, TypeSource } from '../check/type-source';
 import { oncePerOrigin, Surroundings, type Steps } from './surroundings';
 
 /**

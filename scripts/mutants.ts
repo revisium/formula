@@ -114,7 +114,7 @@ export const mutants: readonly Mutant[] = [
     ['\'"{a} {b} …"\',\n  [SCALAR]', '\'"{a} {b} …"\',\n  [NUMBER]'],
   ),
   ...kinds(
-    'language/operation',
+    'check/fit',
     ["kind === 'null' ||\n    kinds", 'kinds'],
     ['if (parameter.takesNull)', 'if (true)'],
     [
@@ -132,7 +132,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...numbers(
-    'language/operation',
+    'check/fit',
     [
       "every(({ type }) => type.kind !== 'number')",
       "some(({ type }) => type.kind !== 'number')",
@@ -141,19 +141,19 @@ export const mutants: readonly Mutant[] = [
     ['  number: finite,\n', ''],
   ),
   ...nulls(
-    'language/operation',
+    'language/form',
     [
       'values.includes(null) ? null : applyTo',
       'values[0] === null ? null : applyTo',
     ],
     ['return value === null ? null : finish', 'return finish'],
   ),
-  ...nulls('language/functions', [
+  ...nulls('language/form', [
     'nullable: (args) => args.some(Boolean)',
     'nullable: (args) => args[0] === true',
   ]),
   ...logic(
-    'language/functions',
+    'language/control',
     ['hasNull ||= value === null;', ''],
     ['return hasNull ? null : !decisive;', 'return !decisive;'],
     [
@@ -177,11 +177,18 @@ export const mutants: readonly Mutant[] = [
     '? second.length - first.length',
   ]),
   ...branches(
-    'language/functions',
+    'language/control',
     [
       'return isChosen === null ? null : args[index + 1]',
       'return args[index + 1]',
     ],
+    [
+      '    if (value !== null) {\n      return value;',
+      '    if (value) {\n      return value;',
+    ],
+  ),
+  ...branches(
+    'language/functions',
     [
       'index % 2 === 0 && index < count - 1 ? BOOLEAN',
       'index % 2 === 0 && index < count - 2 ? BOOLEAN',
@@ -193,13 +200,9 @@ export const mutants: readonly Mutant[] = [
       'isEqual(budget, value, nothing) ? value : null',
     ],
     ['nullable: (args) => args.every(Boolean)', 'nullable: () => false'],
-    [
-      '    if (value !== null) {\n      return value;',
-      '    if (value) {\n      return value;',
-    ],
   ),
   ...each(
-    'language/operation',
+    'check/fit',
     ['walk.text !== other.text', 'walk.depth !== other.depth'],
     ['if (walk && isAggregate && !parameter.isList)', 'if (false)'],
     [
@@ -214,15 +217,18 @@ export const mutants: readonly Mutant[] = [
     ['if (!isSingle(formula)) {', 'if (false) {'],
   ),
   ...each(
-    'evaluation/evaluation',
+    'evaluation/walk',
     [
       '      if (value !== null) {\n        values.push',
       '      if (value !== undefined) {\n        values.push',
     ],
     ['    evaluation.item = item;\n    evaluation.key', '    evaluation.key'],
     ['    evaluation.key = key;\n    return values;', '    return values;'],
-    ['if (!this.known.has(evaluate)) {', 'if (true) {'],
   ),
+  ...each('evaluation/evaluation', [
+    'if (!this.known.has(evaluate)) {',
+    'if (true) {',
+  ]),
   ...aggregates(
     'language/functions',
     [
@@ -242,7 +248,7 @@ export const mutants: readonly Mutant[] = [
     ],
     ['items.some((item)', 'items.every((item)'],
   ),
-  ...aggregates('language/functions', [
+  ...aggregates('language/parameters', [
     '    ...ORDERED.kinds,\n    ...CONTAINERS',
     '    ...SCALAR.kinds,\n    ...CONTAINERS',
   ]),
@@ -265,7 +271,7 @@ export const mutants: readonly Mutant[] = [
     'false',
   ]),
   ...dictionaries(
-    'evaluation/evaluation',
+    'evaluation/walk',
     ['return compareTexts(evaluation, one, other);', 'return 0;'],
     ['    evaluation.key = key;\n    visit();', '    visit();'],
   ),
@@ -273,7 +279,7 @@ export const mutants: readonly Mutant[] = [
     "const instead = kind === 'dictionary' ? [entry] : [each, step];",
     'const instead = [each, step];',
   ]),
-  ...dictionaries('language/functions', [
+  ...dictionaries('language/control', [
     '(evaluation) => evaluation.key',
     '(evaluation) => evaluation.item',
   ]),
@@ -351,10 +357,13 @@ export const mutants: readonly Mutant[] = [
     ['requireDigits(digits, 0);', 'requireDigits(digits, -MOST_DIGITS);'],
     ['const NUMBER = /^-?\\d+', 'const NUMBER = /^-?(?:0|[1-9]\\d*)'],
   ),
-  ...rounding('language/functions', ['range: [0, 15]', 'range: [-15, 15]']),
+  ...rounding('language/parameters', ['range: [0, 15]', 'range: [-15, 15]']),
+  ...limits('base/budget', [
+    'if (this.remaining < 0)',
+    'if (this.remaining <= 0)',
+  ]),
   ...limits(
-    'syntax/limits',
-    ['if (this.remaining < 0)', 'if (this.remaining <= 0)'],
+    'base/limits',
     ['value < 1 ||', 'value < 0 ||'],
     ['const DEEPEST_NESTING = 200;', 'const DEEPEST_NESTING = 201;'],
   ),
@@ -395,12 +404,12 @@ export const mutants: readonly Mutant[] = [
       '  return finderOf',
     ],
   ),
+  ...limits('evaluation/walk', [
+    '  for (let index = 0; index < list.length; index++) {\n    evaluation.spend(1);',
+    '  for (let index = 0; index < list.length; index++) {',
+  ]),
   ...limits(
     'evaluation/evaluation',
-    [
-      '  for (let index = 0; index < list.length; index++) {\n    evaluation.spend(1);',
-      '  for (let index = 0; index < list.length; index++) {',
-    ],
     ['      this.starts.set(text, start);\n', ''],
     ['    this.spend(steps);\n', ''],
   ),
@@ -414,16 +423,19 @@ export const mutants: readonly Mutant[] = [
     'false',
   ]),
   ...safety(
-    'evaluation/data',
+    'base/plain-data',
     [
       'return Object.hasOwn(list, index) ? list[index] : undefined;',
       'return list[index];',
     ],
     ["(name) => name !== '__proto__'", '() => true'],
+  ),
+  ...safety(
+    'evaluation/conversion',
     ['value === 0 ? WITHOUT_SIGN : value', 'value'],
     ['{ origin: value.origin }', '{}'],
   ),
-  ...safety('syntax/failure', [
+  ...safety('base/failure', [
     'return failures.has(value as object);',
     'return value instanceof Failure;',
   ]),
@@ -446,8 +458,8 @@ export const mutants: readonly Mutant[] = [
     ['      evaluation.place = this.path;\n', ''],
     ["if (kind === 'unsupported') {", 'if (false) {'],
   ),
-  ...places('syntax/failure', ['this.place ??= place;', 'this.place = place;']),
-  ...places('formula/formula', [
+  ...places('base/failure', ['this.place ??= place;', 'this.place = place;']),
+  ...places('formula/outcome', [
     'one.offset - other.offset',
     'other.offset - one.offset',
   ]),
@@ -471,8 +483,11 @@ export const mutants: readonly Mutant[] = [
     [' && visible(formula) === formula', ''],
   ),
   ...safety('base/frozen', ['      frozen(part);\n', '']),
-  ...safety('evaluation/data', ['  spend(keys.length * SLOW_OPERATION);\n', '']),
-  ...safety('syntax/limits', [
+  ...safety('base/plain-data', [
+    '  spend(keys.length * SLOW_OPERATION);\n',
+    '',
+  ]),
+  ...safety('base/limits', [
     'const given = { ...objectOf(limits) };',
     'const given = objectOf(limits);',
   ]),
@@ -491,7 +506,7 @@ export const mutants: readonly Mutant[] = [
     ['!meant || (isRoot && !meant.walk && !isSingle(meant))', '!meant'],
     ['isRoot && meant.walk ? `; ${FOLD_HINT}` : undefined', 'undefined'],
   ),
-  ...hints('language/operation', [
+  ...hints('check/fit', [
     "type.kind === 'number' && kinds.includes('integer')",
     'false',
   ]),

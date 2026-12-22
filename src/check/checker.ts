@@ -1,3 +1,5 @@
+import type { Budget } from '../base/budget';
+import { Failure, failureOf } from '../base/failure';
 import {
   partsOf,
   type Call,
@@ -7,38 +9,24 @@ import {
   type Template,
   type Unary,
 } from '../syntax/ast';
-import { Failure, failureOf } from '../syntax/failure';
-import type { Budget } from '../syntax/limits';
 import { parseFormula } from '../syntax/parser';
 import { printInPlace } from '../syntax/print';
 import { spliced, type Replacement } from '../syntax/splice';
-import {
-  nameOfKind,
-  type Facts,
-  type TypeSource,
-  type ValueKind,
-} from '../values/types';
-import {
-  itemsAlong,
-  type Evaluator,
-  type Walk,
-} from '../evaluation/evaluation';
+import { nameOfKind, type ValueKind } from '../values/kinds';
+import type { Evaluator } from '../evaluation/evaluation';
+import { itemsAlong, type Walk } from '../evaluation/walk';
+import type { Form } from '../language/form';
 import { functionTable } from '../language/functions';
-import {
-  FOLD_HINT,
-  isNullLiteral,
-  match,
-  type Checked,
-  type Form,
-} from '../language/operation';
 import {
   binaryOperators,
   template,
   unaryOperators,
 } from '../language/operators';
 import { factsAlong } from './facts';
+import { FOLD_HINT, isNullLiteral, match, type Checked } from './fit';
 import { PathChecker } from './path-checker';
 import { hintForUnknown, insteadOf } from './suggestions';
+import type { Facts, TypeSource } from './type-source';
 
 type Operation = Template | Unary | Chain | Call;
 

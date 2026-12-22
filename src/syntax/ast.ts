@@ -1,8 +1,4 @@
-/** Where something is written: offsets in the source of the formula. */
-export interface Span {
-  readonly start: number;
-  readonly end: number;
-}
+import type { Span } from '../base/failure';
 
 /** The place a path starts from. */
 export type Origin =

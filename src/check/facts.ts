@@ -1,6 +1,6 @@
 import { partsOf, type Node } from '../syntax/ast';
 import { printNode } from '../syntax/print';
-import type { Facts } from '../values/types';
+import type { Facts } from './type-source';
 
 const IS_FIRST = /^(?:@outer\.)*@index == 0$/;
 

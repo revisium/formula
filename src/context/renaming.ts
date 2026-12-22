@@ -1,3 +1,7 @@
+import { SLOW_OPERATION, type Budget } from '../base/budget';
+import { Failure, failureOf, invalidInput, type Span } from '../base/failure';
+import { limitFailure, type FormulaLimits } from '../base/limits';
+import { isPlainObject } from '../base/plain-data';
 import {
   partsOf,
   withPaths,
@@ -5,20 +9,11 @@ import {
   type Origin,
   type Path,
   type PathStep,
-  type Span,
   type WrittenStep,
 } from '../syntax/ast';
-import { Failure, failureOf, invalidInput } from '../syntax/failure';
-import {
-  limitFailure,
-  SLOW_OPERATION,
-  type Budget,
-  type FormulaLimits,
-} from '../syntax/limits';
 import { parseFormula } from '../syntax/parser';
 import { originText, pathText, printNode, stepText } from '../syntax/print';
 import { spliced, type Replacement } from '../syntax/splice';
-import { isPlainObject } from '../evaluation/data';
 import { placeOf } from './reads';
 import { parsePath, Surroundings, type Steps } from './surroundings';
 

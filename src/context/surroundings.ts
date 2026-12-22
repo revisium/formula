@@ -1,3 +1,9 @@
+import { failureOf, invalidInput, type Failure } from '../base/failure';
+import {
+  defaultLimits,
+  limitFailure,
+  type FormulaLimits,
+} from '../base/limits';
 import { shorten } from '../base/visible';
 import {
   asPlainStep,
@@ -5,12 +11,6 @@ import {
   type Origin,
   type PathStep,
 } from '../syntax/ast';
-import { Failure, failureOf, invalidInput } from '../syntax/failure';
-import {
-  defaultLimits,
-  limitFailure,
-  type FormulaLimits,
-} from '../syntax/limits';
 import { parseFormula } from '../syntax/parser';
 import { originText } from '../syntax/print';
 

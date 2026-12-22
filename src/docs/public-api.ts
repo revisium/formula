@@ -151,7 +151,9 @@ class DeclarationReader {
     return this.checker.typeToString(
       this.checker.getTypeAtLocation(node),
       node,
-      ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.InTypeAlias,
+      ts.TypeFormatFlags.NoTruncation |
+        ts.TypeFormatFlags.InTypeAlias |
+        ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope,
     );
   }
 }
