@@ -1,7 +1,7 @@
 import type { FieldDescription, ScalarKind } from '../../core';
 import type { Expected } from './language-spec';
 
-/** Section 7 of LANGUAGE.md with its Amendments 1 and 2: the schema, the row and every example. */
+/** Section 7 of docs/design/LANGUAGE.md with its Amendments 1 and 2: the schema, the row and every example. */
 export const exampleFields = {
   title: 'text',
   currency: 'text',
