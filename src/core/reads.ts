@@ -5,7 +5,7 @@ import { childrenOf } from './tree-walk';
 import type { Place } from './types';
 
 /** One step of a read, with the node that makes it; `first(list)` steps into the list too. */
-export interface ReadStep {
+interface ReadStep {
   readonly step: PathStep;
   readonly node: ASTNode;
 }

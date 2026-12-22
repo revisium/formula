@@ -8,7 +8,7 @@ export type FunctionGroup =
   | 'conversion'
   | 'conditional';
 
-export interface FunctionDoc {
+interface FunctionDoc {
   readonly group: FunctionGroup;
   readonly description: string;
   readonly examples: readonly Example[];

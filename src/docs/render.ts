@@ -31,7 +31,7 @@ const GROUPS: Readonly<Record<FunctionGroup, string>> = {
   conditional: 'Choice',
 };
 
-export function buildSpec(): FormulaSpec {
+function buildSpec(): FormulaSpec {
   return {
     version: LANGUAGE_VERSION,
     description:

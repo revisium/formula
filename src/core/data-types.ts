@@ -28,7 +28,7 @@ interface Question {
   readonly container: Question | undefined;
 }
 
-export interface AnsweredQuestion extends Question {
+interface AnsweredQuestion extends Question {
   readonly answer: Answer;
 }
 

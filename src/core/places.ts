@@ -63,7 +63,7 @@ export function contextToken(
 }
 
 /** One step down from a container: a value in the data, or a type in its description. */
-export interface Descent<Container> {
+interface Descent<Container> {
   readonly field: (container: Container, name: string) => Container | undefined;
   /** `*` stands for any item. */
   readonly item: (

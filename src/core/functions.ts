@@ -51,7 +51,7 @@ const numbers = listOf('number');
 const texts = listOf('string');
 const items = listOf(...ANY_KIND);
 
-export function forEachKind(
+function forEachKind(
   signatureOf: (kind: ScalarKind) => Signature,
 ): readonly Signature[] {
   return SCALAR_KINDS.map(signatureOf);
