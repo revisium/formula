@@ -12,7 +12,7 @@ export type {
   ArrayContext,
 } from './types';
 
-// Parser API (Ohm-based)
+// Parser API
 export {
   parseFormula,
   validateSyntax,

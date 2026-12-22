@@ -1,5 +1,9 @@
 export const MAX_EXPRESSION_LENGTH = 10000;
 
+// The passes over the tree recurse. A fixed bound keeps the verdict on a formula
+// independent of how much stack the caller happens to have left.
+export const MAX_TREE_DEPTH = 2000;
+
 export const TOO_DEEP_MESSAGE = 'Expression is too deeply nested';
 
 function findLengthError(expression: string): string | null {
@@ -21,7 +25,7 @@ export function findInputError(expression: string): string | null {
 
 // Engines disagree on the error class (V8 and JavaScriptCore throw RangeError,
 // SpiderMonkey throws InternalError), so the message is the common ground.
-export function isStackExhaustion(error: unknown): boolean {
+function isStackExhaustion(error: unknown): boolean {
   return (
     error instanceof Error &&
     /call stack size exceeded|too much recursion/i.test(error.message)
@@ -37,4 +41,8 @@ export function rejectDeepNesting<T>(run: () => T): T {
     }
     throw error;
   }
+}
+
+export function isTooDeep(error: unknown): boolean {
+  return error instanceof Error && error.message === TOO_DEEP_MESSAGE;
 }

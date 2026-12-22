@@ -15,7 +15,8 @@ export type ASTNode =
   | MemberExpression
   | BracketedMemberExpression
   | IndexExpression
-  | WildcardExpression;
+  | WildcardExpression
+  | DictionaryValuesExpression;
 
 export interface NumberLiteral {
   type: 'NumberLiteral';
@@ -107,5 +108,10 @@ export interface IndexExpression {
 
 export interface WildcardExpression {
   type: 'WildcardExpression';
+  object: ASTNode;
+}
+
+export interface DictionaryValuesExpression {
+  type: 'DictionaryValuesExpression';
   object: ASTNode;
 }

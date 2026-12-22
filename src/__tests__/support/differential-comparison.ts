@@ -1,4 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
+import { TOO_DEEP_MESSAGE, isTooDeep } from '../../ohm/core/limits';
+import { FormulaSyntaxError } from '../../syntax';
+
+const ANY_SYNTAX_MESSAGE = 'syntax errors are worded differently by design';
 
 export interface EvaluationCase<I> {
   readonly expression: string;
@@ -40,6 +44,12 @@ function describeThrown(error: unknown): {
   type: string;
   message: string;
 } {
+  if (isTooDeep(error)) {
+    return { type: 'Error', message: TOO_DEEP_MESSAGE };
+  }
+  if (error instanceof FormulaSyntaxError) {
+    return { type: error.name, message: ANY_SYNTAX_MESSAGE };
+  }
   if (error instanceof TypeError) {
     return { type: 'TypeError', message: engineMessage(error.message) };
   }

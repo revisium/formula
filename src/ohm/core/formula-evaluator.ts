@@ -70,6 +70,8 @@ export function compileEvaluator(node: ASTNode): FormulaEvaluator {
       return compileIndexedRead(node.object, compileEvaluator(node.index));
     case 'WildcardExpression':
       return compileWildcardExpression(node);
+    case 'DictionaryValuesExpression':
+      return rejectDictionaryValues;
   }
 }
 
@@ -219,6 +221,10 @@ function compileBuiltinCall(
 
     return builtin(...evaluateArguments(context));
   };
+}
+
+function rejectDictionaryValues(): never {
+  throw new Error('Evaluation of `{*}` is not supported yet');
 }
 
 function rejectCall(calleeName: string): never {

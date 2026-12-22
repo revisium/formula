@@ -4,8 +4,8 @@
 // so differential tests compare the AST evaluator against code that production
 // changes cannot reach.
 import type { MatchResult } from 'ohm-js';
-import { grammar } from '../../ohm/grammar';
-import { semantics } from '../../ohm/semantics';
+import { grammar } from './reference-syntax/grammar';
+import { semantics } from './reference-syntax/semantics';
 import {
   buildArrayContextTokens,
   buildPathReferences,
@@ -16,6 +16,7 @@ import type {
   ParseResult,
 } from '../../ohm/core/parser';
 import type { ASTNode } from '../../ohm/core/types';
+import { FormulaSyntaxError } from '../../syntax';
 import type { FormulaFeature, FormulaMinorVersion } from '../../types';
 
 const referenceSemantics = grammar.extendSemantics(semantics);
@@ -452,7 +453,10 @@ function matchExpression(expression: string): MatchResult {
 
   const matchResult = grammar.match(expression.trim());
   if (matchResult.failed()) {
-    throw new Error(matchResult.message ?? 'Parse error');
+    throw new FormulaSyntaxError(
+      matchResult.message ?? 'Parse error',
+      matchResult.getRightmostFailurePosition(),
+    );
   }
 
   return matchResult;

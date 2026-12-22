@@ -1,3 +1,4 @@
+import { BINARY_PRECEDENCE } from '../../syntax';
 import type { ASTNode } from './types';
 
 function escapeDoubleQuoted(value: string): string {
@@ -26,29 +27,13 @@ function escapeDoubleQuoted(value: string): string {
   return result;
 }
 
-const PRECEDENCE: Record<string, number> = {
-  '||': 1,
-  '&&': 2,
-  '==': 3,
-  '!=': 3,
-  '>': 4,
-  '<': 4,
-  '>=': 4,
-  '<=': 4,
-  '+': 5,
-  '-': 5,
-  '*': 6,
-  '/': 6,
-  '%': 6,
-};
-
 function serializeBinaryOp(node: ASTNode & { type: 'BinaryOp' }): string {
-  const prec = PRECEDENCE[node.op] ?? 0;
+  const prec = BINARY_PRECEDENCE.get(node.op) ?? 0;
 
   const wrapLeft = (child: ASTNode): string => {
     const s = serializeNode(child);
     if (child.type === 'BinaryOp') {
-      const childPrec = PRECEDENCE[child.op] ?? 0;
+      const childPrec = BINARY_PRECEDENCE.get(child.op) ?? 0;
       if (childPrec < prec) {
         return `(${s})`;
       }
@@ -62,7 +47,7 @@ function serializeBinaryOp(node: ASTNode & { type: 'BinaryOp' }): string {
   const wrapRight = (child: ASTNode): string => {
     const s = serializeNode(child);
     if (child.type === 'BinaryOp') {
-      const childPrec = PRECEDENCE[child.op] ?? 0;
+      const childPrec = BINARY_PRECEDENCE.get(child.op) ?? 0;
       if (childPrec <= prec) {
         return `(${s})`;
       }
@@ -112,6 +97,8 @@ function serializeNode(node: ASTNode): string {
       return `${serializePostfixObject(node.object)}[${serializeNode(node.index)}]`;
     case 'WildcardExpression':
       return `${serializePostfixObject(node.object)}[*]`;
+    case 'DictionaryValuesExpression':
+      return `${serializePostfixObject(node.object)}{*}`;
   }
 }
 

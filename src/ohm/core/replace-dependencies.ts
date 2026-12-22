@@ -1,3 +1,4 @@
+import { getNumericIndex } from './ast-dependencies';
 import type { ASTNode } from './types';
 import { readOwn } from './own-property';
 import { parseFormula } from './parser';
@@ -48,20 +49,6 @@ function collectDependencyPath(node: ASTNode): string | null {
     default:
       return null;
   }
-}
-
-function getNumericIndex(node: ASTNode): number | null {
-  if (node.type === 'NumberLiteral') {
-    return node.value;
-  }
-  if (
-    node.type === 'UnaryOp' &&
-    node.op === '-' &&
-    node.argument.type === 'NumberLiteral'
-  ) {
-    return -node.argument.value;
-  }
-  return null;
 }
 
 function findMatch(
@@ -139,6 +126,7 @@ function replaceNode(
     case 'MemberExpression':
     case 'BracketedMemberExpression':
     case 'WildcardExpression':
+    case 'DictionaryValuesExpression':
       return {
         ...node,
         object: replaceNode(node.object, replacements),

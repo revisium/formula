@@ -1,24 +1,19 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import {
+import { parseSyntaxSpy, watchParsing } from './support/parse-syntax-spy';
+
+const {
   MAX_EXPRESSION_LENGTH,
   evaluate,
   evaluateWithContext,
   inferFormulaType,
   parseFormula,
   validateSyntax,
-} from '../index';
-import { grammar } from '../ohm/grammar';
+} = await import('../index');
 
 const MEMO_CAPACITY = 1000;
 const TOO_LONG = `Expression exceeds the maximum length of ${MAX_EXPRESSION_LENGTH} characters`;
 const TOO_DEEP = 'Expression is too deeply nested';
 const PWN = '"globalThis.__pwned = true"';
-
-function watchParsing(): (expression: string) => number {
-  const match = jest.spyOn(grammar, 'match');
-  return (expression) =>
-    match.mock.calls.filter(([input]) => input === expression).length;
-}
 
 function tooLongExpression(id: number): string {
   return `${id} + "${'a'.repeat(MAX_EXPRESSION_LENGTH)}"`;
@@ -38,7 +33,6 @@ function runNearStackLimit(run: () => void): void {
 
 describe('security rules hold for cached formulas', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
     Reflect.deleteProperty(globalThis, '__pwned');
   });
 
@@ -102,11 +96,11 @@ describe('security rules hold for cached formulas', () => {
           evaluateWithContext(expression, { rootData: {} }),
       ],
     ])('should be rejected by %s on every call, unparsed', (_name, run) => {
-      const match = jest.spyOn(grammar, 'match');
+      parseSyntaxSpy.mockClear();
 
       expect(() => run(tooLongExpression(1))).toThrow(new Error(TOO_LONG));
       expect(() => run(tooLongExpression(1))).toThrow(new Error(TOO_LONG));
-      expect(match).not.toHaveBeenCalled();
+      expect(parseSyntaxSpy).not.toHaveBeenCalled();
     });
 
     it('should be rejected when its trimmed form is already cached', () => {

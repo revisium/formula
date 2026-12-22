@@ -47,7 +47,7 @@ export default tseslint.config(
   {
     // Ohm.js semantics use dynamic typing - these rules must be disabled
     files: [
-      '**/ohm/semantics/**/*.ts',
+      '**/__tests__/support/reference-syntax/semantics.ts',
       '**/__tests__/support/reference-evaluation.ts',
     ],
     rules: {

@@ -69,6 +69,7 @@ function copyAst(node: ASTNode): ASTNode {
         index: copyAst(node.index),
       };
     case 'WildcardExpression':
+    case 'DictionaryValuesExpression':
       return { type: node.type, object: copyAst(node.object) };
   }
 }

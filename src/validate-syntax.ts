@@ -15,7 +15,7 @@ export type SyntaxValidationResult =
  * // { isValid: true }
  *
  * validateFormulaSyntax('price * (1.1')
- * // { isValid: false, error: 'Unclosed (', position: 8 }
+ * // { isValid: false, error: 'Unclosed `(`, expected `)`', position: 8 }
  */
 export function validateFormulaSyntax(
   expression: string,

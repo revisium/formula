@@ -1,8 +1,18 @@
-import { grammar } from '../grammar';
-import { semantics } from '../semantics';
+import {
+  FormulaSyntaxError,
+  parseSyntax,
+  type ParsedSyntax,
+} from '../../syntax';
+import { collectDependencies } from './ast-dependencies';
+import { collectFeatures } from './ast-features';
 import { BoundedMemo } from './bounded-memo';
 import { compileEvaluator, type FormulaEvaluator } from './formula-evaluator';
-import { findInputError, rejectDeepNesting } from './limits';
+import {
+  MAX_TREE_DEPTH,
+  TOO_DEEP_MESSAGE,
+  findInputError,
+  rejectDeepNesting,
+} from './limits';
 import type { ASTNode } from './types';
 import type { FormulaFeature, FormulaMinorVersion } from '../../types';
 
@@ -14,15 +24,9 @@ export interface CompiledFormula {
   readonly evaluate: FormulaEvaluator;
 }
 
-interface FormulaSemanticsAdapter {
-  toAST(): ASTNode;
-  dependencies(): string[];
-  features(): FormulaFeature[];
-}
-
 type Compilation =
   | { readonly formula: CompiledFormula }
-  | { readonly parseError: string };
+  | { readonly syntaxError: FormulaSyntaxError };
 
 const COMPILED_FORMULA_CAPACITY = 1000;
 
@@ -40,41 +44,56 @@ export function getCompiledFormula(expression: string): CompiledFormula {
   const compilation = rejectDeepNesting(() =>
     compiledFormulas.get(expression.trim()),
   );
-  if ('parseError' in compilation) {
-    throw new Error(compilation.parseError);
+  if ('syntaxError' in compilation) {
+    const { message, position } = compilation.syntaxError;
+    throw new FormulaSyntaxError(message, position);
   }
   return compilation.formula;
 }
 
 function compileFormula(trimmedExpression: string): Compilation {
-  const matchResult = grammar.match(trimmedExpression);
-  if (matchResult.failed()) {
-    return { parseError: matchResult.message ?? 'Parse error' };
+  const parsed = parseOrSyntaxError(trimmedExpression);
+  if (parsed instanceof FormulaSyntaxError) {
+    return { syntaxError: parsed };
   }
 
-  const adapter = semantics(matchResult) as FormulaSemanticsAdapter;
-  const ast = adapter.toAST();
-  const dependencies = [...new Set(adapter.dependencies())];
-  const features = [...new Set(adapter.features())];
+  const { ast, quotedNameSources } = parsed;
+  freezeTree(ast);
+  const features = collectFeatures(ast);
 
-  const formula: CompiledFormula = {
+  const formula: CompiledFormula = Object.freeze({
     ast,
-    dependencies,
-    features,
+    dependencies: Object.freeze(collectDependencies(ast, quotedNameSources)),
+    features: Object.freeze(features),
     minVersion: detectMinVersion(features),
     evaluate: compileEvaluator(ast),
-  };
-  deepFreeze(formula);
+  });
 
   return { formula };
 }
 
-function deepFreeze(value: unknown): void {
+function parseOrSyntaxError(
+  expression: string,
+): ParsedSyntax | FormulaSyntaxError {
+  try {
+    return parseSyntax(expression);
+  } catch (error) {
+    if (error instanceof FormulaSyntaxError) {
+      return error;
+    }
+    throw error;
+  }
+}
+
+function freezeTree(value: unknown, depth = 0): void {
   if (typeof value !== 'object' || value === null) {
     return;
   }
+  if (depth > MAX_TREE_DEPTH) {
+    throw new Error(TOO_DEEP_MESSAGE);
+  }
   for (const child of Object.values(value)) {
-    deepFreeze(child);
+    freezeTree(child, depth + 1);
   }
   Object.freeze(value);
 }

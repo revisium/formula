@@ -2,29 +2,12 @@ import { formulaSpec } from '../../formula-spec';
 import type { EvaluateContextOptions } from '../../ohm/core/parser';
 import type { ArrayLevelContext } from '../../types';
 import type { EvaluationCase } from './differential-comparison';
+import { createRandom, pickFrom, type Random } from './random';
 import { REFERENCE_BUILTIN_NAMES } from './reference-evaluation';
 
 export type EvaluateCase = EvaluationCase<Record<string, unknown>>;
 
 export type EvaluateWithContextCase = EvaluationCase<EvaluateContextOptions>;
-
-type Random = () => number;
-
-function createRandom(seed: number): Random {
-  let state = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0 || 1;
-  return () => {
-    state ^= state << 13;
-    state >>>= 0;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    state >>>= 0;
-    return state / 0x100000000;
-  };
-}
-
-function pickFrom<T>(random: Random, items: readonly T[]): T {
-  return items[Math.floor(random() * items.length)] as T;
-}
 
 function recorder(log: unknown[]): (value: unknown) => unknown {
   return (value) => {

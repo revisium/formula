@@ -1,7 +1,7 @@
 import type { NonterminalNode, TerminalNode, IterationNode } from 'ohm-js';
-import { grammar } from '../grammar';
-import type { ASTNode } from '../core/types';
-import type { FormulaFeature } from '../../types';
+import { grammar } from './grammar';
+import type { ASTNode } from '../../../ohm/core/types';
+import type { FormulaFeature } from '../../../types';
 
 type OhmNode = NonterminalNode | TerminalNode | IterationNode;
 

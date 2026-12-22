@@ -1,17 +1,13 @@
-import { describe, it, expect, jest, afterEach } from '@jest/globals';
-import { grammar } from '../ohm/grammar';
-import { evaluate, evaluateWithContext, parseFormula } from '../ohm';
+import { describe, it, expect, afterEach } from '@jest/globals';
 import type { ASTNode } from '../ohm';
-import { BUILTIN_FUNCTIONS } from '../ohm/core/builtin-functions';
 import type { BinaryOp } from '../ohm/core/types';
+import type { FormulaSyntaxError } from '../syntax';
+import { watchParsing } from './support/parse-syntax-spy';
+
+const { evaluate, evaluateWithContext, parseFormula } = await import('../ohm');
+const { BUILTIN_FUNCTIONS } = await import('../ohm/core/builtin-functions');
 
 const MEMO_CAPACITY = 1000;
-
-function watchParsing(): (expression: string) => number {
-  const match = jest.spyOn(grammar, 'match');
-  return (expression) =>
-    match.mock.calls.filter(([input]) => input === expression).length;
-}
 
 function thrownBy(run: () => unknown): unknown {
   try {
@@ -30,7 +26,6 @@ function parseDistinctFormulas(prefix: string, count: number): void {
 
 describe('parsed formula memo', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
     delete BUILTIN_FUNCTIONS.latebuiltin;
   });
 
@@ -61,7 +56,10 @@ describe('parsed formula memo', () => {
     );
 
     expect(fromParse).toBeInstanceOf(Error);
-    expect((fromParse as Error).message).toMatch(/^Line 1, col 12:/);
+    expect((fromParse as Error).message).toBe(
+      'Unexpected end of input, expected a value',
+    );
+    expect((fromParse as FormulaSyntaxError).position).toBe(11);
     expect(fromEvaluate).toEqual(fromParse);
     expect(fromEvaluateWithContext).toEqual(fromParse);
     expect(fromEvaluate).not.toBe(fromParse);

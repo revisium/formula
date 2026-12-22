@@ -1,4 +1,4 @@
-import { grammar } from '../grammar';
+import { FormulaSyntaxError } from '../../syntax';
 import { getCompiledFormula, type CompiledFormula } from './compiled-formula';
 import {
   buildArrayContextTokens,
@@ -8,7 +8,7 @@ import {
 import {
   TOO_DEEP_MESSAGE,
   findInputError,
-  isStackExhaustion,
+  isTooDeep,
   rejectDeepNesting,
 } from './limits';
 import { readOwn } from './own-property';
@@ -24,37 +24,24 @@ export function parseFormula(expression: string): ParseResult {
   );
 }
 
-type SyntaxCheck =
-  | { isValid: true }
-  | { isValid: false; error: string; position?: number };
-
-function checkSyntax(expression: string): SyntaxCheck {
+export function validateSyntax(
+  expression: string,
+): { isValid: true } | { isValid: false; error: string; position?: number } {
   const inputError = findInputError(expression);
   if (inputError !== null) {
     return { isValid: false, error: inputError };
   }
 
-  const matchResult = grammar.match(expression.trim());
-  if (matchResult.failed()) {
-    const pos = matchResult.getRightmostFailurePosition?.();
-    return {
-      isValid: false,
-      error: matchResult.message ?? 'Parse error',
-      position: pos,
-    };
-  }
-
-  return { isValid: true };
-}
-
-export function validateSyntax(
-  expression: string,
-): { isValid: true } | { isValid: false; error: string; position?: number } {
   try {
-    return checkSyntax(expression);
+    getCompiledFormula(expression);
+    return { isValid: true };
   } catch (error) {
-    if (isStackExhaustion(error)) {
+    if (isTooDeep(error)) {
       return { isValid: false, error: TOO_DEEP_MESSAGE };
+    }
+    if (error instanceof FormulaSyntaxError) {
+      const { message, position } = error;
+      return { isValid: false, error: message, position };
     }
     throw error;
   }

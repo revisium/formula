@@ -1,5 +1,3 @@
-export { grammar } from './grammar';
-export { semantics } from './semantics';
 export type { ASTNode } from './core/types';
 export {
   parseFormula,
