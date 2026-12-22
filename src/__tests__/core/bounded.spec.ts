@@ -321,6 +321,17 @@ describe('rename', () => {
     expect(reasonOf(endingInTime(() => renamed(moves + 1)))).toBe('limit');
   });
 
+  it('should rewrite a read inside of brackets once', () => {
+    const nested = (name: string) =>
+      `${name}[`.repeat(40) + '0' + ']'.repeat(40);
+    const change = { field: 'y', moves: [{ from: 'a', to: 'b' }] };
+    const outcome = rename(treeOf(nested('a')), change, {
+      limits: { work: 1_000 },
+    });
+
+    expect(outcome).toMatchObject({ ok: true, tree: { source: nested('b') } });
+  });
+
   it('should charge the reads and the moves', () => {
     const work = (reads: number, moves: number) =>
       workOf((limit) =>

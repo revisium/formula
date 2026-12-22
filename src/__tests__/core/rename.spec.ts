@@ -321,6 +321,16 @@ describe('rename', () => {
     expect(outcome).toMatchObject({ problems: [{ reason: 'limit' }] });
   });
 
+  it('should follow the first of two moves of one place', () => {
+    const moves = [
+      { from: 'a', to: 'b' },
+      { from: 'a', to: 'c' },
+    ];
+    const outcome = rename(treeOf('a'), { field: 'y', moves });
+
+    expect(outcome).toMatchObject({ ok: true, tree: { source: 'b' } });
+  });
+
   it('should show no place of a text that is not given back', () => {
     const change = {
       field: 'y',
