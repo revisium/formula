@@ -116,3 +116,12 @@ limit are reported, and a number is lowered if its worst case exceeds 50 ms or 5
   real code (3,076 with its spec data); after stage 3 the new library has 4,382 in `src/core` and
   `src/syntax` (math excluded). Target after stage 4: 3,000 or fewer for `src/core` + `src/syntax`
   + `src/dependency-graph.ts`, math and generated/docs data excluded.
+
+## Rulings after stage 4 (owner, 2026-12-22)
+
+- No legacy: nothing of the old language, no migration helper, no hints kept only for old habits unless
+  they name the right new form.
+- `format(value, digits)` is added (`LANGUAGE.md`, Amendment 2).
+- `exp`, `ln`, `log10` and `^` use the runtime's built-in math; the own fdlibm copy is removed. Results
+  are the same within one runtime version; a last-digit difference between engines is accepted.
+- The cache defaults above no longer apply: `run` has no cache, `compile` once is the fast path.

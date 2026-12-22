@@ -1152,3 +1152,68 @@ No other question changes.
 | T11 | order A | `join("{lines[*].sku} ×{lines[*].qty}", ", ")` | `"pen ×2, cup ×1, bag ×3"` |
 | T12 | line (cup) | `"{@parent.id}{sku}"` | `"Acup"` — two texts put together |
 | — | row | `title + "!"` | refused, `type-mismatch`: "write `"{title}!"`" |
+
+### Amendment 2 — `format(number, digits)`
+
+One function is added. The function table is now **30**.
+
+#### Rule
+
+`format(value, digits)` → `text`: the value as plain decimal text with exactly `digits` digits after the
+point.
+
+- **Name:** `format`. Kept: it does one thing, and the name leaves room for nothing else by design.
+- **Arguments:** `value` is `number` or `integer`; `digits` is `integer`. `digits` may be any integer
+  expression, not only a literal (`format(total, config.rounding)`).
+- **Range of `digits`:** 0 … 15. Outside it the reason is `invalid-value` — found at save time when
+  `digits` is a literal, when the row is computed otherwise. Negative digits are refused (rounding to
+  tens is `round(x, -1)`; it has no fixed-decimal text). A non-integer `digits` is `type-mismatch` at
+  save time.
+- **Rounding:** exactly the rule of `round` — half away from zero, exact on the decimal digits the
+  number is written with. By definition
+  **`format(x, d)` is `round(x, d)` printed without an exponent and padded with zeros to `d` digits
+  after the point**; no second rounding rule exists. With `d = 0` there is no point: `format(2.5, 0)`
+  is `"3"`.
+- **Sign and zero:** a minus sign is written only when the rounded value is below zero. A result is
+  never minus zero (rule of section 3.1), so `format(-0.001, 2)` is `"0.00"`, and `format(-0.005, 2)`
+  is `"-0.01"`.
+- **Large and small numbers:** never exponent notation. The integer part is the digits of the
+  shortest decimal that reads back as the same number — the digits a placeholder prints — written out
+  in full: `format(1e21, 0)` is `"1000000000000000000000"`. A number too small for the digits asked is
+  zeros: `format(1e-7, 2)` is `"0.00"`. The longest possible result is 326 characters (309 integer
+  digits, a sign, a point, 15 digits), so no cap of its own is needed; the produced-text limit applies
+  as to any text.
+- **Null:** null in, null out, for either argument.
+- **Result:** `text`; "may be null" only if an argument may be.
+- **Each-item:** an ordinary non-aggregate function, so it works per item:
+  `join(format(lines[*].price, 2), ", ")`.
+- **Cost:** the weight of `round` (20) plus the number-to-text weight (10), plus 1 per 16 characters
+  produced.
+- **Not included, deliberately:** thousands separators, currency, locale, percent, padding of the
+  integer part. Currency signs and `%` are written in the template around the call.
+
+A placeholder still prints a number in its shortest form (`{price}` gives `1.5`); `format` is how a fixed
+number of decimals is asked for.
+
+#### What this changes in earlier sections
+
+Section 1 (as amended in A9) and A8: add `format` to the function list after `number`. Section 5.2: add
+the row "`format(x, digits)` → text — `round(x, digits)` as plain decimal text with exactly `digits`
+decimals; digits 0 … 15". Section 3.2, integer bullet: the digits of `format` must be an integer, as for
+`round`. Section 4.2: `format` belongs to the row "scalar functions". Section 4.4: no new reason code.
+Section 5.4 "waiting": "number formatting" now means only separators, currency and locale.
+
+#### Worked examples (sample row of section 7)
+
+| # | Place | Formula | Value |
+|---|---|---|---|
+| F1 | row | `` "{title} — ${format(`unit-price`, 2)}" `` | `"Spring sale — $9.50"` |
+| F2 | row | `"{format(taxRate * 100, 0)}% tax"` | `"25% tax"` |
+| F3 | order A | `format(sum(lines[*].price * lines[*].qty), 2)` | `"130.00"` — an integer-valued number is padded |
+| F4 | line (cup) | `format(price / sum(@parent.lines[*].price), @row.config.rounding)` | `"0.33"` — computed digits (2) |
+| F5 | order A | `join(format(lines[*].price, 2), ", ")` | `"10.00, 20.00, 30.00"` — per item |
+| F6 | row | `format(rates["JPY"], 2)` | null — null in, null out |
+| F7 | any | `format(1.005, 2)` · `format(2.5, 0)` · `format(-2.5, 0)` | `"1.01"` · `"3"` · `"-3"` — halves away from zero, as `round` |
+| F8 | any | `format(-0.001, 2)` · `format(-0.005, 2)` | `"0.00"` · `"-0.01"` — no minus zero |
+| F9 | any | `format(1e21, 2)` · `format(1e-7, 2)` · `format(1e-7, 10)` | `"1000000000000000000000.00"` · `"0.00"` · `"0.0000001000"` — never an exponent |
+| F10 | any | `format(1.5, 16)` · `format(1.5, -1)` · `format(1.5, 0.5)` | refused at save time: `invalid-value` · `invalid-value` · `type-mismatch` |
