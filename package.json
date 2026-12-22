@@ -50,7 +50,9 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "docs/integration.md",
+    "docs/language.md"
   ],
   "scripts": {
     "generate:spec": "tsx scripts/generate-spec.ts",

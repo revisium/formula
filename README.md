@@ -133,6 +133,7 @@ and `lower` follow its version of Unicode. Everything else gives the same result
 
 - [Language](./docs/language.md): how to write a formula
 - [Integration](./docs/integration.md): every export, reasons, limits, what the caller must do
+- [Architecture](./docs/architecture.md): how the source is laid out, and where a change goes
 - [Specification](./docs/specification.md): every rule with its cases
 - `formulaSpec` of `@revisium/formula/spec`: the language as data for programs
 

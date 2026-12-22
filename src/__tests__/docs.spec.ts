@@ -31,7 +31,12 @@ const SLOW_MS = 60_000;
 
 const compare = (a: string, b: string) => a.localeCompare(b);
 
-const DOCUMENTS = ['README.md', 'docs/language.md', 'docs/integration.md'];
+const DOCUMENTS = [
+  'README.md',
+  'docs/language.md',
+  'docs/integration.md',
+  'docs/architecture.md',
+];
 
 const FILES = [...DOCUMENTS, 'docs/specification.md', 'src/formula-spec.ts'];
 
@@ -244,6 +249,19 @@ describe('the links of the documents', () => {
     });
 
     expect(broken).toEqual([]);
+  });
+
+  it('of the architecture to files', () => {
+    const named = read('docs/architecture.md').matchAll(/`([\w./-]+\.ts)`/g);
+    const files = [...named].map(([, file = '']) => file);
+    const missing = files.filter(
+      (file) =>
+        !existsSync(new URL(file, ROOT)) &&
+        !existsSync(new URL(`src/${file}`, ROOT)),
+    );
+
+    expect(files.length).toBeGreaterThan(20);
+    expect(missing).toEqual([]);
   });
 });
 

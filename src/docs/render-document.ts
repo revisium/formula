@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { LONGEST_MESSAGE } from '../base/visible';
 import { MOST_PROBLEMS } from '../formula/outcome';
 import { defaultLimits, type FormulaLimits } from '../index';
@@ -43,6 +44,7 @@ export function renderDocument(template: string, api: PublicApi): string {
 const PARTS: Readonly<Record<string, Part>> = {
   generated: () => `<!-- ${GENERATED} -->`,
   row: rowBlock,
+  layers: renderLayers,
   packedRow: renderPackedRow,
   functionCount: () => String(functionTable.size),
   functions: renderFunctions,
@@ -92,6 +94,15 @@ function renderPackedRow(): string {
 
 function described(words: Readonly<Record<string, string>>): string[][] {
   return Object.entries(words).map(([word, meaning]) => [code(word), meaning]);
+}
+
+function renderLayers(): string {
+  const file = new URL('../../layers.json', import.meta.url);
+  const layers = JSON.parse(readFileSync(file, 'utf8')) as Record<
+    string,
+    string
+  >;
+  return table(['Layer', 'What it holds'], described(layers));
 }
 
 function renderOperators(): string {

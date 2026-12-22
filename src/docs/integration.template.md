@@ -317,7 +317,9 @@ if (compiled.ok) {
 ```
 
 - `typeOf` answers `undefined` when there is no such place: the formula is refused with `unknown-context`.
-- `facts` are what the formula has made sure of there, such as `note` after `not isnull(note)`.
+- `facts` are what the formula has made sure of there, as formulas in the text that `print` gives: `note` after
+  `not isnull(note)`, `@index != 0` where `@index == 0` is false.
+- For `@prev` and `@next` answer the type of an item as it is. That there may be none is added by the checker.
 - `@referrers(orders.customer)[*].amount` reads rows of another table. It is refused until your sources
   answer the origin `referrers` with a list.
 - What a source throws becomes `invalid-input`.

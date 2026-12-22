@@ -11,6 +11,7 @@ const TEMPLATES = {
   'README.md': 'src/docs/README.template.md',
   'docs/language.md': 'src/docs/language.template.md',
   'docs/integration.md': 'src/docs/integration.template.md',
+  'docs/architecture.md': 'src/docs/architecture.template.md',
 };
 
 const SPEC_MODULE = 'src/formula-spec.ts';
