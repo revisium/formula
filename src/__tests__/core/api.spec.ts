@@ -148,6 +148,7 @@ describe('compile', () => {
     ['options that are none', null],
     ['limits that are none', { limits: 5 }],
     ['an unknown limit', { limits: { size: 5 } }],
+    ['a limit of nothing', { limits: { work: 0 } }],
     ['a limit of no number', { limits: { work: Number.NaN } }],
     ['nesting too deep for the stack', { limits: { nestingDepth: 201 } }],
   ])('should refuse %s', (_name, options) => {
@@ -366,6 +367,19 @@ describe('evaluate', () => {
       reason: 'invalid-input',
       message: 'The given arguments could not be read: `a`',
       offset: 0,
+    });
+  });
+
+  it('should return an error for whatever the host throws', () => {
+    const hostile = new Proxy({}, { getPrototypeOf: failing, get: failing });
+    const read = () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw hostile;
+    };
+
+    expect(formula.evaluate({ read })).toMatchObject({
+      ok: false,
+      reason: 'invalid-input',
     });
   });
 

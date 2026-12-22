@@ -35,8 +35,7 @@ export function substring(
 
 /** The last characters of a text. */
 export function right(budget: Budget, text: string, count: number): string {
-  const all = countCharacters(budget, text);
-  return substring(budget, text, all - Math.max(count, 0));
+  return substring(budget, text, countCharacters(budget, text) - count);
 }
 
 function skipCharacters(

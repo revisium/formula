@@ -226,8 +226,7 @@ function isSameStep(taken: RouteStep, own: RouteStep): boolean {
   if (taken.step.kind === 'field' || own.step.kind === 'field') {
     return isAt(taken, own.step);
   }
-  const isOwnItem = taken.around === undefined || taken.around === own.around;
-  return !taken.written && isOwnItem;
+  return !taken.written;
 }
 
 /** The first list or dictionary around the formula is the outermost. */

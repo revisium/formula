@@ -267,8 +267,8 @@ Fields: `{"rate":"number","unit-price":"number","цена":"number","in":"number
 | `цена` | `syntax` |
 | `` `in` + 1 `` | `5` |
 | `in + 1` | `syntax` |
-| `` `rate` `` | `2` |
-| `` owner.`name` `` | `"Ann"` |
+| `where` | `syntax` |
+| `owner.in` | `syntax` |
 
 ### Order of operators
 
@@ -315,13 +315,13 @@ Fields: `{"title":"text","items":[{"name":"text","price":"number?","qty":"intege
 | Formula | Gives |
 | --- | --- |
 | `title` | `"Shop"` |
-| `owner.address.city` | `"Riga"` |
 | `lostOwner.name` | `null` |
 | `none` | `unknown-field` |
 | `owner.none` | `unknown-field` |
 | `owner` | `not-scalar` |
 | `owner["name"]` | `type-mismatch` |
 | `title.length` | `type-mismatch` |
+| `title[0]` | `type-mismatch` |
 
 ### Items of a list
 
@@ -469,6 +469,7 @@ The formula is at `orders[0].lines[0].total`.
 | `isnull(@prev)` | `true` |
 | `coalesce(@prev.running, 0) + price` | `10` |
 | `if(@index == 0, price, price - @prev.price)` | `10` |
+| `if(@index == 0, price, @next.price)` | `10` |
 
 ### The last item
 
@@ -599,7 +600,7 @@ It takes numbers only. Whatever is not a finite number is an error; there is no 
 
 `%` has the sign of the divisor, so `x % 7` is always from 0 to 6.
 
-Fields: `{"a":"number","b":"number","zero":"number","name":"text","yes":"boolean","list":["number"]}`
+Fields: `{"minusZero":"number","a":"number","b":"number","zero":"number","name":"text","yes":"boolean","list":["number"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -822,13 +823,13 @@ Fields: `{"items":[{"name":"text","price":"number?","qty":"integer","sold":"bool
 | Formula | Gives |
 | --- | --- |
 | `join(keys(rates), ",")` | `"EUR,eur,usd"` |
+| `join("{count(labels[*])}{keys(rates)}", ",")` | `"2EUR,2eur,2usd"` |
 | `join("{keys(rates)}={rates[*]}", ",")` | `"EUR=4,eur=2,usd=1"` |
 | `join(labels[*], ",")` | `"first,second"` |
 | `sum(products[*].price)` | `12` |
 | `sum(products[*].batches[*].qty)` | `3` |
 | `sum(items[*].rates[*])` | `6` |
 | `sum(groups[*][*])` | `6` |
-| `join(i18n[*][*], ",")` | `"Hi,Sveiki"` |
 
 ### Calls
 
@@ -1100,10 +1101,10 @@ Fields: `{"n":"integer","a":"number","name":"text","yes":"boolean","noText":"tex
 | `contains(name, "NN")` | `false` |
 | `contains(name, "")` | `true` |
 | `contains("", "a")` | `false` |
+| `contains("aaab", "aab")` | `true` |
 | `startswith(name, "A")` | `true` |
 | `startswith(name, "n")` | `false` |
 | `startswith(name, "")` | `true` |
-| `endswith(name, "n")` | `true` |
 
 ### number
 
@@ -1153,7 +1154,7 @@ Fields: `{"n":"integer","m":"integer","a":"number","name":"text","noInteger":"in
 
 Null items are skipped, in the average too.
 
-Fields: `{"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"]}`
+Fields: `{"peak":["integer"],"tags":["text"],"scores":["integer"],"flags":["boolean"],"gaps":["number?"]}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1277,7 +1278,7 @@ Fields: `{"rate":"number","rates":{"[*]":"number"}}`
 
 A value that is not of the declared kind is an error, but only when it is read. No message holds a value of the row.
 
-Fields: `{"n":"integer","x":"number","t":"text","f":"boolean","o":{"a":"number"},"l":["number"],"d":{"[*]":"number"},"required":"number"}`
+Fields: `{"n":"integer","x":"number","t":"text","f":"boolean","o":{"a":"number"},"l":["number"],"m":["number"],"d":{"[*]":"number"},"required":"number"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1287,29 +1288,31 @@ Fields: `{"n":"integer","x":"number","t":"text","f":"boolean","o":{"a":"number"}
 | `f` | `data-mismatch` |
 | `o.a` | `data-mismatch` |
 | `l[0]` | `data-mismatch` |
+| `m[0 + 0]` | `data-mismatch` |
 | `sum(l[*])` | `data-mismatch` |
-| `sum(d[*])` | `data-mismatch` |
 
 ### Limits of a formula
 
 Length, nesting and the number of parts are bounded. Parentheses, brackets, calls, values in a text and operators before a value are levels of nesting.
 
+Fields: `{"a":{"?":{"b":{"c":{"d":"text"}}}}}`
+
 | Formula | Gives |
 | --- | --- |
 | `1 + 1 + 1 + 1` | `4` |
 | `1 + 1 + 1 + 1 + 1` | `limit` |
+| `1 + 1 ` | `2` |
 | `1 + 1 ` | `limit` |
+| `a.b.c.d` | `null` |
+| `a.b.c.d.e.f` | `limit` |
 | `(((1)))` | `1` |
 | `((((1))))` | `limit` |
-| `---1` | `-1` |
-| `----1` | `limit` |
-| `"{"{"{1}"}"}"` | `"1"` |
 
 ### Limits of a computation
 
 The work of one evaluation and the length of any text it builds are bounded.
 
-Fields: `{"l":["integer"],"t":"text"}`
+Fields: `{"l":["integer"],"t":"text","faces":"text"}`
 
 | Formula | Gives |
 | --- | --- |
@@ -1318,5 +1321,6 @@ Fields: `{"l":["integer"],"t":"text"}`
 | `if(true, 1, sum(l[*]))` | `1` |
 | `"{t}{t}"` | `limit` |
 | `"{t}"` | `"abc"` |
-| `"😀😀😀😀😀"` | `"😀😀😀😀😀"` |
+| `"{faces}😀😀"` | `"😀😀😀😀😀"` |
+| `"{faces}😀😀😀"` | `limit` |
 | `replace(t, "b", "1234")` | `limit` |

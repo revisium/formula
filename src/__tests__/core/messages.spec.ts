@@ -149,8 +149,13 @@ describe('a message names what is wrong and shows the fragment', () => {
   });
 
   it('should shorten a long fragment', () => {
-    expect(problemOf(`a${'y'.repeat(200)}`)?.message).toBe(
-      `There is no such field: \`a${'y'.repeat(79)}…\``,
+    const longest = `a${'y'.repeat(79)}`;
+
+    expect(problemOf(longest)?.message).toBe(
+      `There is no such field: \`${longest}\``,
+    );
+    expect(problemOf(`${longest}y`)?.message).toBe(
+      `There is no such field: \`${longest}…\``,
     );
   });
 });
@@ -202,6 +207,14 @@ describe('a message of a text that is no formula', () => {
       '0: The word `is` is reserved; a field of that name is written in backticks',
     ],
     ['1e999', '0: The number is too large: `1e999`'],
+    [
+      '-a ^ b',
+      '0: The order of `^` must be shown; write `(-a) ^ b` or `-(a ^ b)`',
+    ],
+    [
+      'a ^ b ^ -c',
+      '0: The order of `^` must be shown; write `(a ^ b) ^ -c` or `a ^ (b ^ -c)`',
+    ],
     ['@now', '0: There is no such word with `@`: `@now`'],
   ])('%j', (source, message) => {
     const parsed = parse(source);

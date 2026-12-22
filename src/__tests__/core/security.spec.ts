@@ -144,6 +144,16 @@ describe('nothing inherited can be read', () => {
     expect(run('secret', inheriting as Record<string, unknown>).ok).toBe(false);
   });
 
+  it('should not see the items of a prototype', () => {
+    const list = [1];
+    Object.setPrototypeOf(
+      list,
+      Object.create(Array.prototype, { 1: { value: 'leak' } }) as object,
+    );
+
+    expect(run('l[1]', { l: list })).toEqual({ ok: true, value: null });
+  });
+
   it('should not see an own __proto__, nor a field that is not enumerable', () => {
     const row = JSON.parse('{"o":{"__proto__":{"a":1},"b":2}}') as {
       o: object;
@@ -155,7 +165,7 @@ describe('nothing inherited can be read', () => {
       value: true,
     });
     expect(run('o.hidden', row).ok).toBe(false);
-    expect(run('sum(o[*])', row)).toEqual({ ok: true, value: 2 });
+    expect(run('count(keys(o))', row)).toEqual({ ok: true, value: 1 });
   });
 
   it('should give plain outcomes for all of them', () => {

@@ -1,0 +1,543 @@
+/** A defect to plant: the text to find, once, in a file of `src`, and what to put there. */
+export interface Mutant {
+  readonly area: string;
+  readonly file: string;
+  readonly find: string;
+  readonly put: string;
+  /** Why no formula can tell the difference. */
+  readonly equivalent?: string;
+}
+
+type Change = readonly [find: string, put: string, equivalent?: string];
+
+const plant =
+  (area: string) =>
+  (file: string, ...changes: Change[]): Mutant[] =>
+    changes.map(([find, put, equivalent]) => ({
+      area,
+      file: `src/${file}.ts`,
+      find,
+      put,
+      equivalent,
+    }));
+
+const parsing = plant('parser: precedence, associativity, `^`');
+const texts = plant('templates and escapes');
+const names = plant('names and backticks');
+const literals = plant('number literals');
+const kinds = plant('kinds of operands');
+const numbers = plant('whole and other numbers, range');
+const nulls = plant('null in, null out');
+const logic = plant('and, or, not');
+const comparison = plant('comparison');
+const branches = plant('if, coalesce, nullif');
+const each = plant('each item');
+const aggregates = plant('aggregates: null and empty');
+const indexes = plant('index of a list');
+const dictionaries = plant('dictionaries');
+const around = plant('words around the formula');
+const characters = plant('text functions');
+const rounding = plant('round and format');
+const limits = plant('limits');
+const safety = plant('own properties, failures of the host');
+const places = plant('offsets and messages');
+const hints = plant('suggestions');
+const facts = plant('what is known not to be null');
+const reads = plant('dependencies');
+const renaming = plant('rename');
+const printing = plant('print');
+const graph = plant('dependency graph');
+
+export const mutants: readonly Mutant[] = [
+  ...parsing(
+    'syntax/tightness',
+    ["['and', 2]", "['and', 1]"],
+    ["['-', 5]", "['-', 6]"],
+  ),
+  ...parsing(
+    'syntax/parser',
+    [
+      'const operand = this.chain(level + 1);\n      links',
+      'const operand = this.chain(level);\n      links',
+    ],
+    ['level === COMPARISON && links.length > 0', 'false'],
+    ["isNegated && base.type === 'Unary'", 'false'],
+    ['const next = this.exponent();', 'const next = undefined;'],
+    [
+      'const operand = this.nested(() => this.not());',
+      'const operand = this.nested(() => this.chain(LOOSEST));',
+    ],
+    [
+      'throw ambiguous(start, raised(power, next), fromRight)',
+      'throw ambiguous(start, fromRight, raised(power, next))',
+    ],
+  ),
+  ...texts(
+    'syntax/text-literal',
+    ["case '}':\n      throw", "case '\\u0000':\n      throw"],
+    ["if (scanner.next === '}') {", 'if (false) {'],
+    ['...(text ? [text] : []),', '...[],'],
+    ['const isSurrogate = code >= 0xd800', 'const isSurrogate = code > 0xd800'],
+    ['code > 0x10ffff', 'code > 0x110000'],
+    ["  t: '\\t',", "  t: ' ',"],
+    ['scanner.matchExactly(quote ===', 'scanner.match(quote ==='],
+    [
+      'if (scanner.matchExactly(CLOSING_BRACE) === undefined)',
+      'if (scanner.match(CLOSING_BRACE) === undefined)',
+    ],
+  ),
+  ...names(
+    'syntax/names',
+    ["  'where',\n", ''],
+    ['PLAIN_NAME.test(name) && !RESERVED.has(name)', 'PLAIN_NAME.test(name)'],
+    ["replaceAll(/\\\\(.)/g, '$1')", "replace(/\\\\(.)/, '$1')"],
+    ['replaceAll(/[`\\\\]/g', 'replace(/[`\\\\]/'],
+    ['    requireUnreserved(word, at);\n', ''],
+  ),
+  ...literals(
+    'syntax/parser',
+    ['(?:0|[1-9]\\d*)', '\\d+'],
+    ['? Number.isSafeInteger', '? Number.isFinite'],
+    ["/^\\d+$/.test(digits) ? 'integer'", "/^\\d/.test(digits) ? 'integer'"],
+    ['    this.scanner.requireGapAfterNumber();\n', ''],
+  ),
+  ...kinds(
+    'core/operators',
+    [
+      "'numeric', (left, right) => left + right, ADDEND",
+      "'numeric', (left, right) => left + right, SCALAR",
+    ],
+    ["not: strictForm('not a', [BOOLEAN]", "not: strictForm('not a', [SCALAR]"],
+    ["'-': strictForm('-a', [NUMBER]", "'-': strictForm('-a', [SCALAR]"],
+    ["form('a or b …', [BOOLEAN]", "form('a or b …', [SCALAR]"],
+    ['[ORDERED, ORDERED]', '[SAME, SAME]'],
+    ['\'"{a} {b} …"\',\n  [SCALAR]', '\'"{a} {b} …"\',\n  [NUMBER]'],
+  ),
+  ...kinds(
+    'core/operation',
+    ["kind === 'null' ||\n    kinds", 'kinds'],
+    ['if (parameter.takesNull)', 'if (true)'],
+    [
+      "if (shared === 'null') {\n      return kind;",
+      "if (shared === 'null') {\n      return shared;",
+    ],
+  ),
+  ...numbers(
+    'core/operators',
+    ["arithmetic('/', 'number'", "arithmetic('/', 'numeric'"],
+    ["arithmetic('^', 'number'", "arithmetic('^', 'numeric'"],
+    [
+      "arithmetic('%', 'numeric', remainder)",
+      "arithmetic('%', 'numeric', (a, b) => a % b)",
+    ],
+  ),
+  ...numbers(
+    'core/operation',
+    [
+      "every(({ type }) => type.kind !== 'number')",
+      "some(({ type }) => type.kind !== 'number')",
+    ],
+    ['  integer: exact,', '  integer: finite,'],
+    ['  number: finite,\n', ''],
+  ),
+  ...nulls(
+    'core/operation',
+    [
+      'values.includes(null) ? null : applyTo',
+      'values[0] === null ? null : applyTo',
+    ],
+    ['return value === null ? null : finish', 'return finish'],
+  ),
+  ...nulls('core/functions', [
+    'nullable: (args) => args.some(Boolean)',
+    'nullable: (args) => args[0] === true',
+  ]),
+  ...logic(
+    'core/functions',
+    ['hasNull ||= value === null;', ''],
+    ['return hasNull ? null : !decisive;', 'return !decisive;'],
+    [
+      'if (value === decisive) {',
+      'if (value === decisive || value === null) {',
+    ],
+    ['conjunction = decidedBy(false)', 'conjunction = decidedBy(true)'],
+  ),
+  ...comparison(
+    'core/operators',
+    ['difference < 0', 'difference <= 0'],
+    ['difference >= 0', 'difference > 0'],
+    ['!isEqual(budget, left, right)', 'isEqual(budget, left, right)'],
+  ),
+  ...comparison('core/characters', [
+    'return isHalf ? unit + 0x10000 : unit;',
+    'return unit;',
+  ]),
+  ...comparison('core/characters', [
+    '? first.length - second.length',
+    '? second.length - first.length',
+  ]),
+  ...branches(
+    'core/functions',
+    [
+      'return isChosen === null ? null : args[index + 1]',
+      'return args[index + 1]',
+    ],
+    [
+      'index % 2 === 0 && index < count - 1 ? BOOLEAN',
+      'index % 2 === 0 && index < count - 2 ? BOOLEAN',
+      'a call has an odd number of arguments, so the one before the last is a value',
+    ],
+    ['count >= 3 && count % 2 === 1', 'count >= 3'],
+    [
+      'isEqual(budget, value, nothing) ? null : value',
+      'isEqual(budget, value, nothing) ? value : null',
+    ],
+    ['nullable: (args) => args.every(Boolean)', 'nullable: () => false'],
+    [
+      '    if (value !== null) {\n      return value;',
+      '    if (value) {\n      return value;',
+    ],
+  ),
+  ...each(
+    'core/operation',
+    ['walk.text !== other.text', 'walk.depth !== other.depth'],
+    ['if (walk && isAggregate && !parameter.isList)', 'if (false)'],
+    [
+      'return walk ?? other;',
+      'return other ?? walk;',
+      'both are the same list, or only one is there',
+    ],
+  ),
+  ...each(
+    'core/checker',
+    ['common && !walk && !isSimple', 'false'],
+    ['if (!isSingle(formula)) {', 'if (false) {'],
+  ),
+  ...each(
+    'core/evaluation',
+    [
+      '      if (value !== null) {\n        values.push',
+      '      if (value !== undefined) {\n        values.push',
+    ],
+    ['    evaluation.item = item;\n    evaluation.key', '    evaluation.key'],
+    ['    evaluation.key = key;\n    return values;', '    return values;'],
+    ['if (!this.known.has(evaluate)) {', 'if (true) {'],
+  ),
+  ...aggregates(
+    'core/functions',
+    [
+      'items.length === 0\n    ? null\n    : items.reduce((total, item) => total + item, 0) / items.length',
+      'items.reduce((total, item) => total + item, 0) / items.length',
+    ],
+    ['first ?? null,', 'first ?? 0,'],
+    ['[first = null]: unknown[]) => first', '[first = 0]: unknown[]) => first'],
+    ['finish(total + item), 0)', 'finish(total + item), 1)'],
+    [
+      "'avg(list)', [NUMBERS], 'number', average, ALWAYS_NULLABLE",
+      "'avg(list)', [NUMBERS], 'number', average",
+    ],
+    [
+      'items.reduce((total, item) => finish(total + item), 0)',
+      'finish(items.reduce((total, item) => total + item, 0))',
+    ],
+    ['items.some((item)', 'items.every((item)'],
+  ),
+  ...aggregates('core/functions', [
+    '    ...ORDERED.kinds,\n    ...CONTAINERS',
+    '    ...SCALAR.kinds,\n    ...CONTAINERS',
+  ]),
+  ...indexes(
+    'core/path-checker',
+    ['written < 0;', 'written <= 0;'],
+    [
+      'const before = isFromEnd ? container.length : 0;',
+      'const before = Number(key) < 0 ? container.length : 0;',
+    ],
+    ['const nullable = { ...type, nullable: true };', 'const nullable = type;'],
+    ['if (key === null) {', 'if (key === undefined) {'],
+    [
+      'requireFit(isList ? INTEGER : TEXT, at)',
+      'requireFit(isList ? NUMBER : TEXT, at)',
+    ],
+  ),
+  ...indexes('syntax/parser', [
+    'value < 0 && !FROM_END.test(written)',
+    'false',
+  ]),
+  ...dictionaries(
+    'core/evaluation',
+    ['return compareTexts(evaluation, one, other);', 'return 0;'],
+    ['    evaluation.key = key;\n    visit();', '    visit();'],
+  ),
+  ...dictionaries('core/path-checker', [
+    "const instead = kind === 'dictionary' ? [entry] : [each, step];",
+    'const instead = [each, step];',
+  ]),
+  ...dictionaries('core/functions', [
+    '(evaluation) => evaluation.key',
+    '(evaluation) => evaluation.item',
+  ]),
+  ...around(
+    'core/surroundings',
+    ['this.objects.at(-1 - origin.levels)', 'this.objects.at(-origin.levels)'],
+    ['this.containers.at(-1 - outer)', 'this.containers.at(-1)'],
+    ['at: at + origin.offset', 'at: at + 1'],
+    ['this.field.slice(0, this.objects.at(-1) ?? 0)', '[]'],
+  ),
+  ...around(
+    'core/json-values',
+    ["if (origin.word === 'count') {", 'if (false) {'],
+    ["origin.word === 'index' ? 'number' : 'string'", "'number'"],
+    ["typeof at === 'number' && at >= 0", "typeof at === 'number'"],
+  ),
+  ...around(
+    'core/field-types',
+    [
+      "return container === 'list' ? scalar('integer')",
+      "return container ? scalar('integer')",
+    ],
+    [
+      "return container === 'dictionary' ? scalar('text')",
+      "return container ? scalar('text')",
+    ],
+    ['offset === -1 && facts.has', 'facts.has'],
+    ['nullable: item.nullable || !exists', 'nullable: item.nullable'],
+  ),
+  ...characters(
+    'core/characters',
+    [
+      'const start = skipCharacters(budget, text, 0, position);',
+      'const start = Math.max(position, 0);',
+    ],
+    [
+      'countCharacters(budget, text) - count',
+      'countCharacters(budget, text) - count - 1',
+    ],
+    [
+      '    index += isPairAt(text, index) ? 2 : 1;\n    count++;',
+      '    index += 1;\n    count++;',
+    ],
+  ),
+  ...characters(
+    'core/text',
+    ["pattern === '' ? 0 : -1", '-1'],
+    ['at === -1 ? null :', 'at === -1 ? -1 :'],
+    ['countCharacters(budget, text.slice(0, at))', 'at'],
+    [
+      "  if (pattern === '' || pattern.length > text.length) {\n    return text;",
+      '  if (pattern.length > text.length) {\n    return text;',
+    ],
+    ['start = at + pattern.length;', 'start = at + 1;'],
+    ['length = fallbacks[length - 1] ?? 0;', 'length = 0;'],
+    ['return text.trim();', 'return text.trimStart();'],
+    ['return text.endsWith(part);', 'return text.includes(part);'],
+    ['return text.startsWith(part);', 'return text.includes(part);'],
+  ),
+  ...rounding(
+    'core/numbers',
+    ["written.charAt(kept) >= '5'", "written.charAt(kept) > '5'"],
+    ['return value < 0 ? -magnitude : magnitude;', 'return magnitude;'],
+    ['const sign = rounded < 0', 'const sign = value < 0'],
+    ['padStart(digits + 1,', 'padStart(digits,'],
+    ['digits > MOST_DIGITS', 'digits >= MOST_DIGITS'],
+    ['if (kept < 0) {', 'if (kept <= 0) {'],
+    ['const fraction = digits > 0 ?', 'const fraction = digits >= 0 ?'],
+    ['requireDigits(digits, 0);', 'requireDigits(digits, -MOST_DIGITS);'],
+    ['const NUMBER = /^-?\\d+', 'const NUMBER = /^-?(?:0|[1-9]\\d*)'],
+  ),
+  ...rounding('core/functions', ['range: [0, 15]', 'range: [-15, 15]']),
+  ...limits(
+    'syntax/limits',
+    ['if (this.remaining < 0)', 'if (this.remaining <= 0)'],
+    ['value < 1 ||', 'value < 0 ||'],
+    ['const DEEPEST_NESTING = 200;', 'const DEEPEST_NESTING = 201;'],
+  ),
+  ...limits(
+    'syntax/parser',
+    [
+      'source.length > limits.sourceLength',
+      'source.length >= limits.sourceLength',
+    ],
+    [
+      'this.depth > this.limits.nestingDepth',
+      'this.depth >= this.limits.nestingDepth',
+    ],
+    [
+      'this.nodes > this.limits.treeNodes',
+      'this.nodes >= this.limits.treeNodes',
+    ],
+    [
+      '        steps.push(this.bracketStep(openedAt));\n      } else {\n        return steps;\n      }\n      this.count();',
+      '        steps.push(this.bracketStep(openedAt));\n      } else {\n        return steps;\n      }',
+    ],
+  ),
+  ...limits(
+    'core/text',
+    [
+      'units > limits.stringLength &&',
+      'units >= limits.stringLength &&',
+      'the exact count of characters decides then',
+    ],
+    [
+      'sizeBy((part) => countCharacters(budget, part)) > limits.stringLength',
+      'true',
+    ],
+    ['gaps * measure(separator)', '0'],
+    ['  budget.spendOnCharacters(units);\n', ''],
+    [
+      '  budget.spendOnCharacters(LOOKS * text.length);\n  return finderOf',
+      '  return finderOf',
+    ],
+  ),
+  ...limits(
+    'core/evaluation',
+    [
+      '  for (let index = 0; index < list.length; index++) {\n    evaluation.spend(1);',
+      '  for (let index = 0; index < list.length; index++) {',
+    ],
+    ['  evaluation.spend(keys.length * SLOW_OPERATION);\n', ''],
+    ['    this.spend(steps);\n', ''],
+  ),
+  ...limits(
+    'core/functions',
+    ['  budget.spend(ROUNDING);\n', ''],
+    ['  budget.spend(ROUNDING + SLOW_OPERATION);\n', ''],
+  ),
+  ...limits('core/path-checker', [
+    'this.walk.depth > this.limits.nestingDepth',
+    'false',
+  ]),
+  ...safety(
+    'core/data',
+    [
+      'return Object.hasOwn(list, index) ? list[index] : undefined;',
+      'return list[index];',
+    ],
+    ["(name) => name !== '__proto__'", '() => true'],
+    ['value === 0 ? WITHOUT_SIGN : value', 'value'],
+    ['{ origin: value.origin }', '{}'],
+  ),
+  ...safety('syntax/failure', [
+    'return failures.has(value as object);',
+    'return value instanceof Failure;',
+  ]),
+  ...places(
+    'core/checker',
+    ['{ start: node.start, end, at }', '{ start: node.start, end }'],
+    [
+      'const span = { start, end: start + name.length };',
+      'const span = { start, end: start };',
+    ],
+    ['      failure.locate(node);\n', ''],
+  ),
+  ...places(
+    'core/path-checker',
+    [
+      'return { start: this.path.start, end, at };',
+      'return { start: this.path.start, end };',
+    ],
+    ['      evaluation.place = this.path;\n', ''],
+    ["if (kind === 'unsupported') {", 'if (false) {'],
+  ),
+  ...places(
+    'syntax/failure',
+    ['this.place ??= place;', 'this.place = place;'],
+    [
+      'fragment.length > LONGEST_FRAGMENT',
+      'fragment.length >= LONGEST_FRAGMENT',
+    ],
+  ),
+  ...places('core/formula', [
+    'one.offset - other.offset',
+    'other.offset - one.offset',
+  ]),
+  ...places('core/surroundings', [', { span: NOT_IN_FORMULA }', '']),
+  ...hints(
+    'core/hints',
+    ['const added = Math.max(firstText - 1, 0);', 'const added = 0;'],
+    [
+      "arg.type === 'Path' ? printNode(arg) : `(${printNode(arg)})`",
+      'printNode(arg)',
+    ],
+    ['TWINS.get(form) ?? form', 'form'],
+    ['if (names.length !== args.length) {', 'if (false) {'],
+  ),
+  ...hints(
+    'core/checker',
+    ['!meant || (isRoot && !meant.walk && !isSingle(meant))', '!meant'],
+    ['isRoot && meant.walk ? `; ${FOLD_HINT}` : undefined', 'undefined'],
+  ),
+  ...hints('core/operation', [
+    "type.kind === 'number' && kinds.includes('integer')",
+    'false',
+  ]),
+  ...facts(
+    'core/facts',
+    [
+      "const isPresent = node.name === 'isnull' && !outcome;",
+      "const isPresent = node.name === 'isnull';",
+    ],
+    [
+      "withFacts(known, part, op === 'and')",
+      "withFacts(known, part, op === 'or')",
+    ],
+    ['known = withFacts(known, condition, false);', ''],
+    [
+      "link?.op === (outcome ? 'and' : 'or')",
+      "link?.op === 'and' || link?.op === 'or'",
+    ],
+    ['factsWhen(node.operand, !outcome)', 'factsWhen(node.operand, outcome)'],
+  ),
+  ...reads(
+    'core/dependencies',
+    ['[node, ...inside]', '[...inside, node]'],
+    ['last.at === -1', 'false'],
+    ['path: pathText(whole)', 'path: pathText(steps)'],
+    ["step.kind === 'entry' ? { kind: 'each' } : step", 'step'],
+  ),
+  ...renaming(
+    'core/rename',
+    [
+      'other.from.length - one.from.length',
+      'one.from.length - other.from.length',
+    ],
+    ["step.kind === 'each' && written", 'false'],
+    [
+      "const preferred = origin.kind === 'parent' ? origin.levels : 0;",
+      'const preferred = 0;',
+    ],
+    ['end <= shared && isNamed', 'isNamed'],
+    ['if (index < 0 || !isAround) {', 'if (index < 0) {'],
+    ['containers.length - 1 - containers.indexOf(index)', 'origin.outer'],
+    ["origin.kind === 'row' && isWritten(route)", 'isWritten(route) && false'],
+    ['  return !taken.written;', '  return true;'],
+    [
+      '[...start, ...written]',
+      '[...start, ...written.map(({ step }) => ({ step, written: undefined }))]',
+    ],
+    [
+      "return step.kind === 'entry' && text ?",
+      "return step.kind === 'entry' && false ?",
+    ],
+  ),
+  ...printing(
+    'syntax/print',
+    ['tightnessOf(node) < expected ?', 'tightnessOf(node) <= expected ?'],
+    ['return inside(node.first, own + 1)', 'return inside(node.first, own)'],
+    ["kind === 'number' && /^\\d+$/.test(text)", 'false'],
+    ['isNegation ? NEGATION : VALUE', 'NEGATION'],
+    ['step.at === null && FROM_END.test(text)', 'false'],
+    ['}@${origin.word}`', '}@index`'],
+  ),
+  ...printing('syntax/text-literal', [
+    '/["\\\\{}]|[^ -\\uffff]/g',
+    '/["\\\\]|[^ -\\uffff]/g',
+  ]),
+  ...graph(
+    'dependency-graph',
+    ['        order.push(node);\n', '        order.unshift(node);\n'],
+    ['trail.slice(trail.indexOf(next.value))', 'trail'],
+    ['        path.delete(node);\n', ''],
+    ['visited.has(start) ? [] : [enter(start)]', '[enter(start)]'],
+  ),
+];

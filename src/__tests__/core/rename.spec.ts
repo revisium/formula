@@ -65,6 +65,12 @@ describe('a field with another name', () => {
     ],
     ['@outer.@prev + @index', 'm[*][*]', { m: 'n' }, '@outer.@prev + @index'],
     ['w', 'items[*].size.area', { 'items[*].size.w': 'items[*].size.v' }, 'v'],
+    [
+      '@parent.size.w',
+      'items[*].size.area',
+      { 'items[*].size.w': 'items[*].size.v' },
+      '@parent.size.v',
+    ],
   ])('%s of %s', (source, field, moves, expected) => {
     expect(renamed(source, field, moves)).toBe(expected);
   });

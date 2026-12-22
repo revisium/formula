@@ -145,6 +145,8 @@ const isNull: Build =
     return (valueOf as Evaluator)(evaluation) === null;
   };
 
+const keyOfItem: Build = () => (evaluation) => evaluation.key;
+
 /** Every partial sum is checked: beyond the exact numbers a later one cannot be right. */
 const sum: Build = (args, finish, place) =>
   strict((_, items: number[]) =>
@@ -302,18 +304,10 @@ const forms: readonly Form[] = [
     (_, [first = null]: unknown[]) => first,
     ALWAYS_NULLABLE,
   ),
-  form(
-    'keys(dictionary)',
-    [DICTIONARY],
-    'text',
-    () =>
-      ({ key }) =>
-        key,
-    {
-      ...NEVER_NULLABLE,
-      isWalk: true,
-    },
-  ),
+  form('keys(dictionary)', [DICTIONARY], 'text', keyOfItem, {
+    ...NEVER_NULLABLE,
+    isWalk: true,
+  }),
 ];
 
 const nameOf = ({ text }: Form) => text.slice(0, text.indexOf('('));
