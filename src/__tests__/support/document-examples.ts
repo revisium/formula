@@ -3,9 +3,11 @@ import ts from 'typescript';
 import { compilerOptions } from '../../docs/public-api';
 import { sampleRow } from '../../docs/sample';
 import { sampleOutcome } from '../../docs/sample-outcome';
+import { sampleTables } from '../../docs/sample-tables';
 import * as spec from '../../formula-spec';
 import * as api from '../../index';
 import { ROOT } from './generated-files';
+import { shop } from './shop';
 
 export interface FormulaExample {
   readonly source: string;
@@ -80,11 +82,16 @@ function codeIn(cell = ''): string {
   return text;
 }
 
-export function resultOf({ source, row, field }: FormulaExample): string {
-  const isSample = JSON.stringify(row) === JSON.stringify(sampleRow);
-  const outcome = isSample
-    ? sampleOutcome(source, field)
-    : api.run(source, row, { field });
+export function resultOf({ source, row, field = '' }: FormulaExample): string {
+  const isOver = (data: object) => JSON.stringify(row) === JSON.stringify(data);
+  if (isOver(sampleTables)) {
+    const [table = '', id = ''] = field.split('.');
+    return shop.resultOf(source, table, id);
+  }
+  const place = field || undefined;
+  const outcome = isOver(sampleRow)
+    ? sampleOutcome(source, place)
+    : api.run(source, row, { field: place });
   return outcome.ok ? JSON.stringify(outcome.value) : outcome.reason;
 }
 

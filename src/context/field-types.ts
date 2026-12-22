@@ -31,10 +31,38 @@ export function fieldTypes(
   field?: string,
   options?: LimitOptions,
 ): TypeSource {
+  return typesIn(() => typeFrom(fields), field, options);
+}
+
+export interface TypesOptions extends LimitOptions {
+  /**
+   * The type of `@referrers(table.path)`: a list marked `outside`, or `undefined` when no such link
+   * leads to this row. With `sort` they are wanted by that field: the mark has to tell it to
+   * `outside`.
+   */
+  referrers?(table: string, path: Steps, sort?: string): ValueType | undefined;
+}
+
+/** The same for a row that the host describes itself, with links to other rows in it. */
+export function typesOf(
+  row: ValueType,
+  field?: string,
+  options?: TypesOptions,
+): TypeSource {
+  return typesIn(() => row, field, options);
+}
+
+function typesIn(
+  rowType: () => ValueType,
+  field: string | undefined,
+  options: TypesOptions | undefined,
+): TypeSource {
   let around: Surroundings | undefined;
   const typeOf = oncePerOrigin((origin) => {
     around ??= Surroundings.at(field, limitsOf(options));
-    return typeIn(typeFrom(fields), around, origin);
+    return origin.kind === 'referrers'
+      ? options?.referrers?.(origin.table, origin.path, origin.sort)
+      : typeIn(rowType(), around, origin);
   });
 
   return { field, typeOf };
@@ -56,7 +84,7 @@ function typeIn(
   return type && { ...type, nullable: false };
 }
 
-function typeAt(
+export function typeAt(
   row: ValueType,
   path: Steps | undefined,
 ): ValueType | undefined {

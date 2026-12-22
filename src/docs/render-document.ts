@@ -18,6 +18,7 @@ import {
 } from './reference';
 import { GENERATED, GROUPS, groupNames, rowBlock } from './render';
 import { sampleRow } from './sample';
+import { sampleTables } from './sample-tables';
 import { sampleProblem } from './sample-outcome';
 
 type Part = (...names: string[]) => string;
@@ -46,6 +47,7 @@ const PARTS: Readonly<Record<string, Part>> = {
   row: rowBlock,
   layers: renderLayers,
   packedRow: renderPackedRow,
+  tables: renderTables,
   functionCount: () => String(functionTable.size),
   functions: renderFunctions,
   contextWords: () => table(['Word', 'Means'], described(contextWords)),
@@ -76,6 +78,16 @@ function declarations(
 }
 
 const LONGEST_LINE = 100;
+
+function renderTables(): string {
+  const tables = Object.entries(sampleTables).map(([name, rows]) => {
+    const lines = Object.entries(rows).map(
+      ([id, row]) => `    ${JSON.stringify(id)}: ${JSON.stringify(row)}`,
+    );
+    return `  ${JSON.stringify(name)}: {\n${lines.join(',\n')}\n  }`;
+  });
+  return codeBlock('json', `{\n${tables.join(',\n')}\n}`);
+}
 
 /** The sample row on few lines. */
 function renderPackedRow(): string {

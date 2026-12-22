@@ -1344,3 +1344,27 @@ Input: `next-inputs/audit-v1/AUDIT-V1.md`. The syntax, the kinds and the functio
    you mean `min`?" — because `sin(x, 1)` is not `min(x, 1)`. A corrected call is written only for the
    fixed table and for a name in another case.
 4. **Messages** are plain text of a bounded length with unseen characters shown as escapes.
+
+### Amendment 5 — rows of other tables
+
+Input: `next-inputs/cross-row-design/DECISION.md`. `@referrers`, only reserved so far, gets its meaning when
+the host has the rows; plain data still refuses it with `unknown-context`.
+
+1. **A link** is an object that may be null, so there is no new syntax: `customer.discount`,
+   `lines[*].product.price`. The link as such is not a value: as a result it is `not-scalar`, and
+   `isnull(customer)` asks whether there is a row. A link that is null, and one whose row is not there,
+   read as null.
+2. **`@referrers(table.link)`** is the list of the rows whose link leads to this row, always the whole row.
+   It is an ordinary list and starts a path; it cannot follow one. `[*]` inside of the parentheses tells
+   that the link is in a list. A row that links here several times is in it once. It is never null: without
+   rows it is an empty list.
+3. **`@referrers(table.link, field)`** is the same list sorted by one plain field of its rows: a number, a
+   text or true/false. There is only the ascending order, and no expression; the latest is `[-1]`. Equal
+   values keep the order of creation, which is also the order when no field is told; rows without a value go
+   last. The lists of two orders are two lists: one expression cannot walk both (`mixed-lists`). A field that
+   is not there is `unknown-field`, one that is no single value `type-mismatch`.
+4. **What cannot be had is not null.** A linked value that is itself an error, a row that the host could not
+   give, and more rows than it allows make the formula fail with `upstream`; `coalesce` and `isnull` do not
+   take it for null, and no aggregate is computed over a part of the rows.
+5. **`@sys`** is a reserved word, refused with `syntax` wherever a name or a word with `@` may stand. It is
+   kept for the system fields of a row. A field of that name is written in backticks.

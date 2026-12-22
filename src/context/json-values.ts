@@ -3,8 +3,13 @@ import { invalidInput } from '../base/failure';
 import { limitsOf, type LimitOptions } from '../base/limits';
 import { isPlainObject, keysOf, readField, readItem } from '../base/plain-data';
 import type { Origin, PathStep } from '../syntax/ast';
-import type { ValueSource } from '../evaluation/value-source';
+import type { Outside, ValueSource } from '../evaluation/value-source';
 import { Surroundings, type Steps } from './surroundings';
+
+export interface ValuesOptions extends LimitOptions {
+  /** Gives what is not in the row: what a link leads to, the rows that link here. */
+  readonly outside?: Outside;
+}
 
 /**
  * Reads plain JSON data. `field` tells where the formula is, such as `orders[0].lines[1].total`;
@@ -13,24 +18,38 @@ import { Surroundings, type Steps } from './surroundings';
 export function jsonValues(
   row: unknown,
   field?: string,
-  options?: LimitOptions,
+  options?: ValuesOptions,
 ): ValueSource {
   let around: Surroundings | undefined;
+  const placeOf = () => (around ??= placeInData(field, options));
+  return new ValuesAround(row, placeOf, options);
+}
 
-  return {
-    read: (origin, spend = unlimited) => {
-      if (!isPlainObject(row)) {
-        throw invalidInput('The data must be a plain object');
-      }
-      around ??= placeInData(field, options);
-      spend(around.field.length);
-      if (origin.kind === 'position') {
-        return positionIn(row, around, origin, spend);
-      }
-      const path = around.pathTo(origin);
-      return path && (valueAt(row, path) ?? null);
-    },
-  };
+/** The same for a place that may be known without its text. */
+export class ValuesAround implements ValueSource {
+  constructor(
+    private readonly row: unknown,
+    private readonly placeOf: () => Surroundings,
+    private readonly options: ValuesOptions | undefined,
+  ) {}
+
+  get outside(): Outside | undefined {
+    return this.options?.outside;
+  }
+
+  read(origin: Origin, spend = unlimited): unknown {
+    const { row } = this;
+    if (!isPlainObject(row)) {
+      throw invalidInput('The data must be a plain object');
+    }
+    const around = this.placeOf();
+    spend(around.field.length);
+    if (origin.kind === 'position') {
+      return positionIn(row, around, origin, spend);
+    }
+    const path = around.pathTo(origin);
+    return path && (valueAt(row, path) ?? null);
+  }
 }
 
 const unlimited: Spend = () => undefined;

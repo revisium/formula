@@ -178,6 +178,12 @@ describe('the reference', () => {
     { from: 'o.n', to: 'o.m' },
     { from: 'o.s', to: 'o.t' },
   ];
+  const rowOfAny: api.ValueType = {
+    kind: 'object',
+    nullable: false,
+    field: (name) =>
+      name === 'o' ? rowOfAny : { kind: 'text', nullable: false },
+  };
   const calls: Record<
     keyof typeof limitsOfCalls,
     (options: api.LimitOptions) => { ok: boolean }
@@ -189,11 +195,37 @@ describe('the reference', () => {
       formula().evaluate(api.jsonValues(data, field), options),
     run: (options) => api.run(source, data, { field, ...options }),
     fieldTypes: (options) => api.compile(source, typesWithin(options)),
+    typesOf: (options) =>
+      api.compile('@row.o.n', api.typesOf(rowOfAny, field, options)),
     jsonValues: (options) =>
       formula().evaluate(api.jsonValues(data, field, options)),
     dependencies: (options) => api.dependencies(treeOf(source), field, options),
     rename: (options) => api.rename(treeOf(source), { field, moves }, options),
+    compileRow: (options) => compiledRow(options),
+    'document.evaluate': (options) => {
+      const compiled = compiledRow();
+      const outcome = compiled.ok && compiled.document.evaluate(data, options);
+      return { ok: outcome && outcome.failures.length === 0 };
+    },
   };
+
+  function compiledRow(options?: api.LimitOptions) {
+    const formulas = new Map([
+      [field, source],
+      ['o.again', source],
+    ]);
+    const fields = {
+      n: 'integer',
+      s: 'text',
+      total: 'text',
+      again: 'text',
+    } as const;
+    return api.compileRow(
+      formulas,
+      (place) => api.fieldTypes({ o: fields }, place),
+      options,
+    );
+  }
 
   function formula(): api.Formula {
     const compiled = api.compile(source, typesWithin());

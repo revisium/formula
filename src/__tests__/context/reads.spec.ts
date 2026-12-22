@@ -50,6 +50,16 @@ describe('dependencies', () => {
       },
       [each],
     ],
+    [
+      'count(@referrers(orders.customer, paid)[*])',
+      {
+        kind: 'referrers',
+        table: 'orders',
+        path: [field('customer')],
+        sort: 'paid',
+      },
+      [each],
+    ],
   ])('should tell where %s starts and goes', (source, origin, steps) => {
     expect(readsOf(source)).toEqual([
       expect.objectContaining({ origin, steps }),

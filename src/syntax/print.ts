@@ -129,7 +129,11 @@ export function originText(origin: Origin): string {
       return '@outer.'.repeat(origin.outer) + NEIGHBOURS[origin.offset];
     case 'position':
       return `${'@outer.'.repeat(origin.outer)}@${origin.word}`;
-    case 'referrers':
-      return `@referrers(${nameText(origin.table)}${origin.path.map(stepText).join('')})`;
+    case 'referrers': {
+      const { table, path, sort } = origin;
+      const link = nameText(table) + path.map(stepText).join('');
+      const order = sort === undefined ? '' : `, ${nameText(sort)}`;
+      return `@referrers(${link}${order})`;
+    }
   }
 }

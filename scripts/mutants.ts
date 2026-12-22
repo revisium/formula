@@ -47,6 +47,8 @@ const reads = plant('dependencies');
 const renaming = plant('rename');
 const printing = plant('print');
 const graph = plant('dependency graph');
+const rows = plant('formulas of a row');
+const beyond = plant('reads beyond the row');
 
 export const mutants: readonly Mutant[] = [
   ...parsing(
@@ -270,7 +272,7 @@ export const mutants: readonly Mutant[] = [
   ]),
   ...dictionaries(
     'evaluation/walk',
-    ['return compareTexts(evaluation.budget, one, other);', 'return 0;'],
+    ['return compareTexts(budget, one, other);', 'return 0;'],
     ['    evaluation.key = key;\n    return visit();', '    return visit();'],
   ),
   ...dictionaries('check/path-checker', [
@@ -415,7 +417,10 @@ export const mutants: readonly Mutant[] = [
   ...limits(
     'evaluation/evaluation',
     ['      this.starts.set(text, start);\n', ''],
-    ['    this.budget.spend(steps);\n', ''],
+    [
+      '    this.place = place;\n    this.budget.spend(steps);\n',
+      '    this.place = place;\n',
+    ],
   ),
   ...limits(
     'language/functions',
@@ -460,7 +465,10 @@ export const mutants: readonly Mutant[] = [
       'return { start: this.path.start, end };',
     ],
     ['      evaluation.place = this.path;\n', ''],
-    ["if (kind === 'unsupported') {", 'if (false) {'],
+    [
+      "if (type.kind === 'unsupported') {\n      throw new Failure('unsupported-type', undefined, {\n",
+      "if (false) {\n      throw new Failure('unsupported-type', undefined, {\n",
+    ],
   ),
   ...places('base/failure', ['this.place ??= place;', 'this.place = place;']),
   ...places('formula/outcome', [
@@ -540,7 +548,10 @@ export const mutants: readonly Mutant[] = [
   ),
   ...renaming(
     'context/renaming',
-    ['found = index?.move ?? found;', 'found = found ?? index?.move;'],
+    [
+      'inside?.longestFor(route, at + 1) ?? this.move',
+      'this.move ?? inside?.longestFor(route, at + 1)',
+    ],
     ['last.move ??= move;', 'last.move = move;'],
     ['printNode(root) !== printNode(meant)', 'false'],
     ["throw limitFailure('moves', limits);", 'return;'],
@@ -592,4 +603,230 @@ export const mutants: readonly Mutant[] = [
     ['        path.delete(node);\n', ''],
     ['visited.has(start) ? [] : [enter(start)]', '[enter(start)]'],
   ),
+  ...rows(
+    'document/plan',
+    ['Math.min(least, shared)', 'Math.max(least, shared)'],
+    ['shift === undefined || !isOneWay', '!isOneWay'],
+    ['shift === undefined || !isOneWay', 'shift === undefined'],
+    ['isBackward: shift === 1', 'isBackward: shift === -1'],
+    ['({ shared }) => shared > list', '({ shared }) => shared >= list'],
+    ['({ shared }) => shared > list', '() => false'],
+    ['.filter(({ to }) => members.has(to))', ''],
+    ['return mutual.length === 0 ? group', 'return group.length === 1 ? group'],
+    ['containers[list] ?? 0', 'containers[0] ?? 0'],
+    ['met.set(member, Infinity)', 'met.set(member, own)'],
+    ['waiting.splice(position)', 'waiting.splice(0)'],
+    [
+      'return circle.length > 0 ? circle : circleAlong(reads)',
+      'return circleAlong(reads)',
+    ],
+    ['return circle.length > 0 ? circle : circleAlong(reads)', 'return circle'],
+    ['this.budget.spend(formulas.length + reads.length);', ''],
+  ),
+  ...rows(
+    'document/compile',
+    ['this.problems.length < MOST_PROBLEMS', 'true'],
+    ['this.problems.slice(0, MOST_PROBLEMS)', 'this.problems'],
+    ['if (this.problems.length > 0) {', 'if (this.problems.length > 1) {'],
+    ['budget.spent * STEP_OF_CHECK', 'budget.spent'],
+    ['if (this.placed.has(place)) {', 'if (false) {'],
+    [
+      'compileWithin(source, types, budget, kind)',
+      'compileWithin(source, types, budget, undefined)',
+    ],
+    ['if (!kind) {', 'if (type === undefined) {'],
+    ['        field: place,\n', '        field: declared.field,\n'],
+    ['planner.circles.forEach((circle) => this.refuseCircle(circle));', ''],
+    ['      this.budget.spend(1);\n', ''],
+    ['this.budget.spendOnCharacters(place.length);', ''],
+    ['circle.length > 1', 'true'],
+    ['[...places, places[0]]', 'places'],
+    ['LONGEST_WAY);', '1e9);'],
+    ['{ span: { start, end } }', '{}'],
+    ['given.length === limits.rowFormulas', 'false'],
+    ['characters > limits.rowSourceLength', 'characters < 0'],
+    ['lengthOf(entry[0]) + lengthOf(entry[1])', 'lengthOf(entry[1])'],
+    ['.sort(([one], [other]) => (one < other ? -1 : 1))', ''],
+    ["steps.some(({ kind }) => kind === 'entry')", 'false'],
+    ['containers.length - 1 - origin.outer', 'containers.length - 1'],
+    ['shift: origin.offset', 'shift: -1'],
+    ['(index) => index < start', '() => true'],
+    ['(index) => index < start', '() => false'],
+    [
+      'Object.freeze(planned.map(({ place }) => place))',
+      'planned.map(({ place }) => place)',
+    ],
+  ),
+  ...rows(
+    'document/evaluate',
+    ['      container[key] = null;\n', ''],
+    [
+      'return isFit ? (value as Container) : undefined;',
+      'return value as Container;',
+    ],
+    ['this.copies.has(value)', 'false'],
+    ['this.copies.has(value)', 'true'],
+    [
+      "kind === 'list' ? Array.isArray(value) : isPlainObject(value)",
+      "typeof value === 'object' && value !== null",
+    ],
+    [
+      'Object.hasOwn(container, key) ? container[key] : undefined',
+      'container[key]',
+    ],
+    ['      this.budget.spend(value.length);\n', ''],
+    ['    keysOf(value, (steps) => this.budget.spend(steps));\n', ''],
+    ['SLOW_OPERATION + around.steps.length', 'SLOW_OPERATION'],
+    ['SLOW_OPERATION + around.steps.length', 'around.steps.length'],
+    ['spend(STEPS_OF_FAILURE)', 'spend(STEPS_OF_FAILURE * 0)'],
+    ['spendOnCharacters(place.length + ', 'spendOnCharacters('],
+    ['this.computed === limits.rowValues', 'false'],
+    ['budget.spent + SLOW_OPERATION', 'SLOW_OPERATION'],
+    ['budget.spent + SLOW_OPERATION', 'budget.spent'],
+    [
+      'const budget = this.budget.forFormula();',
+      'const budget = new Budget(limits);',
+    ],
+    ['isPassedOn ? cause : { place, reason }', 'cause'],
+    ['isPassedOn ? cause : { place, reason }', '{ place, reason }'],
+    ['failedRead(isPassedOn ? cause : { place, reason })', 'null'],
+    ['      slot.container[slot.key] = outcome.value;\n', ''],
+    ['length - 1 - index : index', 'index : index'],
+    ['length - 1 - index : index', 'length - 1 - index : length - 1 - index'],
+    ['if (!isPlainObject(row)) {', 'if (false) {'],
+  ),
+  ...rows('document/compile', [
+    '{ kind, nullable },\n',
+    '{ kind, nullable: !nullable },\n',
+  ]),
+  ...beyond(
+    'document/compile',
+    ["origin.kind === 'referrers' && type?.outside === undefined", 'false'],
+    ['if (type?.outside !== undefined) {', 'if (false) {'],
+  ),
+  ...beyond(
+    'evaluation/evaluation',
+    [
+      'via !== undefined && !(value instanceof FailedRead)',
+      'via !== undefined',
+    ],
+    [
+      'via !== undefined && !(value instanceof FailedRead)',
+      'via === undefined',
+    ],
+    [
+      '    this.budget.spend(SLOW_OPERATION);\n    const given',
+      '    void SLOW_OPERATION;\n    const given',
+    ],
+    ['if (given === undefined) {', 'if (false) {'],
+    ["typeof steps === 'number' && steps >= 0", "typeof steps === 'number'"],
+    ["typeof steps === 'number' && steps >= 0", '(steps as number) >= 0'],
+    [
+      "number of steps');\n    }\n    this.budget.spend(steps);",
+      "number of steps');\n    }",
+    ],
+  ),
+  ...beyond(
+    'evaluation/walk',
+    [
+      'return evaluation.values.outside\n',
+      'return evaluation.values.outside && false\n',
+    ],
+    ["if (failure.reason !== 'upstream') {", 'if (false) {'],
+    ['      failure.locate(evaluation.place);\n', ''],
+    ['first ??= failure;', 'first = failure;'],
+    ['spend(STEPS_OF_FAILURE)', 'spend(STEPS_OF_FAILURE * 0)'],
+    ['throw first ?? thrown;', 'throw thrown;'],
+    ['  if (first) {\n    throw first;\n  }\n', ''],
+  ),
+  ...beyond(
+    'check/path-checker',
+    ["origin.kind === 'referrers' ? neverNull(convert) : convert", 'convert'],
+    ['return via === undefined\n    ? read', 'return via === via\n    ? read'],
+    ['if (type.outside !== undefined) {', 'if (false) {'],
+    ['    this.taken++;\n', ''],
+    [
+      'asking(type.outside, (_, { item }) => item)',
+      'asking(undefined, (_, { item }) => item)',
+    ],
+    ['asking(type.outside, read)', 'asking(undefined, read)'],
+    ['const via = type.outside;', 'const via = undefined;'],
+  ),
+  ...beyond(
+    'context/reads',
+    [
+      "origin.kind === 'referrers' ? beyond : [own, ...beyond]",
+      '[own, ...beyond]',
+    ],
+    ["type.kind === 'list' ? after + 1 : after", 'after'],
+    [
+      'textAfter(place, stretch(0, crossings[0]))',
+      'pathText(stretch(0, crossings[0]))',
+    ],
+    ['stretch(from, crossings[index + 1])', 'stretch(from, undefined)'],
+    ['legs.map((leg) => Object.freeze(leg))', 'legs'],
+  ),
+  ...beyond('context/field-types', [
+    "origin.kind === 'referrers'\n",
+    'false\n',
+  ]),
+  ...beyond(
+    'context/reads',
+    ['steps.slice(0, exit?.after)', 'steps.slice()'],
+    ['[...from, ...taken]', 'taken'],
+  ),
+  ...beyond(
+    'document/evaluate',
+    ["outcome.reason === 'upstream' && exits", 'exits'],
+    ['(through?.length ?? 0)', '0'],
+    ['pointer: steps.map(keyOf),', 'pointer: [place],'],
+  ),
+  ...beyond(
+    'check/path-checker',
+    [
+      "if (type.kind === 'unsupported') {\n      throw new Failure('unsupported-type', undefined, { span });",
+      "if (false) {\n      throw new Failure('unsupported-type', undefined, { span });",
+    ],
+    ['!SCALAR.kinds.includes(type.kind)', 'false'],
+    ['steps[0]?.start ?? end', 'end'],
+  ),
+  ...beyond('context/reads', ['after === 0 && sort', 'false']),
+  ...beyond(
+    'context/renaming',
+    ['from.origin.kind !== to.origin.kind || isSorted', 'isSorted'],
+    [
+      'from.origin.kind !== to.origin.kind || isSorted',
+      'from.origin.kind !== to.origin.kind',
+    ],
+    ['originText(sorted) === originText(newList) &&', ''],
+    ['deeper.length === 0;', 'true;'],
+    ['{ ...newList, sort: field.step.name }', 'newList'],
+  ),
+  ...beyond(
+    'syntax/names',
+    ["  '@sys',\n", ''],
+    ['?? scanner.match(RESERVED_WITH_AT)', ''],
+    ['(?!\\w)/y;', '/y;'],
+  ),
+  ...beyond('syntax/parser', [
+    'words.forEach((word) => requireUnreserved(word, start));',
+    '',
+  ]),
+  ...beyond('syntax/print', [
+    "sort === undefined ? ''",
+    "sort !== undefined ? ''",
+  ]),
+  ...beyond('context/field-types', ['origin.sort)', 'undefined)']),
+  ...limits(
+    'base/budget',
+    ['Math.min(this.limits.work, this.remaining)', 'this.limits.work'],
+    [
+      'limitFailure(this.name, this.limits)',
+      "limitFailure('work', this.limits)",
+    ],
+  ),
+  ...limits('base/limits', [
+    "name.startsWith('row') ? 'row' : 'formula'",
+    "'formula'",
+  ]),
 ];

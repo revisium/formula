@@ -13,6 +13,11 @@ export interface ValueType {
   /** `null` for what is always null: it fits wherever a value may be missing. */
   readonly kind: ValueKind;
   readonly nullable: boolean;
+  /**
+   * The data here is not in the row: the host gives it. Any value of the host, such as the table a
+   * link leads to; it comes back in the legs of a read and in the calls of `outside`.
+   */
+  readonly outside?: unknown;
   /** Given by an object; `undefined` when there is no such field. */
   field?(name: string): ValueType | undefined;
   /** Given by a list and a dictionary: the type of their every item. */

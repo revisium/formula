@@ -57,8 +57,7 @@ export const problemReasons: Readonly<Record<ProblemReason, ReasonDoc>> = {
       'Only from `rename`: the moved field cannot be read from where the formula is',
   },
   cycle: {
-    meaning:
-      'Reserved for formulas that read one another; no call gives it yet',
+    meaning: 'Only from `compileRow`: the formulas wait for one another',
   },
   ...eitherWhen,
 };
@@ -81,7 +80,8 @@ export const errorReasons: Readonly<Record<ErrorReason, ReasonDoc>> = {
     meaning: 'The row holds a value of another kind than declared',
   },
   upstream: {
-    meaning: 'The value read is itself an error, given by `failedRead`',
+    meaning:
+      'The value read is itself an error: of another formula of the row, or given by `failedRead`',
   },
   ...eitherWhen,
   'invalid-value': {
@@ -100,6 +100,12 @@ export const limitMeanings: Readonly<Record<keyof FormulaLimits, string>> = {
   fieldSegments:
     'Steps of a place given as `field`, or in the `moves` of `rename`',
   moves: 'Places moved by one `rename`',
+  rowFormulas: 'Formulas given to one `compileRow`',
+  rowSourceLength:
+    'Characters of all the formulas given to one `compileRow`, with their places',
+  rowValues: 'Values computed in one row',
+  rowWork:
+    'Steps of all the formulas of a row together, in one `compileRow` or one evaluation of the row',
 };
 
 const ofFormula = ['sourceLength', 'nestingDepth', 'treeNodes'] as const;
@@ -112,9 +118,19 @@ export const limitsOfCalls = {
   'formula.evaluate': ['stringLength', 'work'],
   run: [...ofFormula, 'stringLength', 'work', 'fieldSegments'],
   fieldTypes: ['fieldSegments'],
+  typesOf: ['fieldSegments'],
   jsonValues: ['fieldSegments'],
   dependencies: [...ofFormula, 'fieldSegments'],
   rename: [...ofFormula, 'work', 'fieldSegments', 'moves'],
+  compileRow: [
+    ...ofFormula,
+    'work',
+    'fieldSegments',
+    'rowFormulas',
+    'rowSourceLength',
+    'rowWork',
+  ],
+  'document.evaluate': ['stringLength', 'work', 'rowValues', 'rowWork'],
 } satisfies Record<string, readonly (keyof FormulaLimits)[]>;
 
 export interface Price {

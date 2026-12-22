@@ -158,6 +158,15 @@ describe('compile', () => {
     expect(reasonsOf(outcome)).toEqual(['invalid-input']);
   });
 
+  it('should refuse options of an evaluation too', () => {
+    const compiled = compile('1', noFields);
+    const outcome =
+      compiled.ok &&
+      compiled.formula.evaluate(jsonValues({}), { limits: { work: 0 } });
+
+    expect(outcome).toMatchObject({ ok: false, reason: 'invalid-input' });
+  });
+
   it('should keep a type that never ends within the limit of nesting', () => {
     const endless: ValueType = {
       kind: 'list',

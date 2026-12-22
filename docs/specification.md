@@ -48,7 +48,7 @@ A text may hold values in braces, and any formula may stand there. This is the o
 
 ### Fields
 
-`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks.
+`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks. A link to another row is an object too: `customer.discount`, when the host has such rows.
 
 | Formula | Gives |
 | --- | --- |
@@ -256,6 +256,8 @@ Fields: `{"n":"integer","a":"number","b":"number","zero":"number","name":"text",
 A plain name has Latin letters, digits and `_`. Any other name, and a reserved word, stands in backticks: `` `unit-price` ``.
 
 Reserved words are `true` `false` `null` `and` `or` `not` `in` `is` `where`. A field may have the name of a function.
+
+`@sys` is reserved too, and has no meaning yet.
 
 Fields: `{"rate":"number","unit-price":"number","цена":"number","in":"number","max":"number","owner":{"name":"text","address":{"city":"text"}}}`
 
@@ -564,6 +566,8 @@ Fields: `{"file":"unsupported","docs":[{"body":"unsupported","size":"integer"}],
 
 `@referrers(orders.customer)` is the list of the rows whose field links to this row. Plain data has no other tables, so it is refused here; a host that has them answers it.
 
+`@referrers(orders.customer, total)` is the same list by a field of its rows, from the least one; rows without a value go last. The field is a single value and is written by its name alone.
+
 Fields: `{"orders":[{"no":"integer","items":[{"amount":"integer"}]}]}`
 
 | Formula | Gives |
@@ -574,6 +578,8 @@ Fields: `{"orders":[{"no":"integer","items":[{"amount":"integer"}]}]}`
 | `@referrers()` | `syntax` |
 | `@referrers(orders)` | `syntax` |
 | `@referrers(orders.items[0])` | `syntax` |
+| `@referrers(orders.customer, total)[-1].total` | `unknown-context` |
+| `@referrers(orders.customer,)` | `syntax` |
 
 ### Whole numbers
 

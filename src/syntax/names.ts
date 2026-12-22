@@ -1,6 +1,7 @@
 import { syntaxFailure, type Scanner } from './scanner';
 
 const WORD = /[A-Za-z_]\w*/y;
+const RESERVED_WITH_AT = /@sys(?!\w)/y;
 const QUOTED = /`(?:(?![`\\])[ -\uffff]|\\[`\\])+`/y;
 
 const RESERVED: ReadonlySet<string> = new Set([
@@ -13,6 +14,7 @@ const RESERVED: ReadonlySet<string> = new Set([
   'in',
   'is',
   'where',
+  '@sys',
 ]);
 
 const PLAIN_NAME = /^[A-Za-z_]\w*$/;
@@ -44,7 +46,7 @@ export function readQuotedName(scanner: Scanner): string | undefined {
 
 export function requireName(scanner: Scanner): string {
   const at = scanner.position;
-  const word = readWord(scanner);
+  const word = readWord(scanner) ?? scanner.match(RESERVED_WITH_AT);
   if (word !== undefined) {
     requireUnreserved(word, at);
     return word;

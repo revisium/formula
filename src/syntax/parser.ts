@@ -261,6 +261,7 @@ class Parser {
   }
 
   private origin(words: readonly string[], start: number): Origin {
+    words.forEach((word) => requireUnreserved(word, start));
     const last = words.at(-1) ?? '';
     const outer = words.length - 1;
     const isAfterOuter = words.slice(0, -1).every((word) => word === '@outer');
@@ -291,11 +292,13 @@ class Parser {
     }
     const table = requireName(scanner);
     const path: PathStep[] = [];
-    while (path.length === 0 || scanner.next !== ')') {
+    const isEnd = () => scanner.next === ')' || scanner.next === ',';
+    while (path.length === 0 || !isEnd()) {
       path.push(this.linkStep(openedAt));
     }
-    scanner.take(')');
-    return { kind: 'referrers', table, path };
+    const order = scanner.take(',') ? { sort: requireName(scanner) } : {};
+    scanner.expectClosing(')', openedAt);
+    return { kind: 'referrers', table, path, ...order };
   }
 
   private linkStep(openedAt: number): PathStep {

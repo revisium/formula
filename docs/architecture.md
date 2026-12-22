@@ -68,7 +68,35 @@ if (compiled.ok) {
 3. `values/numbers.ts` rounds 7.5 to 8. Every step is charged to `base/budget.ts`.
 4. `formula/outcome.ts` makes the outcome, of a value or of a failure from `base/failure.ts`.
 
-`document/order.ts` is above one formula: it puts the formulas of a row in the order to compute them.
+## The way of a row
+
+`compileRow` takes all the formulas of a row, once for all rows:
+
+1. `document/compile.ts` compiles each formula in the way above, with the kind its field is declared of, and finds which
+   of its reads are of other computed fields.
+2. `document/plan.ts` puts together the formulas that wait for one another. A group that goes one way along a list, as a
+   running total does, becomes a loop over its items; any other is refused with `cycle`, and `document/order.ts` names the
+   circle. The plan has the formulas and the loops, each after what it reads.
+
+`document.evaluate`, for each row:
+
+1. `document/evaluate.ts` follows the plan. It turns the place of a formula, `items[*].total`, into the places there are
+   in this row, and copies the objects and lists on the way to them.
+2. Each value is computed in the way above and written into the copy, where the next formulas read it. A failed one is
+   written as `failedRead`, so that its readers fail with its cause, and becomes null at the end.
+3. Each formula has its own `base/budget.ts`, no larger than what is left of the budget of the row.
+
+## The way out of a row
+
+`customer.discount` goes on in another row, which only the host has:
+
+1. The type of `customer` has the mark `outside` of `values/kinds.ts`. `check/path-checker.ts` notes each such crossing;
+   `context/reads.ts` makes the legs of the read from them.
+2. When the path comes there, `evaluation/evaluation.ts` asks the host for what is behind the mark. The path goes on in
+   the answer, as in any other data.
+3. `evaluation/walk.ts` goes through all the items of a list although the host has not got one of them, so that it is
+   asked for all at once. The walk fails after that.
+4. `document/evaluate.ts` tells in the cause of a failure where the formula left the row.
 
 ## Where to add
 

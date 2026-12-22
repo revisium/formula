@@ -3,6 +3,9 @@ import { limitFailure, type FormulaLimits } from './limits';
 /** Steps charged for what takes as long as reading that many fields. */
 export const SLOW_OPERATION = 10;
 
+/** Steps charged for a failure that is not the end: the runtime keeps where each one was. */
+export const STEPS_OF_FAILURE = 150;
+
 const CHARACTERS_READ_IN_STEP = 64;
 const CHARACTERS_BUILT_IN_STEP = 16;
 
@@ -13,14 +16,28 @@ export type Spend = (steps: number) => void;
 export class Budget {
   private remaining: number;
 
-  constructor(readonly limits: FormulaLimits) {
-    this.remaining = limits.work;
+  constructor(
+    readonly limits: FormulaLimits,
+    private readonly name: 'work' | 'rowWork' = 'work',
+    private readonly allowed = limits[name],
+  ) {
+    this.remaining = allowed;
+  }
+
+  /** For one formula of a row: no more than is left for the row. */
+  forFormula(): Budget {
+    const allowed = Math.min(this.limits.work, this.remaining);
+    return new Budget(this.limits, 'work', allowed);
+  }
+
+  get spent(): number {
+    return this.allowed - this.remaining;
   }
 
   spend(steps: number): void {
     this.remaining -= steps;
     if (this.remaining < 0) {
-      throw limitFailure('work', this.limits);
+      throw limitFailure(this.name, this.limits);
     }
   }
 

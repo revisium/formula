@@ -26,7 +26,7 @@ import { factsAlong } from './facts';
 import { FOLD_HINT, isNullLiteral, match, type Checked } from './fit';
 import { PathChecker } from './path-checker';
 import { hintForUnknown, insteadOf } from './suggestions';
-import type { Facts, TypeSource } from './type-source';
+import type { Crossing, Facts, TypeSource } from './type-source';
 
 type Operation = Template | Unary | Chain | Call;
 
@@ -36,6 +36,8 @@ type Operation = Template | Unary | Chain | Call;
  */
 export class Checker {
   readonly problems: Failure[] = [];
+  /** Where each path that leaves the row does so. */
+  readonly crossings = new Map<Path, readonly Crossing[]>();
   private root: Node | undefined;
   /** Hosts are given the facts: a set of its own keeps the next formula apart. */
   private readonly noFacts: Facts = new Set();
@@ -175,6 +177,9 @@ export class Checker {
         return undefined;
       }
       path.take(step, inside);
+    }
+    if (path.crossings.length > 0) {
+      this.crossings.set(node, path.crossings);
     }
     return path.finish();
   }

@@ -19,6 +19,8 @@ export type Origin =
       readonly kind: 'referrers';
       readonly table: string;
       readonly path: readonly PathStep[];
+      /** The field of those rows that they are sorted by; otherwise the host has an order for them. */
+      readonly sort?: string;
     };
 
 export type PathStep =

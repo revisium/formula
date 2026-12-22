@@ -10,6 +10,7 @@ A formula is one expression. It reads fields of the row it belongs to and gives 
 - [Operators](#operators)
 - [Text](#text)
 - [Each item and aggregates](#each-item-and-aggregates)
+- [Other rows](#other-rows)
 - [Null](#null)
 - [Errors](#errors)
 - [Functions](#functions)
@@ -73,7 +74,7 @@ where a whole one is wanted. `floor`, `ceil` and `round(x)` give a whole number.
 
 A plain name has letters `a`–`z` and `A`–`Z`, digits and `_`, and does not begin with a digit. Any other name goes in
 backticks, and so do the reserved words `true`, `false`, `null`, `and`, `or`, `not`, `in`, `is`, `where`.
-In backticks, a backtick is written `` \` `` and a backslash `\\`.
+`@sys` is reserved too, for a later use. In backticks, a backtick is written `` \` `` and a backslash `\\`.
 
 | Formula | Gives | Reads |
 | --- | --- | --- |
@@ -110,7 +111,7 @@ elsewhere:
 | `@prev` | The item before, null for the first one |
 | `@next` | The item after, null for the last one |
 | `@outer` | Before the five words above: the same about the next list or dictionary out |
-| `@referrers` | Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host reads them |
+| `@referrers` | Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them; `@referrers(orders.customer, paidAt)`: sorted by a field of theirs |
 
 In `items[1].total`:
 
@@ -246,6 +247,106 @@ The aggregates are `sum`, `avg`, `count`, `join`, `includes`, `first`, and `min`
 | `sum(items[*].price * scores[*])` | `mixed-lists` |
 | `items[*].price * 2` | `not-scalar` |
 | `sum(scores)` | `type-mismatch` |
+
+## Other rows
+
+A formula may read rows of other tables when the program that runs it has them; a program that has none refuses such
+a formula. These are the tables of a shop. An order links to a customer, a line of it to a product:
+
+```json
+{
+  "tiers": {
+    "t1": {"name":"Gold","bonus":5}
+  },
+  "customers": {
+    "c1": {"name":"Ann","discount":10,"tier":"t1"},
+    "c2": {"name":"Bob","discount":0,"tier":null}
+  },
+  "categories": {
+    "k1": {"name":"Office","discount":0.5}
+  },
+  "products": {
+    "p1": {"title":"Pen","price":10,"category":"k1"},
+    "p2": {"title":"Cup","price":20,"category":null}
+  },
+  "orders": {
+    "o1": {"customer":"c1","amount":100,"paid":true,"delivered":"2026-03-02","lines":[{"product":"p1","qty":2},{"product":"p2","qty":1}]},
+    "o2": {"customer":"c1","amount":50,"paid":false,"delivered":"2026-02-10","lines":[]},
+    "o3": {"customer":null,"amount":70,"paid":true,"delivered":null,"lines":[]}
+  }
+}
+```
+
+A link is an object: name the field of the row it leads to. There may be any number of links on the way.
+
+In `orders.o1`:
+
+| Formula | Gives | Reads |
+| --- | --- | --- |
+| `amount * (1 - customer.discount / 100)` | `90` | A field of the customer |
+| `customer.tier.bonus` | `5` | Two links |
+| `sum(lines[*].product.price * lines[*].qty)` | `40` | A link of each line |
+| `join(lines[*].product.title, ", ")` | `"Pen, Cup"` | |
+| `customer` | `not-scalar` | A link is not a value: read a field of the row, or ask `isnull` |
+| `customer.nope` | `unknown-field` | |
+
+A link that is null, or leads to a row that is not there, is null, and so is all that is read through it.
+
+In `orders.o3`:
+
+| Formula | Gives |
+| --- | --- |
+| `customer.discount` | `null` |
+| `isnull(customer)` | `true` |
+| `amount * (1 - coalesce(customer.discount, 0) / 100)` | `70` |
+
+`@referrers(table.link)` is the list of the rows of a table that link here. It is always about the whole row, wherever
+the formula is. It is read as any list, with `[*]` or an index, and a condition goes inside with `if`.
+
+In `customers.c1`:
+
+| Formula | Gives | Reads |
+| --- | --- | --- |
+| `sum(@referrers(orders.customer)[*].amount)` | `150` | The orders of this customer |
+| `count(@referrers(orders.customer)[*])` | `2` | How many there are |
+| `sum(if(@referrers(orders.customer)[*].paid, @referrers(orders.customer)[*].amount, 0))` | `100` | Only the paid ones |
+| `sum(@referrers(orders.customer)[*].lines[*].qty)` | `3` | A list in each of them |
+| `@referrers(orders.customer)[-1].amount` | `50` | The one created last |
+| `@referrers(orders.customer).amount` | `type-mismatch` | A list is read with `[*]` |
+| `sum(@referrers(orders.amount)[*].amount)` | `unknown-context` | `amount` is no link to a customer |
+
+The rows are in the order of creation. For another order name one plain field of theirs, a number, a text or true/false,
+after a comma: the least value is first, equal ones stay in the order of creation, and rows without a value go last.
+
+In `customers.c1`:
+
+| Formula | Gives | Reads |
+| --- | --- | --- |
+| `@referrers(orders.customer, delivered)[0].amount` | `50` | The order delivered first |
+| `@referrers(orders.customer, delivered)[-1].amount` | `100` | The one delivered last, or not yet |
+| `@referrers(orders.customer, nope)[-1].amount` | `unknown-field` | |
+| `@referrers(orders.customer, lines)[-1].amount` | `type-mismatch` | |
+| `@referrers(orders.customer, delivered desc)[0].amount` | `syntax` | From the end, read `[-1]` |
+
+It is never null: without such rows it is an empty list.
+
+In `customers.c2`:
+
+| Formula | Gives |
+| --- | --- |
+| `sum(@referrers(orders.customer)[*].amount)` | `0` |
+| `max(@referrers(orders.customer)[*].amount)` | `null` |
+
+A link in a list is written with `[*]`. A row that links here several times is in the list once.
+
+In `products.p1`:
+
+| Formula | Gives |
+| --- | --- |
+| `count(@referrers(orders.lines[*].product)[*])` | `1` |
+
+What cannot be had, such as a value that is itself an error or rows that are too many, makes the formula fail with
+`upstream`. `coalesce` and `isnull` do not take it for null, and a sum is never one of a part of the rows.
 
 ## Null
 

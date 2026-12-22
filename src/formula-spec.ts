@@ -126,7 +126,7 @@ export const formulaSpec = frozen<FormulaSpec>({
       {
         operator: '@referrers',
         description:
-          'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host reads them',
+          'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them; `@referrers(orders.customer, paidAt)`: sorted by a field of theirs',
       },
     ],
     precedence: [
@@ -704,7 +704,7 @@ export const formulaSpec = frozen<FormulaSpec>({
     {
       name: 'fields',
       description:
-        '`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks.',
+        '`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks. A link to another row is an object too: `customer.discount`, when the host has such rows.',
       examples: [
         {
           expression: 'owner.name',

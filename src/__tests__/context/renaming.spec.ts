@@ -312,6 +312,102 @@ describe('rename', () => {
     expect(renamed(source, 'total', { a: 'x', orders: 'y' })).toBe(source);
   });
 
+  it.each<[string, string, Moves, string]>([
+    [
+      'a table',
+      'count(@referrers(orders.customer)[*])',
+      { '@referrers(orders.customer)': '@referrers(purchases.customer)' },
+      'count(@referrers(purchases.customer)[*])',
+    ],
+    [
+      'a link in a list',
+      'count( @referrers( orders.lines[*].product )[*] )',
+      {
+        '@referrers(orders.lines[*].product)':
+          '@referrers(orders.items[*].`the product`)',
+      },
+      'count( @referrers(orders.items[*].`the product`)[*] )',
+    ],
+    [
+      'a field of the rows',
+      '@referrers(orders.customer)[*].amount + @referrers(orders.customer)[ -1 ].amount',
+      {
+        '@referrers(orders.customer)[*].amount':
+          '@referrers(orders.customer)[*].money.total',
+      },
+      '@referrers(orders.customer)[*].money.total + @referrers(orders.customer)[ -1 ].money.total',
+    ],
+    [
+      'everything at once',
+      'sum(@referrers(orders.customer, amount)[*].amount) + @referrers(orders.customer)[0].paid',
+      {
+        '@referrers(orders.customer)': '@referrers(sales.buyer)',
+        '@referrers(orders.customer)[*].amount':
+          '@referrers(sales.buyer)[*].total',
+      },
+      'sum(@referrers(sales.buyer, total)[*].total) + @referrers(sales.buyer)[0].paid',
+    ],
+    [
+      'the field they are sorted by',
+      '@referrers(orders.customer, `at time`)[-1].amount',
+      {
+        '@referrers(orders.customer)[*].`at time`':
+          '@referrers(orders.customer)[*].at',
+      },
+      '@referrers(orders.customer, at)[-1].amount',
+    ],
+    [
+      'only what is in the index',
+      '@referrers(orders.customer)[a].b',
+      { a: 'x', b: 'y', '@referrers(orders.owner)': '@referrers(z.owner)' },
+      '@referrers(orders.customer)[x].b',
+    ],
+    [
+      'a field behind a link',
+      'customer.discount',
+      { 'customer.discount': 'customer.rebate' },
+      'customer.rebate',
+    ],
+    [
+      'nothing of the row under a name like that',
+      '`@referrers(a.b)` + count(@referrers(a.b)[*])',
+      { '`@referrers(a.b)`': 'x' },
+      'x + count(@referrers(a.b)[*])',
+    ],
+    [
+      'to where they cannot be sorted by it',
+      '@referrers(orders.customer, amount)[0].paid',
+      {
+        '@referrers(orders.customer)[*].amount':
+          '@referrers(orders.customer)[*].money.amount',
+      },
+      'unreachable',
+    ],
+    [
+      'to rows that are not the ones sorted',
+      '@referrers(orders.customer, amount)[0].paid',
+      {
+        '@referrers(orders.customer)[*].amount':
+          '@referrers(sales.customer)[*].amount',
+      },
+      'unreachable',
+    ],
+    [
+      'to where all the rows would be needed',
+      '@referrers(orders.customer)[0].paid',
+      {
+        '@referrers(orders.customer)[*].paid':
+          '@referrers(orders.customer)[*].payments[*].paid',
+      },
+      'unreachable',
+    ],
+  ])(
+    'should follow the rows that link here: %s',
+    (_name, source, moves, expected) => {
+      expect(renamed(source, 'total', moves)).toBe(expected);
+    },
+  );
+
   it('should keep to the limits', () => {
     const outcome = rename(
       treeOf('a + a'),
@@ -369,6 +465,17 @@ describe('rename', () => {
     ['move', treeOf('a'), { field: 't', moves: [null] }],
     ['from', treeOf('a'), { field: 't', moves: [{ from: 'a[', to: 'b' }] }],
     ['to', treeOf('a'), { field: 't', moves: [{ from: 'a', to: '' }] }],
+    ...[
+      ['@referrers(a.b)', 'c'],
+      ['c', '@referrers(a.b)'],
+      ['@referrers(a.b, c)', '@referrers(a.b, d)'],
+      ['@referrers(a.b)', '@referrers(a.b, d)'],
+      ['@row', 'a'],
+    ].map(([from, to]): [string, unknown, unknown] => [
+      `move of ${from} to ${to}`,
+      treeOf('a'),
+      { field: 't', moves: [{ from, to }] },
+    ]),
   ])('should refuse a wrong %s', (_name, tree, change) => {
     expect(
       rename(tree as FormulaTree, change as Parameters<typeof rename>[1]),

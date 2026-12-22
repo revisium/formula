@@ -17,12 +17,16 @@ import { spliced, type Replacement } from '../syntax/splice';
 import { placeOf } from './reads';
 import {
   parsePath,
+  parsePlace,
   Surroundings,
   withinLimit,
   type Steps,
 } from './surroundings';
 
-/** A place of the schema, such as `items[*].price`, and the place it is at now. */
+/**
+ * A place of the schema, such as `items[*].price`, and the place it is at now. In the rows that link
+ * here it is `@referrers(orders.customer)[*].amount`; the list alone moves the table and the link.
+ */
 export interface FieldMove {
   readonly from: string;
   readonly to: string;
@@ -46,9 +50,14 @@ interface RouteStep {
 
 type Route = readonly RouteStep[];
 
+interface Place {
+  readonly origin: Origin;
+  readonly steps: Steps;
+}
+
 interface Move {
-  readonly from: Steps;
-  readonly to: Steps;
+  readonly from: Place;
+  readonly to: Place;
 }
 
 /** A path where it leads now, as it is read and as it is written. */
@@ -63,7 +72,7 @@ class MoveIndex {
   private move: Move | undefined;
 
   add(move: Move): void {
-    const last = move.from.reduce<MoveIndex>(
+    const last = move.from.steps.reduce<MoveIndex>(
       (index, step) => index.enter(keyOf(step)),
       this,
     );
@@ -71,14 +80,10 @@ class MoveIndex {
   }
 
   /** The longest `from` decides: a field moved out of a moved object goes its own way. */
-  longestFor(route: Route): Move | undefined {
-    let index = this.next.get(keyOf(route[0]?.step));
-    let found = index?.move;
-    for (let at = 1; index && at < route.length; at++) {
-      index = index.next.get(keyOf(route[at]?.step));
-      found = index?.move ?? found;
-    }
-    return found;
+  longestFor(route: Route, at = 0): Move | undefined {
+    const taken = route[at];
+    const inside = taken && this.next.get(keyOf(taken.step));
+    return inside?.longestFor(route, at + 1) ?? this.move;
   }
 
   private enter(key: string): MoveIndex {
@@ -88,14 +93,19 @@ class MoveIndex {
   }
 }
 
-function keyOf(step: PathStep | undefined): string {
-  return step?.kind === 'field' ? `.${step.name}` : '[*]';
+type Referrers = Extract<Origin, { kind: 'referrers' }>;
+
+const OWN = { kind: 'own' } as const;
+
+function keyOf(step: PathStep): string {
+  return step.kind === 'field' ? `.${step.name}` : '[*]';
 }
 
 /** Rewrites the reads of moved places in the text of a formula, and nothing else in it. */
 export class Renaming {
   readonly failures: Failure[] = [];
-  private readonly moves = new MoveIndex();
+  /** By the text of the origin: the row, and each list of the rows that link here. */
+  private readonly moves = new Map<string, MoveIndex>();
   private readonly known = new Map<Path, MovedPath>();
   private readonly before: Surroundings;
   private readonly after: Surroundings;
@@ -113,7 +123,8 @@ export class Renaming {
       );
     }
     this.addMoves(moves);
-    const place = this.placeAt(field);
+    this.spendOnText(field);
+    const place = placeOf(parsePath(field, budget.limits));
     this.container = this.moved(routeAround(place));
     const placeNow = this.container.map(({ step }) => step);
     this.before = new Surroundings(place);
@@ -127,14 +138,33 @@ export class Renaming {
     }
     for (const move of moves) {
       const { from, to } = isPlainObject(move) ? move : {};
-      this.moves.add({ from: this.placeAt(from), to: this.placeAt(to) });
+      this.addMove({ from: this.placeAt(from), to: this.placeAt(to) });
     }
   }
 
-  private placeAt(text: unknown): Steps {
+  private addMove(move: Move): void {
+    const { from, to } = move;
+    const isSorted = 'sort' in from.origin || 'sort' in to.origin;
+    if (from.origin.kind !== to.origin.kind || isSorted) {
+      throw invalidInput(
+        'A move must stay in the row, or in the rows that link here, without an order',
+      );
+    }
+    const text = originText(from.origin);
+    const index = this.moves.get(text) ?? new MoveIndex();
+    this.moves.set(text, index);
+    index.add(move);
+  }
+
+  private placeAt(text: unknown): Place {
+    this.spendOnText(text);
+    const { origin, steps } = parsePlace(text, this.budget.limits);
+    return { origin, steps: placeOf(steps) };
+  }
+
+  private spendOnText(text: unknown): void {
     const { length } = typeof text === 'string' ? text : '';
     this.budget.spend(SLOW_OPERATION + length);
-    return placeOf(parsePath(text, this.budget.limits));
   }
 
   rewrite(root: Node): string {
@@ -208,11 +238,12 @@ export class Renaming {
     const { origin, steps } = path;
     const written = steps.map((step) => this.writtenStep(step));
     const asWritten = textOfSteps(written);
-    const start = this.startOf(origin);
-    if (start) {
-      const route = this.moved([...start, ...written]);
-      const [newOrigin, taken] = this.startIn(route, origin);
-      const rest = route.slice(taken);
+    const now =
+      origin.kind === 'referrers'
+        ? this.movedReferrers(origin, written)
+        : this.movedInRow(origin, written);
+    if (now) {
+      const [newOrigin, rest] = now;
       const text = originText(newOrigin) + textOfSteps(rest);
       if (text !== originText(origin) + asWritten) {
         return {
@@ -231,6 +262,39 @@ export class Renaming {
     };
   }
 
+  private movedInRow(
+    origin: Origin,
+    written: Route,
+  ): [Origin, Route] | undefined {
+    const start = this.startOf(origin);
+    if (!start) {
+      return undefined;
+    }
+    const route = this.moved([...start, ...written]);
+    const [newOrigin, taken] = this.startIn(route, origin);
+    return [newOrigin, route.slice(taken)];
+  }
+
+  private movedReferrers(origin: Referrers, written: Route): [Origin, Route] {
+    const { sort, ...list } = origin;
+    const [newList, route] = this.movedFrom(list, written);
+    if (sort === undefined) {
+      return [newList, route];
+    }
+    const [sorted, [, field, ...deeper]] = this.movedFrom(list, [
+      { step: { kind: 'each' } },
+      { step: { kind: 'field', name: sort } },
+    ]);
+    const isSortedByField =
+      originText(sorted) === originText(newList) &&
+      field?.step.kind === 'field' &&
+      deeper.length === 0;
+    if (!isSortedByField) {
+      throw new Failure('unreachable');
+    }
+    return [{ ...newList, sort: field.step.name }, route];
+  }
+
   private startOf(origin: Origin): Route | undefined {
     if (origin.kind === 'position') {
       const enclosing = this.before.enclosing(origin);
@@ -241,11 +305,19 @@ export class Renaming {
   }
 
   private moved(route: Route): Route {
-    const move = this.moves.longestFor(route);
+    return this.movedFrom(OWN, route)[1];
+  }
+
+  private movedFrom<From extends Origin>(
+    origin: From,
+    route: Route,
+  ): [From, Route] {
+    const move = this.moves.get(originText(origin))?.longestFor(route);
     if (!move) {
-      return route;
+      return [origin, route];
     }
-    const { from, to } = move;
+    const from = move.from.steps;
+    const to = move.to.steps;
     const brackets = route
       .slice(0, from.length)
       .filter(({ step }) => step.kind !== 'field')
@@ -259,7 +331,7 @@ export class Renaming {
     ) {
       throw new Failure('unreachable');
     }
-    return [...head, ...route.slice(from.length)];
+    return [move.to.origin as From, [...head, ...route.slice(from.length)]];
   }
 
   /** The place to start from now, and how many steps lead to it. */

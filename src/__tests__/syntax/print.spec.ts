@@ -48,6 +48,7 @@ describe('print', () => {
     ['@outer . @outer . @prev . x', '@outer.@outer.@prev.x'],
     ['@outer . @key', '@outer.@key'],
     ['@referrers( a . b [ * ] . `c d` )[*]', '@referrers(a.b[*].`c d`)[*]'],
+    ['@referrers( a . b ,`c d` )[*]', '@referrers(a.b, `c d`)[*]'],
     [`'say "hi"'`, String.raw`"say \"hi\""`],
     [`"it's"`, `"it's"`],
     [String.raw`"\u{1}\u{41}\n\t\r\\"`, String.raw`"\u{1}A\n\t\r\\"`],
