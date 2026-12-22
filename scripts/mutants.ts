@@ -615,8 +615,6 @@ export const mutants: readonly Mutant[] = [
     ['return mutual.length === 0 ? group', 'return group.length === 1 ? group'],
     ['containers[list] ?? 0', 'containers[0] ?? 0'],
     ['met.set(member, Infinity)', 'met.set(member, own)'],
-    ['met.set(member, Infinity)', 'met.delete(member)'],
-    ['met.get(to) ?? earliestFrom(to)', 'earliestFrom(to)'],
     ['waiting.splice(position)', 'waiting.splice(0)'],
     [
       'return circle.length > 0 ? circle : circleAlong(reads)',

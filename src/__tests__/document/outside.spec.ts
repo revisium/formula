@@ -592,6 +592,17 @@ describe('a host that cannot answer', () => {
       },
       'invalid-input',
     ],
+    [
+      'throws what cannot be looked at',
+      () => {
+        throw new Proxy(new Error('secret'), {
+          getPrototypeOf: () => {
+            throw new Error('secret');
+          },
+        });
+      },
+      'invalid-input',
+    ],
     ['gives no answer', () => undefined, 'invalid-input'],
     ['is no function', 5, 'invalid-input'],
     ['gives a text', () => 'c1', 'data-mismatch'],

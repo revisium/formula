@@ -696,6 +696,17 @@ describe('formulas that are refused', () => {
 
     expect(problemsIn(fields as Fields, sources)).toHaveLength(100);
   });
+
+  it('should not be read any more after a hundred problems', () => {
+    let read = 0;
+    const names = Array.from({ length: 200 }, (_, index) => `f${index}`);
+    compileRow(new Map(names.map((name) => [name, 'x'])), (place) => {
+      read++;
+      return fieldTypes({ [place]: 'number' }, place);
+    });
+
+    expect(read).toBe(100);
+  });
 });
 
 describe('arguments of any kind', () => {
@@ -943,13 +954,20 @@ describe('the time of a row', () => {
   /** One that is read further than it should be fails at once: a test never hangs. */
   function endless(most: number): unknown[] {
     let read = 0;
+    const count = () => {
+      read++;
+      if (read > most) {
+        throw new Error('Read too far');
+      }
+    };
     return new Proxy(new Array<unknown>(4e9), {
       get: (list, key) => {
-        read++;
-        if (read > most) {
-          throw new Error('Read too far');
-        }
+        count();
         return Reflect.get(list, key) as unknown;
+      },
+      has: (list, key) => {
+        count();
+        return Reflect.has(list, key);
       },
     });
   }
