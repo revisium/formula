@@ -27,7 +27,20 @@ function escapeDoubleQuoted(value: string): string {
   return result;
 }
 
+function serializePower(node: ASTNode & { type: 'BinaryOp' }): string {
+  const exponent = serializeNode(node.right);
+  const isBare =
+    node.right.type === 'BinaryOp'
+      ? node.right.op === '^'
+      : node.right.type !== 'TernaryOp';
+  const right = isBare ? exponent : `(${exponent})`;
+  return `${serializePostfixObject(node.left)} ^ ${right}`;
+}
+
 function serializeBinaryOp(node: ASTNode & { type: 'BinaryOp' }): string {
+  if (node.op === '^') {
+    return serializePower(node);
+  }
   const prec = BINARY_PRECEDENCE.get(node.op) ?? 0;
 
   const wrapLeft = (child: ASTNode): string => {

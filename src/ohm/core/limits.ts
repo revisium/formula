@@ -1,10 +1,12 @@
+import { TOO_DEEP_MESSAGE } from '../../syntax';
+
 export const MAX_EXPRESSION_LENGTH = 10000;
 
 // The passes over the tree recurse. A fixed bound keeps the verdict on a formula
 // independent of how much stack the caller happens to have left.
 export const MAX_TREE_DEPTH = 2000;
 
-export const TOO_DEEP_MESSAGE = 'Expression is too deeply nested';
+export { TOO_DEEP_MESSAGE };
 
 function findLengthError(expression: string): string | null {
   if (expression.length <= MAX_EXPRESSION_LENGTH) {

@@ -26,6 +26,7 @@ export interface SyntaxComparison {
   accepted: number;
   rejected: number;
   dictionaryExtension: number;
+  powerExtension: number;
   readonly disagreements: {
     readonly expression: string;
     readonly actual: Verdict;
@@ -34,8 +35,8 @@ export interface SyntaxComparison {
   readonly acceptedNodeKinds: Set<string>;
 }
 
-// The only text the new parser accepts beyond the reference grammar. Written as
-// `[*]` instead, it must be accepted by both with the same meaning.
+// The new parser accepts two forms beyond the reference grammar. Written as `[*]`
+// instead, `{*}` must be accepted by both with the same meaning.
 const DICTIONARY_VALUES = /\{([\0- ]*\*[\0- ]*)\}/g;
 
 function analyzeWithReference(expression: string): Verdict {
@@ -95,6 +96,36 @@ function isDictionaryExtension(expression: string, actual: Verdict): boolean {
   );
 }
 
+const STRINGS_AND_POWERS = /"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|\^/g;
+
+function withProducts(expression: string): string {
+  return expression.replaceAll(STRINGS_AND_POWERS, (token) =>
+    token === '^' ? '*' : token,
+  );
+}
+
+/** `^` takes the operands `*` takes, so either operator makes the text a formula. */
+function isWronglyRejectedPower(expression: string): boolean {
+  const asProduct = withProducts(expression);
+  return asProduct !== expression && analyze(asProduct) !== REJECTED;
+}
+
+function isPowerExtension(expression: string, actual: Verdict): boolean {
+  if (
+    actual === REJECTED ||
+    !nodeKindsOf(actual.ast, new Set()).has('BinaryOp ^')
+  ) {
+    return false;
+  }
+  const asProduct = withProducts(expression);
+  const withProduct = analyze(asProduct);
+  return (
+    withProduct !== REJECTED &&
+    (isDeepStrictEqual(withProduct, analyzeWithReference(asProduct)) ||
+      isDictionaryExtension(asProduct, withProduct))
+  );
+}
+
 export function compareSyntaxWithReference(
   expressions: Iterable<string>,
 ): SyntaxComparison {
@@ -102,6 +133,7 @@ export function compareSyntaxWithReference(
     accepted: 0,
     rejected: 0,
     dictionaryExtension: 0,
+    powerExtension: 0,
     disagreements: [],
     acceptedNodeKinds: new Set(),
   };
@@ -109,7 +141,9 @@ export function compareSyntaxWithReference(
     const expression = text.trim();
     const expected = analyzeWithReference(expression);
     const actual = analyze(expression);
-    if (isDeepStrictEqual(actual, expected)) {
+    const isWronglyRejected =
+      actual === REJECTED && isWronglyRejectedPower(expression);
+    if (isDeepStrictEqual(actual, expected) && !isWronglyRejected) {
       if (expected === REJECTED) {
         comparison.rejected++;
       } else {
@@ -121,6 +155,8 @@ export function compareSyntaxWithReference(
       isDictionaryExtension(expression, actual)
     ) {
       comparison.dictionaryExtension++;
+    } else if (expected === REJECTED && isPowerExtension(expression, actual)) {
+      comparison.powerExtension++;
     } else {
       comparison.disagreements.push({ expression, actual, expected });
     }

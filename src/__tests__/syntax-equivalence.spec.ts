@@ -9,6 +9,7 @@ import {
   probeExpressions,
   specificationExpressions,
   testFileStrings,
+  withPowers,
 } from './support/syntax-corpus';
 
 const GENERATED = 50_000;
@@ -51,10 +52,12 @@ const NODE_KINDS = [
 ];
 
 function report(source: string, comparison: SyntaxComparison): void {
-  const { accepted, rejected, dictionaryExtension, disagreements } = comparison;
+  const { accepted, rejected, dictionaryExtension, powerExtension } =
+    comparison;
   console.log(
     `${source}: accepted ${accepted}, rejected ${rejected}, ` +
-      `{*} ${dictionaryExtension}, disagreements ${disagreements.length}`,
+      `{*} ${dictionaryExtension}, ^ ${powerExtension}, ` +
+      `disagreements ${comparison.disagreements.length}`,
   );
 }
 
@@ -82,6 +85,20 @@ describe('the parser agrees with the reference Ohm grammar', () => {
       expect(comparison.disagreements).toEqual([]);
       expect(comparison.accepted).toBeGreaterThan(GENERATED / 2);
       expect(comparison.acceptedNodeKinds).toEqual(new Set(NODE_KINDS));
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'on formulas where some products are powers',
+    () => {
+      const comparison = compareSyntaxWithReference(
+        withPowers(generateExpressions(4, 20_000)),
+      );
+      report('powers', comparison);
+
+      expect(comparison.disagreements).toEqual([]);
+      expect(comparison.powerExtension).toBeGreaterThan(5_000);
     },
     TIMEOUT,
   );

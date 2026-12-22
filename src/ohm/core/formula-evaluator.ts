@@ -173,6 +173,9 @@ function compileBinaryOp(node: BinaryOp): FormulaEvaluator {
     case '%':
       return (context) =>
         (left(context) as number) % (right(context) as number);
+    case '^':
+      return (context) =>
+        (left(context) as number) ** (right(context) as number);
     default:
       throw new Error(`Unsupported binary operator: ${node.op}`);
   }

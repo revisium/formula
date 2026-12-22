@@ -12,4 +12,5 @@ export const BINARY_PRECEDENCE: ReadonlyMap<string, number> = new Map([
   ['*', 6],
   ['/', 6],
   ['%', 6],
+  ['^', 7],
 ]);

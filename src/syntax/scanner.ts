@@ -22,6 +22,11 @@ export class Scanner {
     return this.offset;
   }
 
+  /** Where the last taken token ended, before the spaces after it. */
+  get lastTokenEnd(): number {
+    return this.tokenEnd;
+  }
+
   get atEnd(): boolean {
     return this.offset >= this.source.length;
   }

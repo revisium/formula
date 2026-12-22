@@ -260,8 +260,20 @@ export function* generateExpressions(
   }
 }
 
+const STRINGS_AND_OPERATORS =
+  /"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|[[{][\0- ]*\*|\*|%/g;
+
+/** The same formulas with the products and remainders outside strings as powers. */
+export function* withPowers(expressions: Iterable<string>): Generator<string> {
+  for (const expression of expressions) {
+    yield expression.replaceAll(STRINGS_AND_OPERATORS, (token) =>
+      token === '*' || token === '%' ? '^' : token,
+    );
+  }
+}
+
 const INSERTED = [
-  ...' \t\n\0"\'\\.,:?()[]{}*/%+-!=<>&|@#_019aZя',
+  ...' \t\n\0"\'\\.,:?()[]{}*/%^+-!=<>&|@#_019aZя',
   '\u00a0',
   '\u0301',
   '٣',

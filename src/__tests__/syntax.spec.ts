@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { ASTNode } from '../ohm';
 import {
   evaluate,
+  inferFormulaType,
   parseFormula,
   serializeAst,
   replaceDependencies,
@@ -106,6 +107,106 @@ describe('dictionary values', () => {
   });
 });
 
+describe('the power operator', () => {
+  it.each([
+    ['-2 ^ 2', '-(2 ^ 2)'],
+    ['2 ^ 3 ^ 2', '2 ^ (3 ^ 2)'],
+    ['2 ^ -3 ^ 2', '2 ^ (-(3 ^ 2))'],
+    ['!-2 ^ -!3', '!(-(2 ^ (-(!3))))'],
+    ['2 * 3 ^ 2 * 4', '(2 * (3 ^ 2)) * 4'],
+    ['a.b ^ f(c)[0] - 1', '((a.b) ^ (f(c)[0])) - 1'],
+    ['2 ^ 2 == 4', '(2 ^ 2) == 4'],
+    ['a ? 2 ^ 1 : 3 ^ 1 + 1', 'a ? (2 ^ 1) : ((3 ^ 1) + 1)'],
+  ])('should read %s as %s', (text, bracketed) => {
+    expect(parseSyntax(text).ast).toEqual(parseSyntax(bracketed).ast);
+  });
+
+  it.each([
+    '-2 ^ 2',
+    '(-2) ^ 2',
+    '2 ^ 3 ^ 2',
+    '(2 ^ 3) ^ 2',
+    '2 ^ -3',
+    '2 ^ (3 * 2)',
+    '(2 * 3) ^ 2',
+    '(a ? 1 : 2) ^ (b ? 1 : 2)',
+    '-(2 ^ 3) ^ 2',
+    '(2 ^ 3).a',
+  ])('should print %s so that it reads back the same', (text) => {
+    const { ast } = parseSyntax(text);
+
+    expect(parseSyntax(serializeAst(ast)).ast).toEqual(ast);
+  });
+
+  it('should be evaluated and typed as a number', () => {
+    expect(evaluate('-a ^ 2', { a: 3 })).toBe(-9);
+    expect(inferFormulaType('a ^ 2', {})).toBe('number');
+  });
+});
+
+describe('source spans', () => {
+  it('should cover each node as it is written', () => {
+    const text = ' ( a+ b ) * -c.d [ 0 ]  ? f( 1 ) : @prev["x"] ^ 2 ';
+    const { spans } = parseSyntax(text);
+    const written = [...spans].map(([node, { start, end }]) => [
+      node.type,
+      text.slice(start, end),
+    ]);
+
+    expect(written).toEqual([
+      ['Identifier', 'a'],
+      ['Identifier', 'b'],
+      ['BinaryOp', 'a+ b'],
+      ['Identifier', 'c'],
+      ['MemberExpression', 'c.d'],
+      ['NumberLiteral', '0'],
+      ['IndexExpression', 'c.d [ 0 ]'],
+      ['UnaryOp', '-c.d [ 0 ]'],
+      ['BinaryOp', '( a+ b ) * -c.d [ 0 ]'],
+      ['Identifier', 'f'],
+      ['NumberLiteral', '1'],
+      ['CallExpression', 'f( 1 )'],
+      ['ContextToken', '@prev'],
+      ['StringLiteral', '"x"'],
+      ['BracketedMemberExpression', '@prev["x"]'],
+      ['NumberLiteral', '2'],
+      ['BinaryOp', '@prev["x"] ^ 2'],
+      ['TernaryOp', text.trim()],
+    ]);
+  });
+});
+
+describe('caller limits', () => {
+  const limits = { nestingDepth: 3, treeNodes: 7 };
+
+  it.each([
+    '((1))',
+    '(a ? 1 : 2)',
+    'a ? b ? 1 : 2 : 3',
+    '((1)) + ((1))',
+    'a?1:b?1:2',
+  ])('should accept %s', (text) => {
+    expect(() => parseSyntax(text, limits)).not.toThrow();
+  });
+
+  it.each([
+    ['((((1))))', 'nestingDepth'],
+    ['a ? b ? c ? d ? 1 : 2 : 3 : 4 : 5', 'nestingDepth'],
+    ['a[f((b ? 1 : 2))]', 'nestingDepth'],
+    ['1+1+1+1+1', 'treeNodes'],
+  ])('should refuse %s by %s', (text, limit) => {
+    const refusal = () => {
+      try {
+        return parseSyntax(text, limits);
+      } catch (error) {
+        return error;
+      }
+    };
+
+    expect(refusal()).toMatchObject({ limit });
+  });
+});
+
 describe('bracket nesting', () => {
   const nestings: [string, (depth: number) => string][] = [
     ['parentheses', (n) => `${'('.repeat(n)}1${')'.repeat(n)}`],
@@ -136,10 +237,22 @@ describe('bracket nesting', () => {
 });
 
 describe('flat chains', () => {
-  it.each([...BINARY_PRECEDENCE.keys()])('should parse a long %s', (op) => {
+  const leftAssociative = [...BINARY_PRECEDENCE.keys()].filter(
+    (op) => op !== '^',
+  );
+
+  it.each(leftAssociative)('should parse a long %s', (op) => {
     const { ast } = parseSyntax(Array(CHAIN_LENGTH).fill('1').join(op));
 
     expect(countAlong(ast, (node) => 'left' in node && node.left)).toBe(
+      CHAIN_LENGTH - 1,
+    );
+  });
+
+  it('should parse a long ^ to the right', () => {
+    const { ast } = parseSyntax(Array(CHAIN_LENGTH).fill('1').join('^'));
+
+    expect(countAlong(ast, (node) => 'right' in node && node.right)).toBe(
       CHAIN_LENGTH - 1,
     );
   });

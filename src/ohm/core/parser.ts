@@ -100,7 +100,7 @@ export interface FieldTypes {
   [fieldName: string]: 'number' | 'string' | 'boolean' | 'object' | 'array';
 }
 
-const ARITHMETIC_OPS = new Set(['+', '-', '*', '/', '%']);
+const ARITHMETIC_OPS = new Set(['+', '-', '*', '/', '%', '^']);
 const COMPARISON_OPS = new Set(['<', '>', '<=', '>=', '==', '!=']);
 const LOGICAL_OPS = new Set(['&&', '||', '!']);
 const NUMERIC_FUNCTIONS = new Set([
