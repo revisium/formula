@@ -236,7 +236,7 @@ For the caller to bound and to know:
   looks the same. An editor may warn of names in backticks with mixed alphabets.
 - A type or value source of your own is trusted. A type of the kind `object`, `list` or `dictionary` has
   to have `field` or `item`: without them a formula could give the object itself as its value.
-- With almost no call stack left, any call may throw the `RangeError` of the runtime. `print` throws for a
+- With almost no call stack left, any call may throw an error of the runtime, such as `RangeError`. `print` throws for a
   tree that did not come from `parse` or `rename`.
 
 ## The same result everywhere
