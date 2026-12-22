@@ -8,27 +8,28 @@ import {
   type ProblemReason,
 } from './failure';
 import { FormulaCache } from './formula-cache';
-import { FormulaTree, parseTree } from './formula-tree';
+import { parseTree, type FormulaTree } from './formula-tree';
 import { jsonValues, type JsonContext } from './json-values';
 import { Budget, limitsOf, type LimitOptions } from './limits';
 import { Evaluation, type Evaluator } from './program';
+import {
+  refusalOf,
+  refusalOfAll,
+  requireTree,
+  sourceOf,
+  type Refusal,
+} from './refusal';
 import type { ScalarKind, TypeSource, ValueSource } from './types';
 
 export type FormulaValue = number | string | boolean | null;
 
 export type ParseOutcome =
   | { readonly ok: true; readonly tree: FormulaTree }
-  | {
-      readonly ok: false;
-      readonly problems: readonly Problem<ProblemReason>[];
-    };
+  | Refusal;
 
 export type CheckOutcome =
   | { readonly ok: true; readonly typed: TypedFormula }
-  | {
-      readonly ok: false;
-      readonly problems: readonly Problem<ProblemReason>[];
-    };
+  | Refusal;
 
 export type EvaluateOutcome<Reason = FailureReason> =
   | { readonly ok: true; readonly value: FormulaValue }
@@ -73,7 +74,7 @@ export function parse(source: string, options?: LimitOptions): ParseOutcome {
   try {
     return { ok: true, tree: parseTree(source, limitsOf(options)) };
   } catch (thrown) {
-    return { ok: false, problems: [describe(thrown, source)] };
+    return refusalOf(thrown, source);
   }
 }
 
@@ -84,19 +85,14 @@ export function check(
   options?: LimitOptions,
 ): CheckOutcome {
   try {
-    if (!FormulaTree.isTree(tree)) {
-      throw new Failure('invalid-input', 'The tree must come from `parse`');
-    }
+    requireTree(tree);
     const checker = new Checker(tree, types, new Budget(limitsOf(options)));
     const checked = checker.check();
     return checked
       ? { ok: true, typed: new TypedFormula(tree, checked) }
-      : {
-          ok: false,
-          problems: checker.problems.map((each) => each.describe(tree.source)),
-        };
+      : refusalOfAll(checker.problems, tree.source);
   } catch (thrown) {
-    return { ok: false, problems: [describe(thrown, sourceOf(tree))] };
+    return refusalOf(thrown, sourceOf(tree));
   }
 }
 
@@ -148,8 +144,4 @@ function describe<Reason = ProblemReason>(
 ): Problem<Reason> {
   const text = typeof source === 'string' ? source : '';
   return failureOf(thrown).describe(text);
-}
-
-function sourceOf(tree: unknown): string {
-  return FormulaTree.isTree(tree) ? tree.source : '';
 }

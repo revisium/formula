@@ -1,15 +1,8 @@
+import { unquoted } from './names';
 import { FormulaSyntaxError } from './syntax-error';
+import { STRING } from './tokens';
 
 const LAST_SPACE_CODE = 0x20;
-
-export const NUMBER = /\d+(?:\.\d+)?/y;
-export const WORD = /[\p{L}_][\p{L}\d_]*/uy;
-export const TO_ROOT = /\/(?=[\p{L}\d_[])/uy;
-export const TO_PARENTS = /(?:\.\.\/)+(?=[\p{L}\d_[])/uy;
-export const PATH_NAME = /[\p{L}\d_]+/uy;
-export const CONTEXT_TOKEN = /[@#](?:parent\.)*(?:root\.)?[\p{L}\d_]+/uy;
-
-const STRING = /"[^"\\]*(?:\\[^][^"\\]*)*"|'[^'\\]*(?:\\[^][^'\\]*)*'/y;
 
 export class Scanner {
   private offset = 0;
@@ -63,7 +56,7 @@ export class Scanner {
     if (literal === null) {
       throw new FormulaSyntaxError(`Missing closing \`${quote}\``, this.offset);
     }
-    return literal.slice(1, -1).replaceAll(/\\(.)/g, '$1');
+    return unquoted(literal);
   }
 
   expect(symbol: string): void {

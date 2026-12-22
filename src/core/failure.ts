@@ -8,6 +8,7 @@ export type ProblemReason =
   | 'type-mismatch'
   | 'not-scalar'
   | 'mixed-collections'
+  | 'unreachable'
   | 'non-finite'
   | 'invalid-value'
   | 'limit'

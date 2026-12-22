@@ -1,4 +1,10 @@
 export {
+  compile,
+  type CompiledFormula,
+  type CompileOptions,
+  type CompileOutcome,
+} from './compile';
+export {
   check,
   evaluate,
   parse,
@@ -12,9 +18,19 @@ export {
   type TypedFormula,
 } from './formula';
 export type { FormulaTree } from './formula-tree';
+export {
+  dependencies,
+  type DependenciesOutcome,
+  type Read,
+  type ReadOrigin,
+} from './dependencies';
+export { print } from './print';
+export { rename, type FieldMove, type SchemaChange } from './rename';
+export { matchesPath, pathText, type PathStep } from './path';
+export { power } from './math/power';
+export { decimalLog, naturalExp, naturalLog } from './math/exponentials';
 export type { FailureReason, Problem, ProblemReason } from './failure';
 export { formulaFunctions } from './functions';
-export { binaryOperators, unaryOperators } from './operators';
 export type { Operation, Parameter, Signature } from './signature';
 export { fieldTypes, type FieldDescription } from './field-types';
 export { jsonValues, type ArrayLevel, type JsonContext } from './json-values';

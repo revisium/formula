@@ -1,19 +1,26 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   check,
+  dependencies,
   evaluate,
   fieldTypes,
   jsonValues,
   parse,
+  print,
+  rename,
   run,
   type FieldDescription,
+  type FormulaTree,
   type JsonContext,
   type ScalarKind,
 } from '../../core';
+import { childrenFirst, childrenOf } from '../../core/tree-walk';
+import type { ASTNode } from '../../syntax';
 import { pickFrom, randomInteger, type Random } from './random';
 import { FIELD_NAMES } from './syntax-corpus';
 
-type Fields = Readonly<Record<string, FieldDescription>>;
-type Data = Record<string, unknown>;
+export type Fields = Readonly<Record<string, FieldDescription>>;
+export type Data = Record<string, unknown>;
 
 /** A formula with everything it needs: the fields, a row, and its place in the row. */
 export interface FuzzSubject {
@@ -117,7 +124,7 @@ function randomObject(random: Random, fields: Fields): Data {
   );
 }
 
-function isList(
+export function isList(
   description: FieldDescription,
 ): description is readonly [FieldDescription] {
   return Array.isArray(description);
@@ -199,7 +206,7 @@ export function randomSubject(random: Random): FuzzSubject {
   return { fields, context: { rootData }, reads, lists };
 }
 
-function positionIn(
+export function positionIn(
   rootData: Data,
   name: string,
   list: readonly unknown[],
@@ -399,6 +406,57 @@ function assert(condition: boolean, what: string, details: unknown): void {
   }
 }
 
+/** What the tools that only look at the tree must keep for any formula. */
+function examineTree(tree: FormulaTree, path: string | undefined): void {
+  const { source } = tree;
+  const limits = { sourceLength: 1_000_000, treeNodes: 100_000 };
+  const printed = print(tree);
+  const again = parse(printed, { limits });
+  const isSame =
+    again.ok && isDeepStrictEqual(nodesOf(again.tree), nodesOf(tree));
+  assert(isSame, 'print gives another formula', { source, printed });
+
+  const found = dependencies(tree, path);
+  assert(found.ok, 'dependencies refuses a tree', source);
+  const moves = (found.ok ? found.reads : []).flatMap(({ field }) =>
+    field === undefined || path?.startsWith(field)
+      ? []
+      : [{ from: field, to: `${field}["it's"]` }],
+  );
+  const field = path === undefined ? 'total' : `${path}.total`;
+  moves.push({ from: field, to: field });
+  const there = rename(tree, { field, moves }, { limits });
+  const places = moves.map(({ from, to }) => ({ from: to, to: from }));
+  const back = there.ok
+    ? rename(there.tree, { field, moves: places }, { limits })
+    : there;
+  const isBack =
+    back.ok && isDeepStrictEqual(shapeOf(back.tree), shapeOf(tree));
+  assert(isBack, 'rename does not lead back', {
+    source,
+    moves,
+    there: there.ok ? there.tree.source : there,
+    back: back.ok ? back.tree.source : back,
+  });
+}
+
+/** The whole tree as a flat list: a long chain is too deep to be compared as it is. */
+function nodesOf({ root }: FormulaTree): unknown[] {
+  return childrenFirst(root).map((node) => {
+    const children = childrenOf(node);
+    const own = Object.entries(node).filter(
+      ([, part]) => !children.includes(part as ASTNode) && !Array.isArray(part),
+    );
+    return [own, children.length];
+  });
+}
+
+/** Everything read, whatever the names are quoted with. */
+function shapeOf(tree: FormulaTree): unknown {
+  const found = dependencies(tree);
+  return found.ok && found.reads.map(({ origin, steps }) => [origin, steps]);
+}
+
 /** Puts one formula through the whole core and asserts what must always hold. */
 export function examine(
   source: string,
@@ -413,6 +471,7 @@ export function examine(
     assert(!untyped.ok, 'run accepts what parse refuses', source);
     return 'syntax';
   }
+  examineTree(parsed.tree, path);
   const checked = check(parsed.tree, fieldTypes(fields, path));
   if (!checked.ok) {
     return 'problem';

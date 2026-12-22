@@ -1,25 +1,26 @@
 import type { ASTNode } from './ast';
 import { BINARY_PRECEDENCE } from './binary-precedence';
-import {
-  CONTEXT_TOKEN,
-  NUMBER,
-  PATH_NAME,
-  Scanner,
-  TO_PARENTS,
-  TO_ROOT,
-  WORD,
-} from './scanner';
+import { KEYWORDS } from './names';
+import { Scanner } from './scanner';
 import {
   FormulaSizeError,
   FormulaSyntaxError,
   TOO_DEEP_MESSAGE,
   type SyntaxLimits,
 } from './syntax-error';
+import {
+  CONTEXT_TOKEN,
+  NUMBER,
+  PATH_NAME,
+  TO_PARENTS,
+  TO_ROOT,
+  WORD,
+} from './tokens';
 
 /** Brackets are parsed by recursion, so their nesting is bounded for any caller. */
 export const MAX_BRACKET_NESTING = 200;
 
-const KEYWORDS: ReadonlyMap<string, ASTNode> = new Map<string, ASTNode>([
+const LITERALS: ReadonlyMap<string, ASTNode> = new Map<string, ASTNode>([
   ['true', { type: 'BooleanLiteral', value: true }],
   ['false', { type: 'BooleanLiteral', value: false }],
   ['null', { type: 'NullLiteral' }],
@@ -307,10 +308,10 @@ class Parser {
     if (name === null) {
       return null;
     }
-    const keyword = KEYWORDS.get(name);
+    const literal = LITERALS.get(name);
     return this.node(
       start,
-      keyword ? { ...keyword } : { type: 'Identifier', name },
+      literal ? { ...literal } : { type: 'Identifier', name },
     );
   }
 

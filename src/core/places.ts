@@ -1,5 +1,5 @@
 import type { ASTNode } from '../syntax';
-import { Failure } from './failure';
+import { parseCurrentPath } from './path';
 import type { ContextTokenName, Place } from './types';
 
 const CONTEXT_TOKEN = /^([#@])((?:parent\.)*)(root\.)?([a-z]+)$/;
@@ -52,6 +52,16 @@ function contextPlaceOf(text: string): Place | undefined {
   };
 }
 
+/** The token that `placeOf` reads as that place. */
+export function contextToken(
+  token: ContextTokenName,
+  level: number | 'root',
+): ASTNode {
+  const sigil = TOKENS['@']?.includes(token) ? '@' : '#';
+  const prefix = level === 'root' ? 'root.' : 'parent.'.repeat(level);
+  return { type: 'ContextToken', name: sigil + prefix + token };
+}
+
 /** One step down from a container: a value in the data, or a type in its description. */
 export interface Descent<Container> {
   readonly field: (container: Container, name: string) => Container | undefined;
@@ -70,8 +80,6 @@ export interface Surroundings<Container> {
   readonly items: readonly (Container | undefined)[];
 }
 
-const LEVEL = /^([^[\]]+)((?:\[(?:\d+|\*)\])*)$/;
-
 export function surroundingsOf<Container>(
   root: Container,
   currentPath: string | undefined,
@@ -81,21 +89,16 @@ export function surroundingsOf<Container>(
   const items: (Container | undefined)[] = [];
   let container: Container | undefined = root;
 
-  for (const level of currentPath ? currentPath.split('.') : []) {
-    const [, name, indexes = ''] = LEVEL.exec(level) ?? [];
-    if (name === undefined) {
-      throw new Failure(
-        'invalid-input',
-        'The current path must look like `orders[0].items[1]`',
-      );
-    }
-    container = descend(container, (parent) => field(parent, name));
-    for (const [index] of indexes.matchAll(/\d+|\*/g)) {
-      const position = index === '*' ? index : Number(index);
-      container = descend(container, (list) => item(list, position));
+  for (const step of parseCurrentPath(currentPath)) {
+    if (step.kind === 'field') {
+      container = descend(container, (parent) => field(parent, step.name));
+      levels.push(container);
+    } else {
+      const index = step.kind === 'index' ? step.index : null;
+      container = descend(container, (list) => item(list, index ?? '*'));
       items.push(container);
+      levels[levels.length - 1] = container;
     }
-    levels.push(container);
   }
   return { levels, items };
 }
