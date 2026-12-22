@@ -1,4 +1,4 @@
-import { SLOW_OPERATION, type Budget } from '../syntax';
+import { frozen, SLOW_OPERATION, type Budget } from '../syntax';
 import {
   contains,
   endsWith,
@@ -313,11 +313,16 @@ const forms: readonly Form[] = [
 const nameOf = ({ text }: Form) => text.slice(0, text.indexOf('('));
 
 /** Every function by its name, with the ways to call it. */
-export const formulaFunctions: ReadonlyMap<string, readonly Form[]> = new Map(
+export const functionTable: ReadonlyMap<string, readonly Form[]> = new Map(
   forms.map((each) => {
     const name = nameOf(each);
-    return [name, forms.filter((other) => nameOf(other) === name)];
+    return [name, frozen(forms.filter((other) => nameOf(other) === name))];
   }),
+);
+
+/** The table for hosts: whatever becomes of this copy, formulas keep their functions. */
+export const formulaFunctions: ReadonlyMap<string, readonly Form[]> = new Map(
+  functionTable,
 );
 
 export const conjunction = decidedBy(false);

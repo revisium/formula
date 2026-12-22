@@ -16,8 +16,10 @@ const fields: Readonly<Record<string, FieldDescription>> = {
   note: 'text?',
   tags: ['text'],
   flags: ['boolean'],
+  numbers: ['integer'],
   items: [{ price: 'number', index: 'integer' }],
   orders: [{ items: [{ price: 'number' }] }],
+  lists: [['integer']],
   titles: { '[*]': 'text' },
   products: { '[*]': { price: 'number' } },
   owner: { name: 'text' },
@@ -31,6 +33,7 @@ const row = {
   note: null,
   tags: ['a', 'b'],
   flags: [true, false, true],
+  numbers: [4, 5, 6],
   items: [{ price: 1 }, { price: 2 }],
   orders: [],
   titles: { en: 'Hi' },
@@ -115,9 +118,6 @@ const SLIPS: readonly Slip[] = [
   ['ifnull(note, "-")', 'coalesce(note, "-")', '-'],
   ['Upper(title)', 'upper(title)', 'LAMP'],
   ['SUM(items[*].price)', 'sum(items[*].price)', 3],
-  ['uper(title)', 'upper(title)', 'LAMP'],
-  ['upperr(title)', 'upper(title)', 'LAMP'],
-  ['uppar(title)', 'upper(title)', 'LAMP'],
   ['round(price, price)', 'round(price, floor(price))', 2.5],
   ['tags[price - 2]', 'tags[floor(price - 2)]', 'a'],
   ['-qty ^ 2', '(-qty) ^ 2', 9],
@@ -136,6 +136,69 @@ describe('a suggestion is put in the place of what is wrong', () => {
 
     expect(formula).toBe(right);
     expect(outcomeOf(formula, field)).toEqual({ ok: true, value });
+  });
+});
+
+/** A suggestion is put where it was made, whatever is around it. */
+describe('a suggestion fits what is around it', () => {
+  const wrongAndRight = {
+    number: [
+      ['pow(qty, 2)', 'qty ^ 2'],
+      ['pow(-qty, 2)', '(-qty) ^ 2'],
+      ['pow(qty + 1, 2)', '(qty + 1) ^ 2'],
+      ['last(numbers)', 'numbers[-1]'],
+      ['sign(qty - 5)', 'if(qty - 5 > 0, 1, qty - 5 < 0, -1, 0)'],
+      ['count(tags)', 'count(tags[*])'],
+      ['log(price)', 'ln(price)'],
+    ],
+    text: [
+      ['qty + "t"', '"{qty}t"'],
+      ['qty * 2 + "t" + title', '"{qty * 2}t{title}"'],
+      ['concat(title, qty)', '"{title}{qty}"'],
+      ['left(title, 1)', 'substring(title, 0, 1)'],
+    ],
+    condition: [
+      ['note == null', 'isnull(note)'],
+      ['null != note', 'not isnull(note)'],
+      ['contains(tags, "a")', 'includes(tags[*], "a")'],
+    ],
+  };
+  const around = {
+    number: [
+      ...['-#', '- #', '#^2', '2^#', '2^-#', '2*#', '#%3', '8-#', '#-1+qty'],
+      ...['round(#, 1)', '"{#}"', 'if(# > 1, 1, 2)', '-#*2', '2/#', '(#)^2'],
+      ...['# == qty', 'coalesce(numbers[floor(#)], 7)', 'sum(numbers[*] * #)'],
+    ],
+    text: [
+      ...['#', '(#)', 'length(#)', '# == "3t"', '"x{#}y"', "'{#}'"],
+      ...['if(flag, #, title)', '# < "z"', 'join(tags[*], #)'],
+    ],
+    condition: [
+      ...['not #', 'not(#)', '# and flag', 'flag or #', 'not # and flag'],
+      ...['if(#, 1, 2)', '(#) == flag', 'flag != (#)', '"{#}"'],
+    ],
+  };
+  const kinds = ['number', 'text', 'condition'] as const;
+
+  it.each(kinds)('a %s', (kind) => {
+    const outcomes = wrongAndRight[kind].flatMap(([wrong = '', right = '']) =>
+      around[kind].map((surroundings) => {
+        const put = (text: string) => surroundings.replace('#', () => text);
+        const isOperation = !surroundings.includes('(#)') && kind !== 'text';
+        const meant = put(isOperation ? `(${right})` : right);
+        const formula = corrected(put(wrong));
+        return {
+          formula,
+          given: outcomeOf(formula),
+          meant: outcomeOf(meant),
+        };
+      }),
+    );
+
+    expect(outcomes.filter(({ given }) => !('value' in given))).toEqual([]);
+    expect(outcomes.map(({ formula, given }) => [formula, given])).toEqual(
+      outcomes.map(({ formula, meant }) => [formula, meant]),
+    );
   });
 });
 
@@ -162,7 +225,14 @@ describe('a hint in words', () => {
     ['last(items)', 'here it is `a[-1]`'],
     ['sort(tags)', /^here it is nothing: `min`/],
     ['filter(tags)', /^here it is an expression with `\[\*\]`/],
-    ['uper(none)', 'the nearest name is `upper`'],
+    ['uper(none)', 'did you mean `upper`?'],
+    ['uper(title)', 'did you mean `upper`?'],
+    ['upperr(title)', 'did you mean `upper`?'],
+    ['uppar(title)', 'did you mean `upper`?'],
+    ['sin(qty, 1)', 'did you mean `min`?'],
+    ['text(price, "0.00")', `here it is ${TEMPLATE.slice(-10)}`],
+    ['last(lists[*])', 'here it is `a[-1]`'],
+    ['tags[qty - average(items[*].price)]', 'here it is `avg`'],
     ['none(1)', `there are \`${[...formulaFunctions.keys()].join('`, `')}\``],
     ['qty.x', undefined],
     ['owner', undefined],

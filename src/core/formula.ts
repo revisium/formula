@@ -152,7 +152,7 @@ function checkWithin(
 ): CompileOutcome {
   const root = rootWithin(tree, limits);
   const checker = new Checker(types, new Budget(limits));
-  const checked = checker.check(root);
+  const checked = checker.check(root, tree.source);
   if (!checked) {
     return refusalOf(tree.source, checker.problems);
   }
@@ -241,7 +241,7 @@ export function run(
     const values = jsonValues({ rootData: data, field, limits });
     evaluation = new Evaluation(values, limits);
     const checker = new Checker(dataTypes(evaluation), evaluation);
-    const checked = checker.check(root);
+    const checked = checker.check(root, source);
     if (!checked) {
       const { problems } = refusalOf(source, checker.problems);
       return { ok: false, ...(problems[0] as Problem) };

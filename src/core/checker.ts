@@ -3,18 +3,20 @@ import {
   failureOf,
   parseFormula,
   partsOf,
-  printNode,
+  printInPlace,
+  spliced,
   type Budget,
   type Call,
   type Chain,
   type Node,
   type Path,
+  type Replacement,
   type Template,
   type Unary,
 } from '../syntax';
 import { itemsAlong, type Evaluator, type Walk } from './evaluation';
 import { factsAlong } from './facts';
-import { formulaFunctions } from './functions';
+import { functionTable } from './functions';
 import { hintForUnknown, insteadOf } from './hints';
 import {
   FOLD_HINT,
@@ -34,8 +36,6 @@ import {
 
 type Operation = Template | Unary | Chain | Call;
 
-const NO_FACTS: Facts = new Set();
-
 /**
  * Types a formula and builds its evaluator in one pass from the leaves up. A part with a
  * problem is `undefined`: the problem is noted, the rest of the formula is checked still.
@@ -43,6 +43,8 @@ const NO_FACTS: Facts = new Set();
 export class Checker {
   readonly problems: Failure[] = [];
   private root: Node | undefined;
+  /** Hosts are given the facts: a set of its own keeps the next formula apart. */
+  private readonly noFacts: Facts = new Set();
 
   constructor(
     private readonly types: TypeSource,
@@ -51,38 +53,48 @@ export class Checker {
     private readonly isTrial = false,
   ) {}
 
-  check(root: Node): Checked | undefined {
+  check(root: Node, source: string): Checked | undefined {
     this.root = root;
-    const formula = this.part(root, NO_FACTS);
-    return formula && this.noting(root, NO_FACTS, () => requireSingle(formula));
-  }
-
-  private part(node: Node, facts: Facts): Checked | undefined {
-    this.budget.spend(1);
-    return this.noting(node, facts, () => this.typed(node, facts));
-  }
-
-  private noting<Result>(
-    node: Node,
-    facts: Facts,
-    attempt: () => Result,
-  ): Result | undefined {
+    const formula = this.part(root, this.noFacts);
+    if (!formula) {
+      this.withdrawUnfit(source);
+      return undefined;
+    }
     try {
-      return attempt();
+      return requireSingle(formula);
     } catch (thrown) {
-      const failure = failureOf(thrown);
-      failure.locate(node);
-      if (failure.isFatal) {
-        throw failure;
-      }
-      this.advise(failure, node, facts);
-      this.problems.push(failure);
+      this.note(thrown, root);
       return undefined;
     }
   }
 
+  private part(node: Node, facts: Facts, parent?: Node): Checked | undefined {
+    this.budget.spend(1);
+    try {
+      return this.typed(node, facts);
+    } catch (thrown) {
+      this.advise(this.note(thrown, node), node, facts, parent);
+      return undefined;
+    }
+  }
+
+  private note(thrown: unknown, node: Node): Failure {
+    const failure = failureOf(thrown);
+    failure.locate(node);
+    if (failure.isFatal) {
+      throw failure;
+    }
+    this.problems.push(failure);
+    return failure;
+  }
+
   /** Shows what may have been meant only when there is nothing wrong with it. */
-  private advise(failure: Failure, node: Node, facts: Facts): void {
+  private advise(
+    failure: Failure,
+    node: Node,
+    facts: Facts,
+    parent: Node | undefined,
+  ): void {
     const { instead } = failure;
     const meant = !this.isTrial && instead && this.tried(instead, facts);
     const isRoot = node === this.root;
@@ -90,7 +102,36 @@ export class Checker {
       return;
     }
     const note = isRoot && meant.walk ? `; ${FOLD_HINT}` : undefined;
-    failure.suggest(printNode(meant.node), node, note);
+    failure.suggest(printInPlace(meant.node, parent, node), node, note);
+  }
+
+  /** What is suggested must fit what is around it: the formula has to compile with it. */
+  private withdrawUnfit(source: string): void {
+    const suggested = this.problems.flatMap((each) => each.suggested ?? []);
+    const isComplete = suggested.length === this.problems.length;
+    if (this.isTrial || !isComplete) {
+      return;
+    }
+    const replacements = suggested
+      .map(({ text, whole: { start, end } }) => ({ text, start, end }))
+      .sort((one, other) => one.start - other.start);
+    if (!this.compiles(source, replacements)) {
+      this.problems.forEach((each) => each.withdrawSuggestion());
+    }
+  }
+
+  private compiles(
+    source: string,
+    replacements: readonly Replacement[],
+  ): boolean {
+    const whole = { start: 0, end: source.length };
+    try {
+      const { limits } = this.budget;
+      const text = spliced(source, whole, replacements, limits);
+      return this.tried(text, this.noFacts) !== undefined;
+    } catch {
+      return false;
+    }
   }
 
   private tried(text: string, facts: Facts): Checked | undefined {
@@ -127,7 +168,7 @@ export class Checker {
     const parts = partsOf(node);
     const known = factsAlong(node, facts);
     const checked = parts.map((part, index) =>
-      this.part(part, known[index] ?? facts),
+      this.part(part, known[index] ?? facts, node),
     );
     return checked.every((part) => part !== undefined) ? checked : undefined;
   }
@@ -205,7 +246,7 @@ function constant(node: Node, kind: ValueKind, value: unknown): Checked {
 
 function formOf({ name, args, start }: Call): Form {
   const span = { start, end: start + name.length };
-  const forms = formulaFunctions.get(name);
+  const forms = functionTable.get(name);
   if (!forms) {
     const hint = hintForUnknown(name);
     throw new Failure('unknown-function', undefined, { hint, span });

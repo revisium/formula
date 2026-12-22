@@ -6,10 +6,11 @@ import {
   type Chain,
   type Node,
 } from '../syntax';
-import { formulaFunctions } from './functions';
+import { functionTable } from './functions';
 import { isNullLiteral, type Checked } from './operation';
 
 const TEMPLATE = '"{a}{b}"';
+const LAST_ITEM = 'a[-1]';
 
 /** Functions of other languages: another name, or a form of the arguments `a` and `b`. */
 const FORMS: ReadonlyMap<string, string> = new Map([
@@ -19,7 +20,7 @@ const FORMS: ReadonlyMap<string, string> = new Map([
   ['text', TEMPLATE],
   ['concat', TEMPLATE],
   ['tonumber', 'number'],
-  ['last', 'a[-1]'],
+  ['last', LAST_ITEM],
   ['left', 'substring(a, 0, b)'],
   ['sign', 'if(a > 0, 1, a < 0, -1, 0)'],
   ['len', 'length'],
@@ -51,21 +52,21 @@ const NULL_TESTS: ReadonlyMap<string, string> = new Map([
 export function hintForUnknown(name: string): string {
   const form = FORMS.get(name.toLowerCase());
   const words = WORDS.get(name.toLowerCase()) ?? (form && `\`${form}\``);
-  const near = nearestTo(name);
-  if (words ?? near) {
-    return words ? `here it is ${words}` : `the nearest name is \`${near}\``;
+  if (words) {
+    return `here it is ${words}`;
   }
-  const all = [...formulaFunctions.keys()].map((each) => `\`${each}\``);
+  const near = nearestTo(name.toLowerCase());
+  if (near) {
+    return `did you mean \`${near}\`?`;
+  }
+  const all = [...functionTable.keys()].map((each) => `\`${each}\``);
   return `there are ${all.join(', ')}`;
 }
 
-function nearestTo(written: string): string | undefined {
-  const name = written.toLowerCase();
-  const known = WORDS.has(name) ? [] : [...formulaFunctions.keys()];
-  return (
-    known.find((each) => each === name) ??
-    known.find((each) => isMisspelled(name, each))
-  );
+function nearestTo(name: string): string | undefined {
+  return functionTable.has(name)
+    ? name
+    : [...functionTable.keys()].find((each) => isMisspelled(name, each));
 }
 
 /** Whether one letter is missing, extra or wrong. */
@@ -125,18 +126,23 @@ function joined(values: readonly Node[]): string {
   return templateText(parts);
 }
 
+/** Another function may be meant only by a name of `FORMS`, never by a similar spelling. */
 function callInsteadOf(
   { name, args }: Call,
   [first]: readonly Checked[],
 ): string | undefined {
-  const isKnown = formulaFunctions.has(name);
-  const other = FORMS.get(name.toLowerCase()) ?? nearestTo(name) ?? '';
-  const form = isKnown ? name : other;
+  const isKnown = functionTable.has(name);
+  const lowerCase = name.toLowerCase();
+  const form = isKnown ? name : (FORMS.get(lowerCase) ?? lowerCase);
   if (form === TEMPLATE) {
-    return joined(args);
+    const isFormat = lowerCase !== 'concat' && args.length > 1;
+    return isFormat ? undefined : joined(args);
   }
-  if (!formulaFunctions.has(form)) {
-    return filled(form, args);
+  if (!functionTable.has(form)) {
+    const isOfEachItem = form === LAST_ITEM && first?.walk;
+    return FORMS.has(lowerCase) && !isOfEachItem
+      ? filled(form, args)
+      : undefined;
   }
   if (first?.type.item && !first.walk) {
     return overItems(TWINS.get(form) ?? form, args);
@@ -150,7 +156,7 @@ function callInsteadOf(
 /** `count(tags[*])` for `count(tags)`; only an aggregate takes items. */
 function overItems(name: string, args: readonly Node[]): string | undefined {
   const [list = '', ...others] = args.map(printNode);
-  const forms = formulaFunctions.get(name) ?? [];
+  const forms = functionTable.get(name) ?? [];
   const isAggregate = forms.some((form) => form.parameterAt(0, 1).isList);
   return isAggregate ? callOf(name, [`${list}[*]`, ...others]) : undefined;
 }
