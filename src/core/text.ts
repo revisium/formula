@@ -1,15 +1,16 @@
 import { limitFailure, SLOW_OPERATION, type Budget } from '../syntax';
 import { countCharacters } from './characters';
 
-/** A search looks at a character about so many times. */
-const LOOKS = 2;
+/** A search takes for a character the time of building so many. */
+const LOOKS = 4;
 
 /**
  * Finds a pattern in time linear in the text, whatever they are (Knuth, Morris and Pratt): a
  * mismatch resumes from the longest prefix still matched.
  */
 function finderOf(budget: Budget, pattern: string) {
-  const fallbacks = [0];
+  budget.spendOnCharacters(LOOKS * pattern.length);
+  const fallbacks = new Uint32Array(pattern.length);
   const extend = (matched: number, code: number): number => {
     let length = matched;
     while (length > 0 && pattern.charCodeAt(length) !== code) {
@@ -17,9 +18,8 @@ function finderOf(budget: Budget, pattern: string) {
     }
     return pattern.charCodeAt(length) === code ? length + 1 : length;
   };
-  budget.spendOnCharacters(LOOKS * pattern.length);
   for (let i = 1; i < pattern.length; i++) {
-    fallbacks.push(extend(fallbacks[i - 1] ?? 0, pattern.charCodeAt(i)));
+    fallbacks[i] = extend(fallbacks[i - 1] ?? 0, pattern.charCodeAt(i));
   }
 
   return (text: string, from: number): number => {

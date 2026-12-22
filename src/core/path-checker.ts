@@ -3,6 +3,7 @@ import {
   limitFailure,
   originText,
   pathText,
+  shorten,
   stepText,
   type FormulaLimits,
   type Origin,
@@ -67,7 +68,8 @@ export class PathChecker {
       throw new Failure('unknown-context', NOWHERE[origin.kind]);
     }
     const convert = this.conversionTo(type, path);
-    this.start = ({ values }) => convert(values.read(origin));
+    const text = this.text;
+    this.start = (evaluation) => convert(evaluation.startOf(origin, text));
     this.type = type;
     this.isNullable = type.nullable && !facts.has(this.text);
   }
@@ -175,7 +177,7 @@ export class PathChecker {
     meant: readonly PathStep[],
   ): Failure {
     const { origin, steps } = this.path;
-    const message = `There are no ${wanted} in \`${this.text}\`, it is ${nameOfKind(this.type.kind)}`;
+    const message = `There are no ${wanted} in \`${shorten(this.text)}\`, it is ${nameOfKind(this.type.kind)}`;
     return new Failure('type-mismatch', message, {
       span: { start: this.path.start, end: step.end },
       hint: this.type.kind === 'list' ? ITEMS_HINT : undefined,

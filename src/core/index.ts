@@ -1,7 +1,6 @@
 export * from './formula';
 export {
   defaultLimits,
-  pathText,
   type ErrorReason,
   type FormulaLimits,
   type LimitOptions,

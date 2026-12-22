@@ -9,7 +9,10 @@ import {
   fieldTypes,
   formulaFunctions,
   jsonValues,
+  dependencies,
   parse,
+  pathText,
+  print,
   run,
   type CheckOptions,
   type CompileOutcome,
@@ -507,5 +510,119 @@ describe('what is exported', () => {
 
   it('should not let the limits be changed for everyone', () => {
     expect(Object.isFrozen(defaultLimits)).toBe(true);
+  });
+});
+
+describe('what is given out', () => {
+  const types = fieldTypes(
+    { a: 'integer', o: { a: 'integer', y: 'integer' } },
+    'o.y',
+  );
+  const values = jsonValues({
+    rootData: { a: 1, o: { a: 666 } },
+    field: 'o.y',
+  });
+  const isFrozenThrough = (value: unknown): boolean =>
+    typeof value !== 'object' ||
+    value === null ||
+    (Object.isFrozen(value) && Object.values(value).every(isFrozenThrough));
+  const readsOf = (tree: FormulaTree) => {
+    const found = dependencies(tree);
+    return found.ok ? found.reads : [];
+  };
+
+  it('should be frozen where it is still used', () => {
+    const formula = compiled('@row.a', types);
+    const referrers = treeOf('count(@referrers(orders.lines[*].a)[*])');
+
+    expect(formula.reads).toHaveLength(1);
+    expect(isFrozenThrough(formula.reads)).toBe(true);
+    expect(isFrozenThrough(readsOf(formula.tree))).toBe(true);
+    expect(isFrozenThrough(readsOf(referrers))).toBe(true);
+    expect(isFrozenThrough(defaultLimits)).toBe(true);
+    expect([...formulaFunctions.values()].every(isFrozenThrough)).toBe(true);
+    expect(Object.isFrozen(formula) && Object.isFrozen(formula.tree)).toBe(
+      true,
+    );
+  });
+
+  it('should not change a formula through the origin of a read', () => {
+    const formula = compiled('@row.a', types);
+    const [read] = formula.reads;
+
+    expect(Reflect.set(read?.origin ?? {}, 'kind', 'own')).toBe(false);
+    expect(formula.evaluate(values)).toEqual({ ok: true, value: 1 });
+    expect(print(formula.tree)).toBe('@row.a');
+  });
+
+  it('should not let a host change the origins it is asked for', () => {
+    const tree = treeOf('@row.a');
+    const typeOf = (origin: Origin) => {
+      Reflect.set(origin, 'kind', 'own');
+      return undefined;
+    };
+    check(tree, { typeOf });
+
+    expect(print(tree)).toBe('@row.a');
+  });
+
+  it('should not let a host tell the next formula what is known', () => {
+    const typeOf = (_origin: Origin, facts: Facts) => {
+      (facts as Set<string>).add('a');
+      return undefined;
+    };
+    compile('a', { typeOf });
+
+    expect(compiled('a', fieldTypes({ a: 'integer?' })).nullable).toBe(true);
+  });
+
+  it('should not let the function table be changed for formulas', () => {
+    const table = formulaFunctions as Map<string, unknown>;
+    const copy = [...table];
+    try {
+      table.set('upper', table.get('lower'));
+      expect(run('upper("a")', {})).toEqual({ ok: true, value: 'A' });
+      table.clear();
+      expect(run('upper("a")', {})).toEqual({ ok: true, value: 'A' });
+    } finally {
+      copy.forEach(([name, forms]) => table.set(name, forms));
+    }
+  });
+
+  it('should be new every time where it may be changed', () => {
+    const formula = compiled('1 / a', types);
+    const refused = () => compile('x', types);
+    const failing = jsonValues({ rootData: { o: { a: 0 } }, field: 'o.y' });
+    const [first, error, value] = [
+      refused(),
+      formula.evaluate(failing),
+      formula.evaluate(values),
+    ];
+    const copies = structuredClone([first, error, value]);
+    Object.assign(first, { ok: true, problems: [] });
+    Object.assign(error, { ok: true, message: '' });
+    Object.assign(value, { value: 5 });
+
+    expect([
+      refused(),
+      formula.evaluate(failing),
+      formula.evaluate(values),
+    ]).toEqual(copies);
+  });
+});
+
+describe('helpers with arguments that are none', () => {
+  it.each(HOSTILE_ARGUMENTS)('should not throw for %s', (_name, given) => {
+    const context = given as Parameters<typeof jsonValues>[0];
+    const steps = given as Parameters<typeof pathText>[0];
+
+    expect(compiled('1', noFields).evaluate(jsonValues(context)).ok).toBe(true);
+    expect(
+      compiled('a', fieldTypes({ a: 'text' })).evaluate(jsonValues(context)),
+    ).toMatchObject({ reason: 'invalid-input' });
+    expect(pathText(steps)).toBe('');
+    expect(pathText([given] as unknown as typeof steps)).toEqual(
+      expect.any(String),
+    );
   });
 });

@@ -1,4 +1,4 @@
-import type { Origin } from '../syntax';
+import type { Origin, Spend } from '../syntax';
 
 export type ScalarKind = 'integer' | 'number' | 'text' | 'boolean';
 
@@ -32,8 +32,12 @@ export interface TypeSource {
 }
 
 export interface ValueSource {
-  /** `undefined` and null both read as null; `failedRead` tells of a value that is an error. */
-  read(origin: Origin): unknown;
+  /**
+   * Asked once for each origin in an evaluation. `undefined` and null both read as null;
+   * `failedRead` tells of a value that is an error. `spend` takes the steps of work that a read
+   * needs beyond a constant time.
+   */
+  read(origin: Origin, spend?: Spend): unknown;
 }
 
 const KIND_NAMES: Readonly<Record<ValueKind, string>> = {

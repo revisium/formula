@@ -2,8 +2,13 @@ import {
   asPlainStep,
   defaultLimits,
   Failure,
+  failureOf,
+  invalidInput,
+  limitFailure,
+  originText,
   parseFormula,
   shorten,
+  type FormulaLimits,
   type Node,
   type Origin,
   type PathStep,
@@ -21,8 +26,8 @@ export class Surroundings {
   /** Which steps go into a list or a dictionary around the formula. */
   readonly containers: readonly number[];
 
-  constructor(field: string | undefined) {
-    this.field = field === undefined ? [] : parsePath(field);
+  constructor(field: string | undefined, limits: FormulaLimits) {
+    this.field = field === undefined ? [] : parsePath(field, limits);
     const isField = (index: number) => this.field[index]?.kind === 'field';
     const indexes = [...this.field.keys()];
     this.objects = indexes.filter(isField);
@@ -66,16 +71,36 @@ export class Surroundings {
   }
 }
 
+/** Finds what all the reads of one origin share, and finds it once. */
+export function oncePerOrigin<Found>(
+  find: (origin: Origin) => Found,
+): (origin: Origin) => Found {
+  const found = new Map<string, Found>();
+  return (origin) => {
+    const text = originText(origin);
+    if (!found.has(text)) {
+      found.set(text, find(origin));
+    }
+    return found.get(text) as Found;
+  };
+}
+
 /** What is wrong with a place is not shown at a fragment of the formula. */
-const NOT_IN_FORMULA = { start: 0, end: 0 };
+function outsideOfFormula(failure: Failure): Failure {
+  failure.forgetPlace();
+  return failure;
+}
 
 /** Reads a path from the row, written as in a formula of the row. */
-export function parsePath(text: unknown): Steps {
+export function parsePath(text: unknown, limits = defaultLimits): Steps {
   const path = typeof text === 'string' ? pathNodeOf(text) : undefined;
   if (path?.type !== 'Path' || path.origin.kind !== 'own') {
     const place = typeof text === 'string' ? ` \`${shorten(text)}\`` : '';
     const message = `The place${place} must be like \`orders[0].lines[*].price\`, from a field of the row`;
-    throw new Failure('invalid-input', message, { span: NOT_IN_FORMULA });
+    throw outsideOfFormula(invalidInput(message));
+  }
+  if (path.steps.length > limits.fieldSegments) {
+    throw outsideOfFormula(limitFailure('fieldSegments', limits));
   }
   return path.steps.map(asPlainStep);
 }
@@ -83,7 +108,11 @@ export function parsePath(text: unknown): Steps {
 function pathNodeOf(text: string): Node | undefined {
   try {
     return parseFormula(text, defaultLimits);
-  } catch {
+  } catch (thrown) {
+    const failure = failureOf(thrown);
+    if (failure.isFatal) {
+      throw outsideOfFormula(failure);
+    }
     return undefined;
   }
 }

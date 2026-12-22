@@ -131,6 +131,84 @@ describe('rename of random formulas', () => {
   });
 });
 
+const NEW_NAMES = [
+  ...['c', 'or_', 'flo', 'not', 'in', 'unit-price', 'x y', '}"', 'q`r', '1st'],
+  ...['z9', '_', 'sum', 'имя', '\u202e'],
+];
+
+/** The shape of a formula with the first steps from the row renamed, by the shape alone. */
+function shapeWith(
+  names: ReadonlyMap<string, string>,
+  shape: unknown,
+): unknown {
+  if (Array.isArray(shape)) {
+    return shape.map((part) => shapeWith(names, part));
+  }
+  if (typeof shape !== 'object' || shape === null) {
+    return shape;
+  }
+  const { type, origin } = shape as Record<string, unknown>;
+  const parts = Object.fromEntries(
+    Object.entries(shape).map(([key, part]) => [key, shapeWith(names, part)]),
+  );
+  const { kind } = (origin ?? {}) as { kind?: string };
+  const isFromRow = type === 'Path' && (kind === 'own' || kind === 'row');
+  const [first, ...others] = (isFromRow ? parts['steps'] : []) as object[];
+  if (!first || !('name' in first)) {
+    return parts;
+  }
+  const name = names.get(first.name as string) ?? first.name;
+  return { ...parts, steps: [{ ...first, name }, ...others] };
+}
+
+function inBackticks(name: string): string {
+  const inside = name.replaceAll(/[`\\]/g, String.raw`\$&`);
+  return `\`${inside}\``;
+}
+
+/** Without the spaces that only a word next to them would need. */
+const tight = (source: string) =>
+  source.replaceAll(/(?<=[`)\]"]) +| +(?=[`("@])/g, '');
+
+describe('rename beside words', () => {
+  it('should change the names meant and nothing else', () => {
+    const random = createRandom(44);
+    let renamed = 0;
+    let glued = 0;
+    for (const formula of anyFormulas(44, 12_000)) {
+      const source = tight(formula);
+      const parsed = parse(source);
+      if (!parsed.ok) {
+        continue;
+      }
+      const names = new Map(
+        ['a', 'a b', 'unit-price', 'price', 'in'].map((from) => [
+          from,
+          `${pickFrom(random, NEW_NAMES)}${pickFrom(random, ['', '', '1'])}`,
+        ]),
+      );
+      const moves = [...names].map(([from, to]) => ({
+        from: inBackticks(from),
+        to: inBackticks(to),
+      }));
+      const outcome = rename(parsed.tree, { field: 'zzz', moves });
+      const to = outcome.ok ? outcome.tree.source : JSON.stringify(outcome);
+
+      expect({ source, moves, to, shape: shapeOf(to) }).toEqual({
+        source,
+        moves,
+        to,
+        shape: shapeWith(names, shapeOf(source)),
+      });
+      renamed += to === source ? 0 : 1;
+      glued += /(?:or|and|not)`|`(?:or|and)/.test(source) ? 1 : 0;
+    }
+
+    expect(renamed).toBeGreaterThan(1_500);
+    expect(glued).toBeGreaterThan(300);
+  });
+});
+
 const PLACES = ['z', 'o.z', '`unit-price`', 'a[*].z', 'a[*].price[*].z'];
 const FIELDS = ['t', 'a[*].t', 'a[*].price[*].t', 'price.t', 'sum[*]'];
 

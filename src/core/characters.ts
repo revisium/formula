@@ -52,6 +52,9 @@ function skipCharacters(
   return index;
 }
 
+/** So many characters are charged at a time, for the budget to stop a long comparison. */
+const BLOCK = 1_024;
+
 /** Negative when the first text comes before the second in the order of Unicode characters. */
 export function compareTexts(
   budget: Budget,
@@ -65,8 +68,11 @@ export function compareTexts(
     first.charCodeAt(index) === second.charCodeAt(index)
   ) {
     index++;
+    if (index % BLOCK === 0) {
+      budget.spendOnCharacters(BLOCK);
+    }
   }
-  budget.spendOnCharacters(index);
+  budget.spendOnCharacters(index % BLOCK);
   return index === shared
     ? first.length - second.length
     : rankOf(first.charCodeAt(index)) - rankOf(second.charCodeAt(index));

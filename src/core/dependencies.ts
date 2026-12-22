@@ -1,13 +1,15 @@
 import {
   asPlainStep,
+  frozen,
   partsOf,
   pathText,
+  stepText,
   type Node,
   type Origin,
   type Path,
   type PathStep,
 } from '../syntax';
-import { Surroundings, type Steps } from './surroundings';
+import { oncePerOrigin, type Steps, type Surroundings } from './surroundings';
 
 export interface Read {
   readonly origin: Origin;
@@ -24,10 +26,12 @@ export interface Read {
   readonly end: number;
 }
 
-/** Everything a formula at `field` reads, in the order of the text, for every time it is written. */
-export function readsOf(root: Node, field: string | undefined): Read[] {
-  const around = new Surroundings(field);
-  return pathsIn(root).map((path) => readOf(path, around));
+/** Everything a formula reads, in the order of the text, for every time it is written. */
+export function readsOf(root: Node, around: Surroundings): readonly Read[] {
+  const startOf = oncePerOrigin((origin) => startIn(around, origin));
+  return frozen(
+    pathsIn(root).map((path) => readOf(path, startOf(path.origin))),
+  );
 }
 
 function pathsIn(node: Node): Path[] {
@@ -35,22 +39,36 @@ function pathsIn(node: Node): Path[] {
   return node.type === 'Path' ? [node, ...inside] : inside;
 }
 
-function readOf(path: Path, around: Surroundings): Read {
-  const { origin, start, end } = path;
-  const steps = path.steps.map(asPlainStep);
+type Start = Pick<Read, 'path' | 'field'>;
+
+function startIn(around: Surroundings, origin: Origin): Start {
   const from = around.pathTo(origin);
-  const read = { origin, steps, start, end };
   if (!from) {
-    return read;
+    return {};
   }
   const last = from.at(-1);
   const isBeforeFirst = last?.kind === 'entry' && last.at === -1;
-  const whole = [...from, ...steps];
   return {
-    ...read,
-    ...(!isBeforeFirst && { path: pathText(whole) }),
-    field: pathText(placeOf(whole)),
+    ...(!isBeforeFirst && { path: pathText(from) }),
+    field: pathText(placeOf(from)),
   };
+}
+
+function readOf({ origin, steps, start, end }: Path, from: Start): Read {
+  const taken = steps.map(asPlainStep);
+  const { path, field } = from;
+  return {
+    origin,
+    steps: taken,
+    ...(path !== undefined && { path: textAfter(path, taken) }),
+    ...(field !== undefined && { field: textAfter(field, placeOf(taken)) }),
+    start,
+    end,
+  };
+}
+
+function textAfter(start: string, steps: Steps): string {
+  return start === '' ? pathText(steps) : start + steps.map(stepText).join('');
 }
 
 /** A place in the schema: `items[0]` and `items[*]` are the same one. */

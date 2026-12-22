@@ -1,4 +1,4 @@
-import { Failure, invalidInput } from '../syntax';
+import { Failure, invalidInput, SLOW_OPERATION, type Spend } from '../syntax';
 import { nameOfKind, type ValueKind } from './types';
 
 /**
@@ -31,8 +31,11 @@ export function readItem(list: readonly unknown[], index: number): unknown {
   return Object.hasOwn(list, index) ? list[index] : undefined;
 }
 
-export function keysOf(object: PlainObject): string[] {
-  return Object.keys(object).filter((name) => name !== '__proto__');
+/** The runtime lists every key at once, so each of them is charged here and by nobody else. */
+export function keysOf(object: PlainObject, spend: Spend): string[] {
+  const keys = Object.keys(object).filter((name) => name !== '__proto__');
+  spend(keys.length * SLOW_OPERATION);
+  return keys;
 }
 
 class FailedRead {

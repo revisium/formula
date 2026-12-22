@@ -3,11 +3,16 @@ import {
   failureOf,
   invalidInput,
   limitsOf,
+  MOST_PROBLEMS,
   parseFormula,
+  pathText as textOfPath,
   printNode,
   type ErrorReason,
+  type FormulaLimits,
   type LimitOptions,
   type Node,
+  type Origin,
+  type PathStep,
   type Problem,
   type ProblemReason,
   type Reason,
@@ -19,7 +24,8 @@ import { Evaluation } from './evaluation';
 import { jsonValues, type JsonContext } from './json-values';
 import { BOOLEAN, INTEGER, NUMBER, TEXT } from './functions';
 import { requireFit, type Checked, type Parameter } from './operation';
-import { Renaming, type SchemaChange } from './rename';
+import { parseAs, Renaming, type SchemaChange } from './rename';
+import { Surroundings } from './surroundings';
 import type { ScalarKind, TypeSource, ValueSource } from './types';
 
 export type FormulaValue = number | string | boolean | null;
@@ -46,7 +52,7 @@ export interface CheckOptions extends LimitOptions {
 
 export interface Refusal {
   readonly ok: false;
-  /** In the order of the text. */
+  /** In the order of the text, no more than the first hundred. */
   readonly problems: readonly Problem<ProblemReason>[];
 }
 
@@ -68,47 +74,61 @@ export type Outcome<Known = ErrorReason> =
 
 export type RunOptions = LimitOptions & Pick<JsonContext, 'field'>;
 
-const roots = new WeakMap<FormulaTree, Node>();
+/** What a tree stands for, with the limits it is known to keep. */
+interface Parsed {
+  readonly root: Node;
+  readonly limits: FormulaLimits;
+}
 
-function treeOf(source: string, root: Node): FormulaTree {
+const parsedTrees = new WeakMap<FormulaTree, Parsed>();
+
+function treeOf(source: string, parsed: Parsed): FormulaTree {
   const tree = Object.freeze({ source });
-  roots.set(tree, root);
+  parsedTrees.set(tree, parsed);
   return tree;
 }
 
-function rootOf(tree: FormulaTree): Node {
-  const root = roots.get(tree);
-  if (!root) {
+const LIMITS_OF_TREES = ['sourceLength', 'nestingDepth', 'treeNodes'] as const;
+
+/** A tree that was parsed with looser limits has to keep the limits of this call too. */
+function rootWithin(tree: FormulaTree, limits: FormulaLimits): Node {
+  const parsed = parsedTrees.get(tree);
+  if (!parsed) {
     throw invalidInput('The tree must come from `parse` or `rename`');
   }
-  return root;
+  const isStricter = LIMITS_OF_TREES.some(
+    (name) => limits[name] < parsed.limits[name],
+  );
+  return isStricter ? parseFormula(tree.source, limits) : parsed.root;
 }
 
 function refusalOf(source: unknown, failures: readonly unknown[]): Refusal {
   const problems = failures
     .map((thrown) => failureOf(thrown).describe<ProblemReason>(source))
-    .sort((one, other) => one.offset - other.offset);
+    .sort((one, other) => one.offset - other.offset)
+    .slice(0, MOST_PROBLEMS);
   return { ok: false, problems };
 }
 
 function sourceOf(tree: FormulaTree): string {
-  return roots.has(tree) ? tree.source : '';
+  return parsedTrees.has(tree) ? tree.source : '';
 }
 
 export function parse(source: string, options?: LimitOptions): ParseOutcome {
   try {
     const limits = limitsOf(options);
-    requireText(source);
-    return { ok: true, tree: treeOf(source, parseFormula(source, limits)) };
+    const root = parseText(source, limits);
+    return { ok: true, tree: treeOf(source, { root, limits }) };
   } catch (thrown) {
-    return refusalOf(typeof source === 'string' ? source : '', [thrown]);
+    return refusalOf(source, [thrown]);
   }
 }
 
-function requireText(source: unknown): void {
+function parseText(source: unknown, limits: FormulaLimits): Node {
   if (typeof source !== 'string') {
     throw invalidInput('The formula must be a string');
   }
+  return parseFormula(source, limits);
 }
 
 /** Types a formula against the fields it may read; no row is needed or read. */
@@ -118,24 +138,33 @@ export function check(
   options?: CheckOptions,
 ): CompileOutcome {
   try {
-    const root = rootOf(tree);
-    const checker = new Checker(types, new Budget(limitsOf(options)));
-    const checked = checker.check(root);
-    if (!checked) {
-      return refusalOf(tree.source, checker.problems);
-    }
-    requireResult(checked, options?.result);
-    const formula: Formula = {
-      tree,
-      kind: checked.type.kind as Formula['kind'],
-      nullable: checked.nullable,
-      reads: readsOf(root, types.field),
-      evaluate: evaluationOf(tree, checked),
-    };
-    return { ok: true, formula: Object.freeze(formula) };
+    return checkWithin(tree, types, limitsOf(options), options?.result);
   } catch (thrown) {
     return refusalOf(sourceOf(tree), [thrown]);
   }
+}
+
+function checkWithin(
+  tree: FormulaTree,
+  types: TypeSource,
+  limits: FormulaLimits,
+  result: unknown,
+): CompileOutcome {
+  const root = rootWithin(tree, limits);
+  const checker = new Checker(types, new Budget(limits));
+  const checked = checker.check(root);
+  if (!checked) {
+    return refusalOf(tree.source, checker.problems);
+  }
+  requireResult(checked, result);
+  const formula: Formula = {
+    tree,
+    kind: checked.type.kind as Formula['kind'],
+    nullable: checked.nullable,
+    reads: readsOf(root, new Surroundings(types.field, limits)),
+    evaluate: evaluationOf(tree, checked),
+  };
+  return { ok: true, formula: Object.freeze(formula) };
 }
 
 /** Reads a formula and checks it against the types of the fields, once for all the rows. */
@@ -144,8 +173,13 @@ export function compile(
   types: TypeSource,
   options?: CheckOptions,
 ): CompileOutcome {
-  const parsed = parse(source, options);
-  return parsed.ok ? check(parsed.tree, types, options) : parsed;
+  try {
+    const limits = limitsOf(options);
+    const tree = treeOf(source, { root: parseText(source, limits), limits });
+    return checkWithin(tree, types, limits, options?.result);
+  } catch (thrown) {
+    return refusalOf(source, [thrown]);
+  }
 }
 
 const RESULTS: ReadonlyMap<unknown, Parameter> = new Map([
@@ -199,16 +233,15 @@ export function run(
   data: Readonly<Record<string, unknown>>,
   options?: RunOptions,
 ): Outcome<Reason> {
-  const parsed = parse(source, options);
-  if (!parsed.ok) {
-    return { ok: false, ...(parsed.problems[0] as Problem) };
-  }
   let evaluation: Evaluation | undefined;
   try {
-    const values = jsonValues({ rootData: data, field: options?.field });
-    evaluation = new Evaluation(values, limitsOf(options));
-    const checker = new Checker(dataTypes(values, evaluation), evaluation);
-    const checked = checker.check(rootOf(parsed.tree));
+    const limits = limitsOf(options);
+    const root = parseText(source, limits);
+    const field = options?.field;
+    const values = jsonValues({ rootData: data, field, limits });
+    evaluation = new Evaluation(values, limits);
+    const checker = new Checker(dataTypes(evaluation), evaluation);
+    const checked = checker.check(root);
     if (!checked) {
       const { problems } = refusalOf(source, checker.problems);
       return { ok: false, ...(problems[0] as Problem) };
@@ -226,21 +259,36 @@ export function run(
 export function dependencies(
   tree: FormulaTree,
   field?: string,
+  options?: LimitOptions,
 ): DependenciesOutcome {
   try {
-    return { ok: true, reads: readsOf(rootOf(tree), field) };
+    const limits = limitsOf(options);
+    const root = rootWithin(tree, limits);
+    return { ok: true, reads: readsOf(root, new Surroundings(field, limits)) };
   } catch (thrown) {
     return refusalOf(sourceOf(tree), [thrown]);
   }
 }
 
-/** Writes a formula in the canonical way; `parse` reads the same formula again. */
+/**
+ * Writes a formula in the canonical way; `parse` reads the same formula again. The text may be
+ * longer than the source, and so than the limit of `parse`.
+ */
 export function print(tree: FormulaTree): string {
-  const root = roots.get(tree);
-  if (!root) {
+  const parsed = parsedTrees.get(tree);
+  if (!parsed) {
     throw new TypeError('The tree must come from `parse` or `rename`');
   }
-  return printNode(root);
+  return printNode(parsed.root);
+}
+
+/** The text of a path such as `orders[0].price`; an empty one for what is no path. */
+export function pathText(steps: readonly PathStep[], origin?: Origin): string {
+  try {
+    return textOfPath(steps, origin);
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -253,13 +301,19 @@ export function rename(
   options?: LimitOptions,
 ): ParseOutcome {
   try {
-    const root = rootOf(tree);
-    const renaming = new Renaming(tree.source, change);
+    const limits = limitsOf(options);
+    const root = rootWithin(tree, limits);
+    const renaming = new Renaming(tree.source, change, new Budget(limits));
     const source = renaming.rewrite(root);
     if (renaming.failures.length > 0) {
       return refusalOf(tree.source, renaming.failures);
     }
-    return source === tree.source ? { ok: true, tree } : parse(source, options);
+    if (source === tree.source) {
+      return { ok: true, tree };
+    }
+    const meant = renaming.meant(root);
+    const parsed = { root: parseAs(meant, source, limits), limits };
+    return { ok: true, tree: treeOf(source, parsed) };
   } catch (thrown) {
     return refusalOf(sourceOf(tree), [thrown]);
   }

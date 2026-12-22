@@ -1,9 +1,16 @@
-import { invalidInput, type Origin, type PathStep } from '../syntax';
+import {
+  invalidInput,
+  limitsOf,
+  type LimitOptions,
+  type Origin,
+  type PathStep,
+  type Spend,
+} from '../syntax';
 import { isPlainObject, keysOf, readField, readItem } from './data';
 import { Surroundings, type Steps } from './surroundings';
 import type { ValueSource } from './types';
 
-export interface JsonContext {
+export interface JsonContext extends LimitOptions {
   /** The whole row. */
   readonly rootData: unknown;
   /** Where the formula is, such as `orders[0].lines[1].total`; in the row when absent. */
@@ -11,17 +18,19 @@ export interface JsonContext {
 }
 
 /** Reads plain JSON data; whatever is wrong with the context is reported by the first read. */
-export function jsonValues({ rootData, field }: JsonContext): ValueSource {
+export function jsonValues(context: JsonContext): ValueSource {
+  const { rootData, field, limits } = copyOf(context);
   let around: Surroundings | undefined;
 
   return {
-    read: (origin) => {
+    read: (origin, spend = unlimited) => {
       if (!isPlainObject(rootData)) {
         throw invalidInput('The data must be a plain object');
       }
-      around ??= placeInData(field);
+      around ??= placeInData(field, limits);
+      spend(around.field.length);
       if (origin.kind === 'position') {
-        return positionIn(rootData, around, origin);
+        return positionIn(rootData, around, origin, spend);
       }
       const path = around.pathTo(origin);
       return path && (valueAt(rootData, path) ?? null);
@@ -29,13 +38,27 @@ export function jsonValues({ rootData, field }: JsonContext): ValueSource {
   };
 }
 
-const IN_ROW = new Surroundings(undefined);
+const unlimited: Spend = () => undefined;
 
-function placeInData(field: string | undefined): Surroundings {
+function copyOf(context: JsonContext): Partial<JsonContext> {
+  try {
+    const { rootData, field, limits } = context;
+    return { rootData, field, limits };
+  } catch {
+    return {};
+  }
+}
+
+const IN_ROW = new Surroundings(undefined, limitsOf());
+
+function placeInData(
+  field: string | undefined,
+  limits: LimitOptions['limits'],
+): Surroundings {
   if (field === undefined) {
     return IN_ROW;
   }
-  const around = new Surroundings(field);
+  const around = new Surroundings(field, limitsOf({ limits }));
   const isKnown = (step: PathStep) => {
     const at = step.kind === 'entry' ? step.at : null;
     const isNamed = step.kind === 'field' || typeof at === 'string';
@@ -67,6 +90,7 @@ function positionIn(
   row: unknown,
   around: Surroundings,
   origin: Extract<Origin, { kind: 'position' }>,
+  spend: Spend,
 ): unknown {
   const enclosing = around.enclosing(origin);
   if (enclosing?.step.kind !== 'entry') {
@@ -74,15 +98,15 @@ function positionIn(
   }
   const { at } = enclosing.step;
   if (origin.word === 'count') {
-    return sizeOf(valueAt(row, enclosing.container));
+    return sizeOf(valueAt(row, enclosing.container), spend);
   }
   const wanted = origin.word === 'index' ? 'number' : 'string';
   return typeof at === wanted ? at : undefined;
 }
 
-function sizeOf(container: unknown): number | undefined {
+function sizeOf(container: unknown, spend: Spend): number | undefined {
   if (Array.isArray(container)) {
     return container.length;
   }
-  return isPlainObject(container) ? keysOf(container).length : undefined;
+  return isPlainObject(container) ? keysOf(container, spend).length : undefined;
 }

@@ -5,6 +5,8 @@ import {
   type FieldMove,
   type FormulaTree,
 } from '../../core';
+import { parseAs } from '../../core/rename';
+import { defaultLimits, parseFormula } from '../../syntax';
 import { treeOf } from '../support/tree-of';
 
 type Moves = Readonly<Record<string, string>>;
@@ -82,6 +84,38 @@ describe('a field with another name', () => {
     expect(renamed(source, 'total', { 'items[*].p': 'items[*].x' })).toBe(
       ` sum( items[ * ].x\n* items[*] . q ) / 'n'`,
     );
+  });
+});
+
+describe('a new name beside a word', () => {
+  it.each<[string, string, Moves, string]>([
+    ['not`x y`', 'total', { '`x y`': 'c' }, 'not c'],
+    ['a or`x y`', 'total', { '`x y`': 'c' }, 'a or c'],
+    ['`x y`or(a)', 'total', { '`x y`': 'flo' }, 'flo or(a)'],
+    ['`x y`or a', 'total', { '`x y`': 'c' }, 'c or a'],
+    ['`x y`and`x y`', 'total', { '`x y`': 'c' }, 'c and c'],
+    ['not`x y`.b', 'total', { '`x y`.b': 'c' }, 'not c'],
+    ['l[0]or`x`', 'total', { 'l[*]': 'c' }, 'c or`x`'],
+    ['l[`a b`or`c d`]', 'total', { '`a b`': 'x', '`c d`': 'y' }, 'l[x or y]'],
+    ['"{not`x y`}"', 'total', { '`x y`': 'c' }, '"{not c}"'],
+    ['not@parent.b', 'o.p.y', { 'o.p': 'p' }, 'not@parent.o.b'],
+    ['not@parent.b', 'o.p.y', { 'o.b': 'o.p.b' }, 'not@parent.p.b'],
+    ['not`x y`', 'total', { '`x y`': '`z z`' }, 'not`z z`'],
+    ['`x y`*2', 'total', { '`x y`': 'c' }, 'c*2'],
+  ])('%s of %s', (source, field, moves, expected) => {
+    expect(renamed(source, field, moves)).toBe(expected);
+  });
+
+  it.each([
+    ['another name', 'notc', 'not c'],
+    ['another function', 'floor(a)', 'flo or (a)'],
+  ])('should never pass for %s', (_name, text, meant) => {
+    const formula = parseFormula(meant, defaultLimits);
+
+    expect(() => parseAs(formula, text, defaultLimits)).toThrow(
+      'The formula cannot take the new names',
+    );
+    expect(parseAs(formula, meant, defaultLimits)).toEqual(formula);
   });
 });
 
@@ -285,6 +319,27 @@ describe('rename', () => {
     );
 
     expect(outcome).toMatchObject({ problems: [{ reason: 'limit' }] });
+  });
+
+  it('should show no place of a text that is not given back', () => {
+    const change = {
+      field: 'y',
+      moves: movesOf({ a: 'a_much_longer_name', '`x y`': 'c.d' }),
+    };
+    const outcome = rename(treeOf('a or`x y`'), change, {
+      limits: { treeNodes: 3 },
+    });
+
+    expect(outcome).toEqual({
+      ok: false,
+      problems: [
+        {
+          reason: 'limit',
+          message: 'The formula exceeds the limit `treeNodes` of 3',
+          offset: 0,
+        },
+      ],
+    });
   });
 
   it('should take a path of the data for its place', () => {

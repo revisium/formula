@@ -2,15 +2,25 @@ import {
   Failure,
   failureOf,
   invalidInput,
+  limitFailure,
   originText,
+  parseFormula,
   partsOf,
   pathText,
+  printNode,
+  SLOW_OPERATION,
+  spliced,
   stepText,
+  withPaths,
+  type Budget,
+  type FormulaLimits,
   type Node,
   type Origin,
   type Path,
   type PathStep,
+  type Replacement,
   type Span,
+  type WrittenStep,
 } from '../syntax';
 import { isPlainObject } from './data';
 import { placeOf } from './dependencies';
@@ -31,7 +41,7 @@ export interface SchemaChange {
 
 /** One step from the row down to what is read, or down to the formula. */
 interface RouteStep {
-  readonly step: PathStep;
+  readonly step: PathStep | WrittenStep;
   /** Written in brackets in the formula. */
   readonly written?: string;
   /** Which of the lists and dictionaries around the formula it goes into. */
@@ -45,10 +55,52 @@ interface Move {
   readonly to: Steps;
 }
 
+/** A path where it leads now, as it is read and as it is written. */
+interface MovedPath {
+  readonly path: Path;
+  readonly text: string;
+}
+
+/** The moves by the steps of their `from`, so that a route meets only those on its way. */
+class MoveIndex {
+  private readonly next = new Map<string, MoveIndex>();
+  private move: Move | undefined;
+
+  add(move: Move): void {
+    const last = move.from.reduce<MoveIndex>(
+      (index, step) => index.enter(keyOf(step)),
+      this,
+    );
+    last.move ??= move;
+  }
+
+  /** The longest `from` decides: a field moved out of a moved object goes its own way. */
+  longestFor(route: Route): Move | undefined {
+    let index = this.next.get(keyOf(route[0]?.step));
+    let found = index?.move;
+    for (let at = 1; index && at < route.length; at++) {
+      index = index.next.get(keyOf(route[at]?.step));
+      found = index?.move ?? found;
+    }
+    return found;
+  }
+
+  private enter(key: string): MoveIndex {
+    const index = this.next.get(key) ?? new MoveIndex();
+    this.next.set(key, index);
+    return index;
+  }
+}
+
+function keyOf(step: PathStep | undefined): string {
+  return step?.kind === 'field' ? `.${step.name}` : '[*]';
+}
+
 /** Rewrites the reads of moved places in the text of a formula, and nothing else in it. */
 export class Renaming {
   readonly failures: Failure[] = [];
-  private readonly moves: readonly Move[];
+  private readonly moves = new MoveIndex();
+  private readonly known = new Map<Path, MovedPath>();
   private readonly before: Surroundings;
   private readonly after: Surroundings;
   private readonly container: Route;
@@ -56,85 +108,135 @@ export class Renaming {
   constructor(
     private readonly source: string,
     change: unknown,
+    private readonly budget: Budget,
   ) {
-    if (!isPlainObject(change) || !Array.isArray(change['moves'])) {
+    const { field, moves } = isPlainObject(change) ? change : {};
+    if (!Array.isArray(moves)) {
       throw invalidInput(
         'The change must look like `{ field, moves: [{ from, to }] }`',
       );
     }
-    this.moves = change['moves'].map((move: unknown) => {
-      const { from, to } = isPlainObject(move) ? move : {};
-      return { from: placeOf(parsePath(from)), to: placeOf(parsePath(to)) };
-    });
-    const field = placeOf(parsePath(change['field']));
-    const moved = this.moved(routeAround(field));
-    this.before = new Surroundings(pathText(field));
-    this.after = new Surroundings(pathText(moved.map(({ step }) => step)));
+    this.addMoves(moves);
+    const { limits } = budget;
+    const place = this.placeAt(field);
+    const moved = this.moved(routeAround(place));
+    this.before = new Surroundings(pathText(place), limits);
+    this.after = new Surroundings(
+      pathText(moved.map(({ step }) => step)),
+      limits,
+    );
     this.container = moved;
+  }
+
+  private addMoves(moves: readonly unknown[]): void {
+    const { limits } = this.budget;
+    if (moves.length > limits.moves) {
+      throw limitFailure('moves', limits);
+    }
+    for (const move of moves) {
+      const { from, to } = isPlainObject(move) ? move : {};
+      this.moves.add({ from: this.placeAt(from), to: this.placeAt(to) });
+    }
+  }
+
+  private placeAt(text: unknown): Steps {
+    const { length } = typeof text === 'string' ? text : '';
+    this.budget.spend(SLOW_OPERATION + length);
+    return placeOf(parsePath(text, this.budget.limits));
   }
 
   rewrite(root: Node): string {
     const { length } = this.source;
-    return this.textOf(0, length, [root]);
+    return this.textOf(0, length, root);
+  }
+
+  /** The formula that the rewritten text has to be. */
+  meant(root: Node): Node {
+    return withPaths(root, (path) => this.pathNow(path).path);
   }
 
   /** The source between two offsets, the paths inside of it rewritten. */
-  private textOf(start: number, end: number, nodes: readonly Node[]): string {
-    const paths = nodes.flatMap(outerPathsIn);
-    return this.replaced(
-      { start, end },
-      paths.map((path) => ({ ...path, text: this.pathText(path) })),
-    );
+  private textOf(start: number, end: number, node: Node): string {
+    return this.replaced({ start, end }, this.changesIn(node));
   }
 
-  private replaced(
-    { start, end }: Span,
-    changes: readonly (Span & { readonly text: string })[],
-  ): string {
-    let text = '';
-    let at = start;
-    for (const change of changes) {
-      text += this.source.slice(at, change.start) + change.text;
-      at = change.end;
+  /** One at a time: a text that is too long is given up before the rest is built. */
+  private *changesIn(node: Node): Iterable<Replacement> {
+    for (const path of outerPathsIn(node)) {
+      const { start, end } = path;
+      yield { start, end, text: this.pathNow(path).text };
     }
-    return text + this.source.slice(at, end);
   }
 
-  private pathText(path: Path): string {
+  private replaced(span: Span, changes: Iterable<Replacement>): string {
+    return spliced(this.source, span, changes, this.budget.limits);
+  }
+
+  private pathNow(path: Path): MovedPath {
+    let now = this.known.get(path);
+    if (!now) {
+      now = this.movedOrNoted(path);
+      this.known.set(path, now);
+    }
+    return now;
+  }
+
+  private movedOrNoted(path: Path): MovedPath {
+    const depth = this.before.field.length + path.steps.length;
+    this.budget.spend(SLOW_OPERATION + depth);
     try {
       return this.movedPath(path);
     } catch (thrown) {
       const failure = failureOf(thrown);
+      if (failure.isFatal) {
+        throw failure;
+      }
       failure.locate(path);
       this.failures.push(failure);
-      return '';
+      return { path, text: '' };
     }
   }
 
+  private writtenStep(step: WrittenStep): RouteStep {
+    const { start, end, inside } = step;
+    if (step.kind === 'field') {
+      return { step };
+    }
+    if (!inside) {
+      return { step, written: this.source.slice(start, end) };
+    }
+    return {
+      step: { ...step, inside: this.meant(inside) },
+      written: this.textOf(start, end, inside),
+    };
+  }
+
   /** A path that leads to the same place keeps the way it is written. */
-  private movedPath(path: Path): string {
+  private movedPath(path: Path): MovedPath {
     const { origin, steps } = path;
-    const written = steps.map((step): RouteStep => {
-      const { start, end, inside } = step;
-      return step.kind === 'field'
-        ? { step }
-        : { step, written: this.textOf(start, end, inside ? [inside] : []) };
-    });
+    const written = steps.map((step) => this.writtenStep(step));
     const asWritten = textOfSteps(written);
     const start = this.startOf(origin);
     if (start) {
       const route = this.moved([...start, ...written]);
       const [newOrigin, taken] = this.startIn(route, origin);
-      const text = originText(newOrigin) + textOfSteps(route.slice(taken));
+      const rest = route.slice(taken);
+      const text = originText(newOrigin) + textOfSteps(rest);
       if (text !== originText(origin) + asWritten) {
-        return text.replace(/^\./, '');
+        return {
+          path: pathOf(newOrigin, rest),
+          text: text.replace(/^\./, ''),
+        };
       }
     }
     const brackets = steps.flatMap((step, index) => {
       const text = written[index]?.written;
       return step.kind === 'entry' && text ? [{ ...step, text }] : [];
     });
-    return this.replaced(path, brackets);
+    return {
+      path: pathOf(origin, written),
+      text: this.replaced(path, brackets),
+    };
   }
 
   private startOf(origin: Origin): Route | undefined {
@@ -146,11 +248,8 @@ export class Renaming {
     return path && routeAround(path);
   }
 
-  /** The longest `from` decides: a field moved out of a moved object goes its own way. */
   private moved(route: Route): Route {
-    const [move] = this.moves
-      .filter(({ from }) => isWithin(route, from))
-      .sort((one, other) => other.from.length - one.from.length);
+    const move = this.moves.longestFor(route);
     if (!move) {
       return route;
     }
@@ -237,13 +336,6 @@ function routeAround(steps: Steps): Route {
   );
 }
 
-function isWithin(route: Route, place: Steps): boolean {
-  return (
-    place.length <= route.length &&
-    place.every((step, index) => isAt(route[index] as RouteStep, step))
-  );
-}
-
 function isAt({ step }: RouteStep, place: PathStep): boolean {
   return step.kind === 'field' && place.kind === 'field'
     ? step.name === place.name
@@ -263,4 +355,34 @@ function textOfSteps(route: Route): string {
 
 function outerPathsIn(node: Node): Path[] {
   return node.type === 'Path' ? [node] : partsOf(node).flatMap(outerPathsIn);
+}
+
+/** Only what is read of it matters, not where it is written. */
+function pathOf(origin: Origin, route: Route): Path {
+  const nowhere = { start: 0, end: 0 };
+  const steps = route.map(({ step }) => ({ ...nowhere, ...step }));
+  return { type: 'Path', origin, steps, ...nowhere };
+}
+
+/** Reads the text and makes sure that it is the formula meant, not one that looks like it. */
+export function parseAs(
+  meant: Node,
+  source: string,
+  limits: FormulaLimits,
+): Node {
+  const root = parseAgain(source, limits);
+  if (printNode(root) !== printNode(meant)) {
+    throw new Failure('unreachable', 'The formula cannot take the new names');
+  }
+  return root;
+}
+
+function parseAgain(source: string, limits: FormulaLimits): Node {
+  try {
+    return parseFormula(source, limits);
+  } catch (thrown) {
+    const failure = failureOf(thrown);
+    failure.forgetPlace();
+    throw failure;
+  }
 }

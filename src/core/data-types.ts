@@ -1,14 +1,20 @@
-import { Failure, SLOW_OPERATION, type Budget } from '../syntax';
+import { Failure, originText, type Budget } from '../syntax';
 import { isMissing, isPlainObject, keysOf, readField, readItem } from './data';
+import type { Evaluation } from './evaluation';
 import { NULL_TYPE } from './types';
-import type { TypeSource, ValueKind, ValueSource, ValueType } from './types';
+import type { TypeSource, ValueKind, ValueType } from './types';
 
 /**
  * Types taken from the data itself: the first value that is not null decides, and numbers are
  * whole when all of them are. What is null everywhere fits any kind.
  */
-export function dataTypes(values: ValueSource, budget: Budget): TypeSource {
-  return { typeOf: (origin) => typeOfAll([values.read(origin)], budget) };
+export function dataTypes(evaluation: Evaluation): TypeSource {
+  return {
+    typeOf: (origin) => {
+      const start = evaluation.startOf(origin, originText(origin));
+      return typeOfAll([start], evaluation);
+    },
+  };
 }
 
 /** The type of all the values met at one place; `undefined` when it is absent everywhere. */
@@ -73,7 +79,6 @@ function itemsOf(container: unknown, budget: Budget): unknown[] {
   if (!isPlainObject(container)) {
     return [];
   }
-  const keys = keysOf(container);
-  budget.spend(keys.length * SLOW_OPERATION);
+  const keys = keysOf(container, (steps) => budget.spend(steps));
   return keys.map((key) => readField(container, key));
 }

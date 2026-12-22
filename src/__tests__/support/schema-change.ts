@@ -171,7 +171,7 @@ function partsOf(value: unknown): [PathStep, unknown][] {
 
 /** The row without any single value that no path of the given ones covers. */
 export function keepOnly(paths: readonly string[], row: Data): Data {
-  const kept = paths.map(parsePath);
+  const kept = paths.map((path) => parsePath(path));
   const isCovered = (steps: Steps) =>
     kept.some(
       (path) =>

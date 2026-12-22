@@ -1,9 +1,4 @@
-import {
-  Budget,
-  SLOW_OPERATION,
-  type FormulaLimits,
-  type Place,
-} from '../syntax';
+import { Budget, type FormulaLimits, type Origin, type Place } from '../syntax';
 import { compareTexts } from './characters';
 import { keysOf, readField, readItem, type PlainObject } from './data';
 import type { ValueSource } from './types';
@@ -18,6 +13,7 @@ export class Evaluation extends Budget {
   /** The value so far of a chain such as `a + b + c`. */
   carried: unknown = null;
   private readonly known = new Map<Evaluator, unknown>();
+  private readonly starts = new Map<string, unknown>();
 
   constructor(
     readonly values: ValueSource,
@@ -29,6 +25,16 @@ export class Evaluation extends Budget {
   enter(place: Place, steps: number): void {
     this.place = place;
     this.spend(steps);
+  }
+
+  /** What reads of one origin start from; the text of the origin tells it from others. */
+  startOf(origin: Origin, text: string): unknown {
+    let start = this.starts.get(text);
+    if (start === undefined && !this.starts.has(text)) {
+      start = this.values.read(origin, (steps) => this.spend(steps));
+      this.starts.set(text, start);
+    }
+    return start;
   }
 
   /** What does not depend on the item is computed once for all the items. */
@@ -93,8 +99,7 @@ function walkDictionary(
   dictionary: PlainObject,
   visit: () => void,
 ): void {
-  const keys = keysOf(dictionary);
-  evaluation.spend(keys.length * SLOW_OPERATION);
+  const keys = keysOf(dictionary, (steps) => evaluation.spend(steps));
   keys.sort((one, other) => {
     evaluation.spend(1);
     return compareTexts(evaluation, one, other);

@@ -2,6 +2,7 @@ import {
   constantOf,
   Failure,
   printNode,
+  shorten,
   type Budget,
   type Node,
   type Place,
@@ -123,7 +124,7 @@ export function commonWalk(
   if (walk && other && walk.text !== other.text) {
     throw new Failure(
       'mixed-lists',
-      `One expression cannot walk both \`${walk.text}\` and \`${other.text}\``,
+      `One expression cannot walk both \`${shorten(walk.text)}\` and \`${shorten(other.text)}\``,
       { span: node },
     );
   }

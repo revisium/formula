@@ -38,7 +38,11 @@ function nonZero(divisor: number): number {
 /** Half away from zero, on the decimal digits the number is written with. */
 export function round(value: number, digits = 0): number {
   requireDigits(digits, -MOST_DIGITS);
-  const magnitude = Number(`${wholeOf(Math.abs(value), digits)}e${-digits}`);
+  const decimal = decimalOf(Math.abs(value));
+  if (decimal.point + digits >= decimal.written.length) {
+    return value;
+  }
+  const magnitude = Number(`${wholeOf(decimal, digits)}e${-digits}`);
   return value < 0 ? -magnitude : magnitude;
 }
 
@@ -47,7 +51,10 @@ export function format(value: number, digits: number): string {
   requireDigits(digits, 0);
   const rounded = round(value, digits);
   const sign = rounded < 0 ? '-' : '';
-  const written = wholeOf(Math.abs(rounded), digits).padStart(digits + 1, '0');
+  const written = wholeOf(decimalOf(Math.abs(rounded)), digits).padStart(
+    digits + 1,
+    '0',
+  );
   const point = written.length - digits;
   const fraction = digits > 0 ? `.${written.slice(point)}` : '';
   return sign + written.slice(0, point) + fraction;
@@ -62,17 +69,29 @@ function requireDigits(digits: number, least: number): void {
   }
 }
 
-/** The digits of a number of 0 or more with the point moved right, a half rounded up. */
-function wholeOf(value: number, digits: number): string {
+/** The digits a number of 0 or more is written with, and how many are before the point. */
+interface Decimal {
+  readonly written: string;
+  readonly point: number;
+}
+
+function decimalOf(value: number): Decimal {
   const [mantissa = '', exponent = '0'] = String(value).split('e');
   const [whole = '', fraction = ''] = mantissa.split('.');
-  const written = whole + fraction;
-  const kept = whole.length + Number(exponent) + digits;
+  return { written: whole + fraction, point: whole.length + Number(exponent) };
+}
+
+/** The digits with the point moved right, a half rounded up. */
+function wholeOf({ written, point }: Decimal, digits: number): string {
+  const kept = point + digits;
   if (kept < 0) {
     return '0';
   }
+  if (kept >= written.length) {
+    return written.padEnd(kept, '0');
+  }
   const isRoundedUp = written.charAt(kept) >= '5';
-  const integer = BigInt(written.slice(0, kept).padEnd(kept, '0'));
+  const integer = BigInt(written.slice(0, kept));
   return String(isRoundedUp ? integer + 1n : integer);
 }
 

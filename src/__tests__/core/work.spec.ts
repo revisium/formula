@@ -1,5 +1,5 @@
 import { expect, it } from '@jest/globals';
-import { compile, fieldTypes, jsonValues } from '../../core';
+import { compile, fieldTypes, jsonValues, run } from '../../core';
 
 const types = fieldTypes({
   n: 'integer',
@@ -25,7 +25,9 @@ it.each([
   ['a text compared', 's == s', 17],
   ['a text ordered', 's < s', 47],
   ['characters counted', 'length(s)', 44],
-  ['a text searched', 'contains(s, "y")', 85],
+  ['a part found', 'find(s, "y")', 165],
+  ['a part replaced', 'replace(s, "y", "")', 206],
+  ['a text searched', 'contains(s, "y")', 165],
   ['a number rounded', 'round(1.5)', 22],
   ['a number formatted', 'format(1.5, 2)', 33],
   ['a number read', 'number("12")', 12],
@@ -36,4 +38,35 @@ it.each([
     compiled.formula.evaluate(values, { limits: { work: limit } }).ok;
 
   expect([passes(work), passes(work - 1)]).toEqual([true, false]);
+});
+
+it.each([
+  ['round(1.2345678901234e300, 15)', 1.2345678901234e300],
+  ['round(1.2345e300, -15)', 1.2345e300],
+  ['round(1.2345e21, -15)', 1.2345e21],
+  ['round(-123456789012345680000.0, -15)', -123457000000000000000],
+  ['round(9007199254740991.0, 15)', 9007199254740991],
+  ['round(0.0, 3)', 0],
+  ['round(1e-300, 15)', 0],
+  ['format(1.5e21, 2)', '1500000000000000000000.00'],
+  ['format(0.5, 15)', '0.500000000000000'],
+  ['format(1.5e-7, 15)', '0.000000150000000'],
+  ['format(0, 2)', '0.00'],
+])('should round the largest and the smallest numbers: %s', (source, value) => {
+  expect(run(source, {})).toEqual({ ok: true, value });
+});
+
+const SLOW_MS = 1_000;
+
+/** Every case took from 160 to 190 ms, and is bounded by the work alone. */
+it.each<[string, string, () => unknown]>([
+  ['round', 'sum(round(l[*], 15))', () => 1.2345678901234e300],
+  ['round to the left', 'sum(round(l[*], -1))', () => 1.2345678901234e300],
+  ['format', 'count(format(l[*], 15))', () => 1.7976931348623157e308],
+])('should stop many of %s in time', (_name, source, item) => {
+  const startedAt = performance.now();
+  const outcome = run(source, { l: Array.from({ length: 45_000 }, item) });
+
+  expect(outcome).toMatchObject({ reason: 'limit' });
+  expect(performance.now() - startedAt).toBeLessThan(SLOW_MS);
 });

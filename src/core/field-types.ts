@@ -1,6 +1,13 @@
-import { invalidInput, originText, type Failure, type Origin } from '../syntax';
+import {
+  invalidInput,
+  limitsOf,
+  originText,
+  type Failure,
+  type LimitOptions,
+  type Origin,
+} from '../syntax';
 import { isPlainObject, readField } from './data';
-import { Surroundings, type Steps } from './surroundings';
+import { oncePerOrigin, Surroundings, type Steps } from './surroundings';
 import type { Facts, ScalarKind, TypeSource, ValueType } from './types';
 
 /**
@@ -26,26 +33,38 @@ const SCALAR = /^(integer|number|text|boolean)(\?)?$/;
 export function fieldTypes(
   fields: { readonly [name: string]: FieldDescription },
   field?: string,
+  options?: LimitOptions,
 ): TypeSource {
   let around: Surroundings | undefined;
+  const typeAround = oncePerOrigin((origin) => {
+    around ??= new Surroundings(field, limitsOf(options));
+    return typeIn(typeFrom(fields), around, origin);
+  });
 
   return {
     field,
     typeOf: (origin, facts) => {
-      around ??= new Surroundings(field);
-      const row = typeFrom(fields);
-      switch (origin.kind) {
-        case 'position':
-          return positionType(row, around, origin);
-        case 'neighbour':
-          return neighbourType(row, around, origin, facts);
-        default: {
-          const type = typeAt(row, around.pathTo(origin));
-          return type && { ...type, nullable: false };
-        }
-      }
+      const type = typeAround(origin);
+      const isSure = !isNeighbour(origin) || isKnownToExist(origin, facts);
+      return type && { ...type, nullable: type.nullable || !isSure };
     },
   };
+}
+
+function typeIn(
+  row: ValueType,
+  around: Surroundings,
+  origin: Origin,
+): ValueType | undefined {
+  if (origin.kind === 'position') {
+    return positionType(row, around, origin);
+  }
+  if (isNeighbour(origin)) {
+    const list = typeAt(row, around.enclosing(origin)?.container);
+    return list?.kind === 'list' ? list.item?.() : undefined;
+  }
+  const type = typeAt(row, around.pathTo(origin));
+  return type && { ...type, nullable: false };
 }
 
 function typeAt(
@@ -75,19 +94,16 @@ function positionType(
   }
 }
 
+type Neighbour = Extract<Origin, { kind: 'neighbour' }>;
+
+function isNeighbour(origin: Origin): origin is Neighbour {
+  return origin.kind === 'neighbour';
+}
+
 /** Only the first item has none before it. */
-function neighbourType(
-  row: ValueType,
-  around: Surroundings,
-  origin: Extract<Origin, { kind: 'neighbour' }>,
-  facts: Facts,
-): ValueType | undefined {
-  const { outer, offset } = origin;
-  const list = typeAt(row, around.enclosing(origin)?.container);
-  const item = list?.kind === 'list' ? list.item?.() : undefined;
+function isKnownToExist({ outer, offset }: Neighbour, facts: Facts): boolean {
   const index = originText({ kind: 'position', outer, word: 'index' });
-  const exists = offset === -1 && facts.has(`${index} != 0`);
-  return item && { ...item, nullable: item.nullable || !exists };
+  return offset === -1 && facts.has(`${index} != 0`);
 }
 
 function scalar(kind: ScalarKind): ValueType {
