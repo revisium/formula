@@ -57,7 +57,7 @@ export const contextWords = {
   '@outer':
     'Before the five words above: the same about the next list or dictionary out',
   '@referrers':
-    'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host reads them',
+    'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them',
 } as const;
 
 /** The language in one page; the examples are run by the tests. */
@@ -87,7 +87,7 @@ export const guide: readonly GuideSection[] = [
   {
     title: 'Fields',
     name: 'fields',
-    text: '`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks.',
+    text: '`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks. A link to another row is an object too: `customer.discount`, when the host has such rows.',
     examples: [
       ['owner.name', '"Ann Lee"'],
       ['`unit-price` * 2', '10'],

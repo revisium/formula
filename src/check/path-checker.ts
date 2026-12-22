@@ -1,4 +1,9 @@
-import { Failure, type Fragment, type Span } from '../base/failure';
+import {
+  Failure,
+  invalidInput,
+  type Fragment,
+  type Span,
+} from '../base/failure';
 import { limitFailure, type FormulaLimits } from '../base/limits';
 import { readField, readItem, type PlainObject } from '../base/plain-data';
 import { shorten } from '../base/visible';
@@ -11,7 +16,7 @@ import { walkInto, type Walk } from '../evaluation/walk';
 import { INTEGER, TEXT } from '../language/parameters';
 import { isKnownToExist } from './facts';
 import { commonWalk, ITEMS_HINT, requireFit, type Checked } from './fit';
-import type { Facts, TypeSource } from './type-source';
+import type { Crossing, Facts, TypeSource } from './type-source';
 
 type Read = (container: unknown, evaluation: Evaluation) => unknown;
 
@@ -24,8 +29,29 @@ const NOWHERE: Readonly<Record<Origin['kind'], string>> = {
   referrers: 'Rows of other tables cannot be read here',
 };
 
+/** What is read of a marked type is only what the host is asked about. */
+function asking(via: unknown, read: Read): Read {
+  return via === undefined
+    ? read
+    : (container, evaluation) =>
+        evaluation.outside(via, read(container, evaluation));
+}
+
+/** Without rows the list is empty: null can only be rows that nobody gave. */
+function neverNull(convert: Conversion): Conversion {
+  return (value) => {
+    const rows = convert(value);
+    if (rows === null) {
+      throw invalidInput('The rows that link here were not given');
+    }
+    return rows;
+  };
+}
+
 /** Follows a path step by step, through the types and through the values at once. */
 export class PathChecker {
+  readonly crossings: Crossing[] = [];
+  private taken = 0;
   private type: ValueType;
   private isNullable: boolean;
   private walk: Walk | undefined;
@@ -46,8 +72,10 @@ export class PathChecker {
       throw new Failure('unknown-context', NOWHERE[origin.kind]);
     }
     const convert = this.conversionTo(type, path);
+    const start = origin.kind === 'referrers' ? neverNull(convert) : convert;
     const text = this.text;
-    this.start = (evaluation) => convert(evaluation.startOf(origin, text));
+    const via = type.outside;
+    this.start = (evaluation) => start(evaluation.startOf(origin, text, via));
     this.type = type;
     const isNullable = type.nullable || !isKnownToExist(origin, facts);
     this.isNullable = isNullable && !facts.has(this.text);
@@ -55,6 +83,7 @@ export class PathChecker {
 
   /** What is in the brackets of a step comes checked. */
   take(step: WrittenStep, inside: Checked | undefined): void {
+    this.taken++;
     if (step.kind === 'field') {
       this.takeField(step, step.name);
     } else if (step.kind === 'entry' && inside) {
@@ -126,7 +155,8 @@ export class PathChecker {
       throw limitFailure('nestingDepth', this.limits);
     }
     const convert = this.conversionTo(type, step);
-    this.start = ({ item }) => convert(item);
+    const read = asking(type.outside, (_, { item }) => item);
+    this.start = (evaluation) => convert(read(null, evaluation));
     this.reads = [];
     this.type = type;
     this.isNullable = type.nullable && !this.facts.has(this.text);
@@ -167,20 +197,24 @@ export class PathChecker {
     });
   }
 
-  private conversionTo({ kind }: ValueType, step: Span): Conversion {
-    if (kind === 'unsupported') {
+  private conversionTo(type: ValueType, step: Span): Conversion {
+    if (type.kind === 'unsupported') {
       throw new Failure('unsupported-type', undefined, {
         span: this.upTo(step),
       });
     }
-    return conversionTo(kind);
+    if (type.outside !== undefined) {
+      this.crossings.push({ type, after: this.taken });
+    }
+    return conversionTo(type.kind);
   }
 
   /** A step down from null gives null. */
   private go(step: WrittenStep, type: ValueType, read: Read): void {
     const convert = this.conversionTo(type, step);
+    const given = asking(type.outside, read);
     this.reads.push((container, evaluation) =>
-      convert(read(container, evaluation)),
+      convert(given(container, evaluation)),
     );
     this.text = (this.text + stepText(step)).replace(/^\./, '');
     this.isNullable =

@@ -80,13 +80,14 @@ function checkWithin(
   if (!outcome.ok) {
     return outcome;
   }
-  const { checked } = outcome;
+  const { checked, crossings } = outcome;
+  const around = Surroundings.at(types.field, limits);
   const compute = computeOf(tree, checked);
   const formula: Formula = {
     tree,
     kind: checked.type.kind as Formula['kind'],
     nullable: checked.nullable,
-    reads: readsOf(root, Surroundings.at(types.field, limits)),
+    reads: readsOf(root, around, crossings),
     evaluate: evaluationOf(tree, compute),
   };
   return { ok: true, formula: Object.freeze(formula), compute };
@@ -130,7 +131,10 @@ export function typed(
   types: TypeSource,
   budget: Budget,
   result?: unknown,
-): OrRefusal<{ readonly checked: Checked }> {
+): OrRefusal<{
+  readonly checked: Checked;
+  readonly crossings: Checker['crossings'];
+}> {
   const checker = new Checker(types, budget);
   const checked = checker.check(root, source);
   if (!checked) {
@@ -139,7 +143,7 @@ export function typed(
   if (result !== undefined) {
     requireFit(parameterOf(scalarKind(result)), checked);
   }
-  return { ok: true, checked };
+  return { ok: true, checked, crossings: checker.crossings };
 }
 
 function scalarKind(wanted: unknown): ValueKind {

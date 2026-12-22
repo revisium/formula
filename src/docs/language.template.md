@@ -10,6 +10,7 @@ A formula is one expression. It reads fields of the row it belongs to and gives 
 - [Operators](#operators)
 - [Text](#text)
 - [Each item and aggregates](#each-item-and-aggregates)
+- [Other rows](#other-rows)
 - [Null](#null)
 - [Errors](#errors)
 - [Functions](#functions)
@@ -211,6 +212,71 @@ The aggregates are `sum`, `avg`, `count`, `join`, `includes`, `first`, and `min`
 | `sum(items[*].price * scores[*])` | `mixed-lists` |
 | `items[*].price * 2` | `not-scalar` |
 | `sum(scores)` | `type-mismatch` |
+
+## Other rows
+
+A formula may read rows of other tables when the program that runs it has them; a program that has none refuses such
+a formula. These are the tables of a shop. An order links to a customer, a line of it to a product:
+
+{{tables}}
+
+A link is an object: name the field of the row it leads to. There may be any number of links on the way.
+
+In `orders.o1`:
+
+| Formula | Gives | Reads |
+| --- | --- | --- |
+| `amount * (1 - customer.discount / 100)` | `90` | A field of the customer |
+| `customer.tier.bonus` | `5` | Two links |
+| `sum(lines[*].product.price * lines[*].qty)` | `40` | A link of each line |
+| `join(lines[*].product.title, ", ")` | `"Pen, Cup"` | |
+| `customer` | `not-scalar` | A link is not a value: read a field of the row, or ask `isnull` |
+| `customer.nope` | `unknown-field` | |
+
+A link that is null, or leads to a row that is not there, is null, and so is all that is read through it.
+
+In `orders.o3`:
+
+| Formula | Gives |
+| --- | --- |
+| `customer.discount` | `null` |
+| `isnull(customer)` | `true` |
+| `amount * (1 - coalesce(customer.discount, 0) / 100)` | `70` |
+
+`@referrers(table.link)` is the list of the rows of a table that link here. It is always about the whole row, wherever
+the formula is. It is read as any list, with `[*]` or an index, and a condition goes inside with `if`.
+
+In `customers.c1`:
+
+| Formula | Gives | Reads |
+| --- | --- | --- |
+| `sum(@referrers(orders.customer)[*].amount)` | `150` | The orders of this customer |
+| `count(@referrers(orders.customer)[*])` | `2` | How many there are |
+| `sum(if(@referrers(orders.customer)[*].paid, @referrers(orders.customer)[*].amount, 0))` | `100` | Only the paid ones |
+| `sum(@referrers(orders.customer)[*].lines[*].qty)` | `3` | A list in each of them |
+| `@referrers(orders.customer)[-1].amount` | `50` | The one created last |
+| `@referrers(orders.customer).amount` | `type-mismatch` | A list is read with `[*]` |
+| `sum(@referrers(orders.amount)[*].amount)` | `unknown-context` | `amount` is no link to a customer |
+
+It is never null: without such rows it is an empty list.
+
+In `customers.c2`:
+
+| Formula | Gives |
+| --- | --- |
+| `sum(@referrers(orders.customer)[*].amount)` | `0` |
+| `max(@referrers(orders.customer)[*].amount)` | `null` |
+
+A link in a list is written with `[*]`. A row that links here several times is in the list once.
+
+In `products.p1`:
+
+| Formula | Gives |
+| --- | --- |
+| `count(@referrers(orders.lines[*].product)[*])` | `1` |
+
+What cannot be had, such as a value that is itself an error or rows that are too many, makes the formula fail with
+`upstream`. `coalesce` and `isnull` do not take it for null, and a sum is never one of a part of the rows.
 
 ## Null
 

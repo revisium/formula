@@ -48,7 +48,7 @@ A text may hold values in braces, and any formula may stand there. This is the o
 
 ### Fields
 
-`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks.
+`price` is a field of the object the formula is in, `owner.name` goes inside an object. A name that is not a plain word goes in backticks. A link to another row is an object too: `customer.discount`, when the host has such rows.
 
 | Formula | Gives |
 | --- | --- |

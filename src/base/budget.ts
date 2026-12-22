@@ -3,6 +3,9 @@ import { limitFailure, type FormulaLimits } from './limits';
 /** Steps charged for what takes as long as reading that many fields. */
 export const SLOW_OPERATION = 10;
 
+/** Steps charged for a failure that is not the end: the runtime keeps where each one was. */
+export const STEPS_OF_FAILURE = 150;
+
 const CHARACTERS_READ_IN_STEP = 64;
 const CHARACTERS_BUILT_IN_STEP = 16;
 

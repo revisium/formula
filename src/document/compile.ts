@@ -14,9 +14,10 @@ import type { ValueKind } from '../values/kinds';
 import { SCALAR } from '../language/parameters';
 import type { TypeSource } from '../check/type-source';
 import { typeAt } from '../context/field-types';
+import type { ValuesOptions } from '../context/json-values';
 import type { Read } from '../context/reads';
 import { parsePath, Surroundings, type Steps } from '../context/surroundings';
-import { compileWithin } from '../formula/compile';
+import { compileWithin, type Formula } from '../formula/compile';
 import { MOST_PROBLEMS, refusalOf, type OrRefusal } from '../formula/outcome';
 import { evaluateRow, type RowOutcome } from './evaluate';
 import {
@@ -38,10 +39,12 @@ export interface RowDocument {
   readonly order: readonly string[];
   /** What each formula reads, by its place. */
   readonly reads: ReadonlyMap<string, readonly Read[]>;
+  /** What each formula gives, by its place: a kind that fits the field, and whether it may be null. */
+  readonly results: ReadonlyMap<string, Pick<Formula, 'kind' | 'nullable'>>;
   /** Computes them all. The row given is not changed: the outcome has a new one. */
   readonly evaluate: (
     row: Readonly<Record<string, unknown>>,
-    options?: LimitOptions,
+    options?: ValuesOptions,
   ) => RowOutcome;
 }
 
@@ -98,6 +101,12 @@ class RowCompiler {
       reads: new Map(
         planned.map(({ place, formula }) => [place, formula.reads]),
       ),
+      results: new Map(
+        planned.map(({ place, formula: { kind, nullable } }) => [
+          place,
+          { kind, nullable },
+        ]),
+      ),
       evaluate: (row, options) => evaluateRow(plan, row, options),
     };
     return { ok: true, document: Object.freeze(document) };
@@ -129,7 +138,12 @@ class RowCompiler {
       const { kind, containers } = declaredAt(steps, declared);
       const types: TypeSource = {
         field: place,
-        typeOf: (origin, facts) => declared.typeOf(origin, facts),
+        typeOf: (origin, facts) => {
+          const type = declared.typeOf(origin, facts);
+          const isNowhere =
+            origin.kind === 'referrers' && type?.outside === undefined;
+          return isNowhere ? undefined : type;
+        },
       };
       const outcome = compileWithin(source, types, budget, kind);
       if (!outcome.ok) {
@@ -232,6 +246,9 @@ function declaredAt(steps: Steps, types: TypeSource) {
   for (const step of steps) {
     containers.push(type?.kind);
     type = type && typeAt(type, [step]);
+    if (type?.outside !== undefined) {
+      throw invalidInput('The field is not in this row');
+    }
   }
   const kind = SCALAR.kinds.find((each) => each === type?.kind);
   if (!kind) {

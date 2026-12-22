@@ -48,6 +48,7 @@ const renaming = plant('rename');
 const printing = plant('print');
 const graph = plant('dependency graph');
 const rows = plant('formulas of a row');
+const beyond = plant('reads beyond the row');
 
 export const mutants: readonly Mutant[] = [
   ...parsing(
@@ -416,7 +417,10 @@ export const mutants: readonly Mutant[] = [
   ...limits(
     'evaluation/evaluation',
     ['      this.starts.set(text, start);\n', ''],
-    ['    this.budget.spend(steps);\n', ''],
+    [
+      '    this.place = place;\n    this.budget.spend(steps);\n',
+      '    this.place = place;\n',
+    ],
   ),
   ...limits(
     'language/functions',
@@ -461,7 +465,7 @@ export const mutants: readonly Mutant[] = [
       'return { start: this.path.start, end };',
     ],
     ['      evaluation.place = this.path;\n', ''],
-    ["if (kind === 'unsupported') {", 'if (false) {'],
+    ["if (type.kind === 'unsupported') {", 'if (false) {'],
   ),
   ...places('base/failure', ['this.place ??= place;', 'this.place = place;']),
   ...places('formula/outcome', [
@@ -636,7 +640,7 @@ export const mutants: readonly Mutant[] = [
     ['LONGEST_WAY);', '1e9);'],
     ['{ span: { start, end } }', '{}'],
     ['given.length === limits.rowFormulas', 'false'],
-    ['characters > limits.rowSourceLength', 'false'],
+    ['characters > limits.rowSourceLength', 'characters < 0'],
     ['lengthOf(entry[0]) + lengthOf(entry[1])', 'lengthOf(entry[1])'],
     ['.sort(([one], [other]) => (one < other ? -1 : 1))', ''],
     ["steps.some(({ kind }) => kind === 'entry')", 'false'],
@@ -670,7 +674,7 @@ export const mutants: readonly Mutant[] = [
     ['    keysOf(value, (steps) => this.budget.spend(steps));\n', ''],
     ['SLOW_OPERATION + around.steps.length', 'SLOW_OPERATION'],
     ['SLOW_OPERATION + around.steps.length', 'around.steps.length'],
-    ['    this.budget.spend(STEPS_OF_FAILURE);\n', ''],
+    ['spend(STEPS_OF_FAILURE)', 'spend(STEPS_OF_FAILURE * 0)'],
     ['this.budget.spendOnCharacters(place.length);', ''],
     ['this.computed === limits.rowValues', 'false'],
     ['budget.spent + SLOW_OPERATION', 'SLOW_OPERATION'],
@@ -687,6 +691,81 @@ export const mutants: readonly Mutant[] = [
     ['length - 1 - index : index', 'length - 1 - index : length - 1 - index'],
     ['if (!isPlainObject(row)) {', 'if (false) {'],
   ),
+  ...rows('document/compile', [
+    '{ kind, nullable },\n',
+    '{ kind, nullable: !nullable },\n',
+  ]),
+  ...beyond(
+    'document/compile',
+    ["origin.kind === 'referrers' && type?.outside === undefined", 'false'],
+    ['if (type?.outside !== undefined) {', 'if (false) {'],
+  ),
+  ...beyond(
+    'evaluation/evaluation',
+    [
+      'via !== undefined && !(value instanceof FailedRead)',
+      'via !== undefined',
+    ],
+    [
+      'via !== undefined && !(value instanceof FailedRead)',
+      'via === undefined',
+    ],
+    [
+      '    this.budget.spend(SLOW_OPERATION);\n    const given',
+      '    void SLOW_OPERATION;\n    const given',
+    ],
+    ['if (given === undefined) {', 'if (false) {'],
+    ["typeof steps === 'number' && steps >= 0", "typeof steps === 'number'"],
+    ["typeof steps === 'number' && steps >= 0", '(steps as number) >= 0'],
+    [
+      "number of steps');\n    }\n    this.budget.spend(steps);",
+      "number of steps');\n    }",
+    ],
+  ),
+  ...beyond(
+    'evaluation/walk',
+    [
+      'return evaluation.values.outside\n',
+      'return evaluation.values.outside && false\n',
+    ],
+    ["if (failure.reason !== 'upstream') {", 'if (false) {'],
+    ['      failure.locate(evaluation.place);\n', ''],
+    ['first ??= failure;', 'first = failure;'],
+    ['spend(STEPS_OF_FAILURE)', 'spend(STEPS_OF_FAILURE * 0)'],
+    ['throw first ?? thrown;', 'throw thrown;'],
+    ['  if (first) {\n    throw first;\n  }\n', ''],
+  ),
+  ...beyond(
+    'check/path-checker',
+    ["origin.kind === 'referrers' ? neverNull(convert) : convert", 'convert'],
+    ['return via === undefined\n    ? read', 'return via === via\n    ? read'],
+    ['if (type.outside !== undefined) {', 'if (false) {'],
+    ['    this.taken++;\n', ''],
+    [
+      'asking(type.outside, (_, { item }) => item)',
+      'asking(undefined, (_, { item }) => item)',
+    ],
+    ['asking(type.outside, read)', 'asking(undefined, read)'],
+    ['const via = type.outside;', 'const via = undefined;'],
+  ),
+  ...beyond(
+    'context/reads',
+    [
+      "origin.kind === 'referrers' ? beyond : [own, ...beyond]",
+      '[own, ...beyond]',
+    ],
+    ["type.kind === 'list' ? after + 1 : after", 'after'],
+    [
+      'textAfter(place, stretch(0, crossings[0]))',
+      'pathText(stretch(0, crossings[0]))',
+    ],
+    ['stretch(from, crossings[index + 1])', 'stretch(from, undefined)'],
+    ['legs.map((leg) => Object.freeze(leg))', 'legs'],
+  ),
+  ...beyond('context/field-types', [
+    "origin.kind === 'referrers'\n",
+    'false\n',
+  ]),
   ...limits(
     'base/budget',
     ['Math.min(this.limits.work, this.remaining)', 'this.limits.work'],

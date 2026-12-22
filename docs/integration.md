@@ -9,6 +9,7 @@
 - [Types and values](#types-and-values): `fieldTypes`, `jsonValues`, `failedRead`, sources of your own
 - [Dependencies, rename, print](#dependencies-rename-print): `dependencies`, `pathText`, `rename`, `print`
 - [All the formulas of a row](#all-the-formulas-of-a-row): `compileRow`
+- [Reads beyond the row](#reads-beyond-the-row): `typesOf`, `outside`, legs, the duties of a host
 - [Order of formulas](#order-of-formulas): `orderOf`
 - [Data](#data): `defaultLimits`, `formulaSpec`
 - [Limits](#limits)
@@ -389,7 +390,7 @@ const refused = compile('"{photo}"', types);
 function jsonValues(
   row: unknown,
   field?: string,
-  options?: LimitOptions,
+  options?: ValuesOptions,
 ): ValueSource;
 ```
 
@@ -463,6 +464,11 @@ interface ValueType {
   /** `null` for what is always null: it fits wherever a value may be missing. */
   readonly kind: ValueKind;
   readonly nullable: boolean;
+  /**
+   * The data here is not in the row: the host gives it. Any value of the host, such as the table a
+   * link leads to; it comes back in the legs of a read and in the calls of `outside`.
+   */
+  readonly outside?: unknown;
   /** Given by an object; `undefined` when there is no such field. */
   field?(name: string): ValueType | undefined;
   /** Given by a list and a dictionary: the type of their every item. */
@@ -489,10 +495,13 @@ interface ValueSource {
    * needs beyond a constant time.
    */
   read(origin: Origin, spend?: (steps: number) => void): unknown;
+  /** Asked where a path comes to a marked type; without it the data is used as it is. */
+  readonly outside?: Outside;
 }
 ```
 
-A link to another table is an object that may be null:
+For links to other tables there is a ready source, [`typesOf`](#reads-beyond-the-row). A source of your own may hold the
+linked rows itself. A link is an object that may be null:
 
 ```ts
 import { compile, type ValueType } from '@revisium/formula';
@@ -523,7 +532,7 @@ if (compiled.ok) {
   `not isnull(note)`, `@index != 0` where `@index == 0` is false.
 - For `@prev` and `@next` answer the type of an item as it is. That there may be none is added by the checker.
 - `@referrers(orders.customer)[*].amount` reads rows of another table. It is refused until your sources
-  answer the origin `referrers` with a list.
+  answer the origin `referrers` with a list. The rows must be given: null for them is `invalid-input`.
 - What a source throws becomes `invalid-input`.
 - `read` may call `spend(steps)` to charge its own work.
 
@@ -550,6 +559,11 @@ interface Read {
   readonly path?: string;
   /** The place of it in the schema: the same path with `[*]` for every item. */
   readonly place?: string;
+  /**
+   * Only for a read of a checked formula that leaves the row: what is read in each row on the way,
+   * in order.
+   */
+  readonly legs?: readonly Leg[];
   /** Where it is written. */
   readonly start: number;
   readonly end: number;
@@ -708,10 +722,12 @@ interface RowDocument {
   readonly order: readonly string[];
   /** What each formula reads, by its place. */
   readonly reads: ReadonlyMap<string, readonly Read[]>;
+  /** What each formula gives, by its place: a kind that fits the field, and whether it may be null. */
+  readonly results: ReadonlyMap<string, Pick<Formula, 'kind' | 'nullable'>>;
   /** Computes them all. The row given is not changed: the outcome has a new one. */
   readonly evaluate: (
     row: Readonly<Record<string, unknown>>,
-    options?: LimitOptions,
+    options?: ValuesOptions,
   ) => RowOutcome;
 }
 
@@ -781,6 +797,7 @@ document.evaluate({ items: [{ price: 10, qty: 1 }, { price: 5, qty: 4 }] });
 - When the row as a whole cannot be computed, `row` is null and the only failure has no `place`: it is no plain
   object, or it is over [a limit](#limits).
 - `order` does not depend on the order of the map.
+- `results` tells the kind each formula gives and whether it may be null, to refuse one that may in a field that may not.
 
 A field that fails is null in `row`, and the others go on. Those that read it fail with `upstream`; `cause` tells
 where it began:
@@ -829,6 +846,203 @@ compileRow(new Map([['a', 'b + 1'], ['b', 'a']]), (place) => fieldTypes(fields, 
 There is one exception: a field of an item may read itself in the item before by `@prev`, or in the one after by
 `@next`, but not both. Such items are computed one after another. Fields may do so through one another, and through
 lists inside of the item. An item found by an index, as `@parent.items[@index - 1]`, may be any item: use `@prev`.
+
+## Reads beyond the row
+
+`customer.discount` reads a row that this one links to, `@referrers(orders.customer)[*].amount` the rows that link here.
+The library knows neither tables nor how to fetch: the host, your program, describes them once and answers from memory.
+
+### typesOf
+
+```ts
+function typesOf(
+  row: ValueType,
+  field?: string,
+  options?: TypesOptions,
+): TypeSource;
+```
+
+```ts
+interface TypesOptions extends LimitOptions {
+  /**
+   * The type of `@referrers(table.path)`: a list marked `outside`, or `undefined` when no such link
+   * leads to this row.
+   */
+  referrers?(table: string, path: readonly PathStep[]): ValueType | undefined;
+}
+```
+
+The same as [`fieldTypes`](#fieldtypes) for a row that you describe as a [`ValueType`](#sources-of-your-own). A type with
+the mark `outside` tells that its data is not in the row. Mark the type of a link, an object with the fields of the other
+table, and the type you answer for `@referrers`, a list of such objects. The mark is any value of yours but `undefined`.
+
+```ts
+interface Leg {
+  /** The mark `outside` that leads to this row; absent for the row of the formula. */
+  readonly via?: unknown;
+  /** The place in the schema of that row, such as `lines[*].product`; empty for the row as such. */
+  readonly place: string;
+}
+```
+
+`legs` of a [read](#dependencies) are the places it passes, row by row, each with the mark that led there. From them you
+know which fields of which tables a formula depends on.
+
+### outside
+
+```ts
+interface ValuesOptions extends LimitOptions {
+  /** Gives what is not in the row: what a link leads to, the rows that link here. */
+  readonly outside?: Outside;
+}
+
+type Outside = (via: unknown, value: unknown, spend: Spend) => unknown;
+```
+
+One function answers for all the marks, in [`document.evaluate`](#compilerow) and [`jsonValues`](#jsonvalues). It is
+called when a path comes to a marked type, and the path goes on in the answer. It cannot wait: for a row you have not
+got, answer [`failedRead`](#failedread) and note what was lacking; fetch it and evaluate again.
+
+| Answer | Means |
+| --- | --- |
+| An object, a list of objects | The linked row, the rows that link here |
+| `null` | There is no such row: what is read through the link is null |
+| `failedRead(cause)` | It cannot be had, or not yet: whoever reads it fails with `upstream`, never with null |
+| `undefined`, null for the rows that link here, or an error thrown | A defect of the host: `invalid-input` |
+
+### An example of a host
+
+Customers may have a tier, and orders belong to a customer. When the schema is saved, `legs` tell what to watch for
+changes; when rows are saved, all of them are computed at once:
+
+```ts
+import {
+  compileRow,
+  failedRead,
+  pathText,
+  typesOf,
+  type PathStep,
+  type RowOutcome,
+  type ValueType,
+} from '@revisium/formula';
+
+const text: ValueType = { kind: 'text', nullable: false };
+const number: ValueType = { kind: 'number', nullable: false };
+const rowOf = (fields: Record<string, ValueType>): ValueType => ({
+  kind: 'object',
+  nullable: false,
+  field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+});
+
+type Mark = { linkTo: string } | { linksFrom: string; link: string };
+const marked = (mark: Mark) => ({ outside: mark });
+
+const tier = { ...rowOf({ name: text }), nullable: true, ...marked({ linkTo: 'tiers' }) };
+const customers = rowOf({ name: text, tier, debt: number, label: text });
+const orders = rowOf({ amount: number });
+
+const referrers = (table: string, path: readonly PathStep[]): ValueType | undefined => {
+  const link = pathText(path);
+  return table === 'orders' && link === 'customer'
+    ? { kind: 'list', nullable: false, item: () => orders, ...marked({ linksFrom: table, link }) }
+    : undefined;
+};
+
+const sources = new Map([
+  ['debt', 'sum(@referrers(orders.customer)[*].amount)'],
+  ['label', '"{name}: {coalesce(tier.name, "no tier")}"'],
+]);
+const compiled = compileRow(sources, (place) => typesOf(customers, place, { referrers }));
+if (!compiled.ok) {
+  throw new Error(compiled.problems[0]?.message);
+}
+const { document } = compiled;
+
+document.reads.get('debt')?.map(({ legs }) => legs);
+// => [[{ via: { linksFrom: 'orders', link: 'customer' }, place: 'amount' }]]
+document.reads.get('label')?.map(({ legs }) => legs);
+// => [undefined, [{ place: 'tier' }, { via: { linkTo: 'tiers' }, place: 'name' }]]
+
+const rows = [
+  { id: 'c1', data: { name: 'Ann', tier: 't1' } },
+  { id: 'c2', data: { name: 'Bob', tier: null } },
+];
+const queries: string[] = [];
+
+/** Stands for the database: one query for each table, for all the ids at once. */
+function fetchInto(cache: Map<string, unknown>, lacking: ReadonlyMap<string, readonly [Mark, string]>) {
+  queries.push([...lacking.keys()].join(' '));
+  for (const [key, [mark, id]] of lacking) {
+    const linked = id === 't1' ? { name: 'Gold' } : null;
+    const linking = id === 'c1' ? [{ amount: 100 }, { amount: 50 }] : [];
+    cache.set(key, 'linkTo' in mark ? linked : linking);
+  }
+}
+
+function evaluateAll(): RowOutcome[] {
+  const cache = new Map<string, unknown>();
+  for (;;) {
+    const lacking = new Map<string, readonly [Mark, string]>();
+    const outcomes = rows.map(({ id: ownId, data }) =>
+      document.evaluate(data, {
+        outside: (via, value) => {
+          const mark = via as Mark;
+          if ('linkTo' in mark && value === null) {
+            return null;
+          }
+          const id = 'linkTo' in mark ? String(value) : ownId;
+          const key = `${'linkTo' in mark ? mark.linkTo : mark.linksFrom}:${id}`;
+          if (cache.has(key)) {
+            return cache.get(key);
+          }
+          lacking.set(key, [mark, id]);
+          return failedRead('not fetched yet');
+        },
+      }),
+    );
+    if (lacking.size === 0) {
+      return outcomes;
+    }
+    fetchInto(cache, lacking);
+  }
+}
+
+evaluateAll().map(({ row }) => row);
+// => [
+//      { name: 'Ann', tier: 't1', debt: 150, label: 'Ann: Gold' },
+//      { name: 'Bob', tier: null, debt: 0, label: 'Bob: no tier' },
+//    ]
+queries; // => ['orders:c1 tiers:t1 orders:c2']
+```
+
+A row without outside reads is evaluated once. For the others the number of rounds depends on the formulas, on the links
+one after another in them, and not on the number of rows or items: where a list is walked, the host is asked for all of its
+items although the first one has failed already.
+
+### Who does what
+
+| Matter | The library | The host |
+| --- | --- | --- |
+| Reading, typing and computing a formula over given data | All of it | |
+| Order and circles among the formulas of one row | All of it: `compileRow`, `cycle` | |
+| Types of other tables, and which links there are | Asks | Answers with `ValueType` and `referrers` |
+| What a formula reads outside | Lists it: `reads` with `legs` | Keeps it, to find what to compute again |
+| Circles across rows and tables | None; [`orderOf`](#order-of-formulas) is there to use | Refuses them when a schema is saved |
+| Fetching rows | Never | Between evaluations, many at once |
+| The order of the rows that link here | Takes the order given | Always gives the same one, by creation |
+| Too many of them | Fails the read, never a part of the sum | Answers `failedRead({ reason: 'limit' })` above its cap |
+| Computing again after a change in another row | None | All of it |
+| Storing values and failures | Gives null and the failure | Stores them, or a value of its own instead |
+
+What the host must keep to:
+
+- **Answer the same** for the same row through all the evaluations of one round trip.
+- **Tell what is missing from what is not fetched.** `null` is stored as a result; `failedRead` never is.
+- **Find circles by field, not by table.** A field that reads itself through a link to its own table depends on itself.
+- **Bound the rows it gives.** They are in memory before the library sees them. An answer costs 10 steps of `work`, each
+  item walked 1 more; charge more by `spend`.
+- **Give plain data.** An answer is only read, as a row is: nothing in it is called or changed. A getter or a proxy is
+  code of the host and runs as such.
 
 ## Order of formulas
 

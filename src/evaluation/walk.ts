@@ -1,4 +1,5 @@
-import type { Budget } from '../base/budget';
+import { STEPS_OF_FAILURE, type Budget } from '../base/budget';
+import { failureOf, type Failure } from '../base/failure';
 import {
   keysOf,
   readField,
@@ -27,13 +28,14 @@ export function walkInto(
 ): Walk {
   const walkHere: Walk['each'] = (evaluation, visit) => {
     const container = containerOf(evaluation);
-    if (Array.isArray(container)) {
-      return walkList(evaluation, container, visit);
-    }
-    return (
-      container !== null &&
-      walkDictionary(evaluation, container as PlainObject, visit)
-    );
+    const walkThrough = (visitItem: Visit): boolean =>
+      Array.isArray(container)
+        ? walkList(evaluation, container, visitItem)
+        : container !== null &&
+          walkDictionary(evaluation, container as PlainObject, visitItem);
+    return evaluation.values.outside
+      ? askingForAll(evaluation, walkThrough, visit)
+      : walkThrough(visit);
   };
   return {
     text,
@@ -43,6 +45,42 @@ export function walkInto(
           outer.each(evaluation, () => walkHere(evaluation, visit))
       : walkHere,
   };
+}
+
+/**
+ * What the host has not got does not end a walk, or it would be told of one item at a time. The
+ * walk fails after it, with the first failure.
+ */
+function askingForAll(
+  evaluation: Evaluation,
+  walkThrough: (visit: Visit) => boolean,
+  visit: Visit,
+): boolean {
+  let first: Failure | undefined;
+  const visitOrNote: Visit = () => {
+    try {
+      return visit();
+    } catch (thrown) {
+      const failure = failureOf(thrown);
+      if (failure.reason !== 'upstream') {
+        throw failure;
+      }
+      failure.locate(evaluation.place);
+      first ??= failure;
+      evaluation.budget.spend(STEPS_OF_FAILURE);
+      return false;
+    }
+  };
+  let isEnded = false;
+  try {
+    isEnded = walkThrough(visitOrNote);
+  } catch (thrown) {
+    throw first ?? thrown;
+  }
+  if (first) {
+    throw first;
+  }
+  return isEnded;
 }
 
 function walkList(

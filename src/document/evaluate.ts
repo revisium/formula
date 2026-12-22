@@ -1,5 +1,5 @@
-import { Budget, SLOW_OPERATION } from '../base/budget';
-import { limitFailure, limitsOf, type LimitOptions } from '../base/limits';
+import { Budget, SLOW_OPERATION, STEPS_OF_FAILURE } from '../base/budget';
+import { limitFailure, limitsOf } from '../base/limits';
 import { failureOf, invalidInput } from '../base/failure';
 import { isPlainObject, keysOf, type PlainObject } from '../base/plain-data';
 import type { ErrorReason, Problem } from '../base/reasons';
@@ -8,7 +8,7 @@ import type { ValueKind } from '../values/kinds';
 import { pathText } from '../syntax/print';
 import { failedRead } from '../evaluation/value-source';
 import { sortedKeysOf } from '../evaluation/walk';
-import { valuesAround } from '../context/json-values';
+import { ValuesAround, type ValuesOptions } from '../context/json-values';
 import { Surroundings, type Steps } from '../context/surroundings';
 import type { EvaluationError } from '../formula/outcome';
 import { formulasIn, type Loop, type PlacedFormula, type Plan } from './plan';
@@ -34,21 +34,18 @@ export interface RowOutcome {
 export function evaluateRow(
   plan: Plan,
   row: unknown,
-  options?: LimitOptions,
+  options?: ValuesOptions,
 ): RowOutcome {
   try {
     if (!isPlainObject(row)) {
       throw invalidInput('The row must be a plain object');
     }
     const budget = new Budget(limitsOf(options), 'rowWork');
-    return new RowEvaluation(row, budget).evaluate(plan);
+    return new RowEvaluation(row, budget, options).evaluate(plan);
   } catch (thrown) {
     return { row: null, failures: [failureOf(thrown).describe('')] };
   }
 }
-
-/** A failure takes as long as so many steps of an evaluation: the runtime keeps where it was. */
-const STEPS_OF_FAILURE = 150;
 
 type Container = Record<string | number, unknown>;
 
@@ -74,6 +71,7 @@ class RowEvaluation {
   constructor(
     row: PlainObject,
     private readonly budget: Budget,
+    private readonly options: ValuesOptions | undefined,
   ) {
     this.root = { steps: [], container: { row }, key: 'row' };
   }
@@ -184,7 +182,8 @@ class RowEvaluation {
     }
     this.computed++;
     const around = new Surroundings(slot.steps);
-    const values = valuesAround(this.root.container.row, () => around);
+    const { row } = this.root.container;
+    const values = new ValuesAround(row, () => around, this.options);
     const budget = this.budget.forFormula();
     const outcome = compute(values, budget);
     this.budget.spend(budget.spent + SLOW_OPERATION);

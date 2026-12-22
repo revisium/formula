@@ -8,6 +8,7 @@ import {
   type PathStep,
 } from '../syntax/ast';
 import { pathText, stepText } from '../syntax/print';
+import type { Crossing } from '../check/type-source';
 import { oncePerOrigin, type Steps, type Surroundings } from './surroundings';
 
 export interface Read {
@@ -20,17 +21,61 @@ export interface Read {
   readonly path?: string;
   /** The place of it in the schema: the same path with `[*]` for every item. */
   readonly place?: string;
+  /**
+   * Only for a read of a checked formula that leaves the row: what is read in each row on the way,
+   * in order.
+   */
+  readonly legs?: readonly Leg[];
   /** Where it is written. */
   readonly start: number;
   readonly end: number;
 }
 
+export interface Leg {
+  /** The mark `outside` that leads to this row; absent for the row of the formula. */
+  readonly via?: unknown;
+  /** The place in the schema of that row, such as `lines[*].product`; empty for the row as such. */
+  readonly place: string;
+}
+
+type Crossings = ReadonlyMap<Path, readonly Crossing[]>;
+
 /** Everything a formula reads, in the order of the text, for every time it is written. */
-export function readsOf(root: Node, around: Surroundings): readonly Read[] {
+export function readsOf(
+  root: Node,
+  around: Surroundings,
+  crossings: Crossings = new Map(),
+): readonly Read[] {
   const startOf = oncePerOrigin((origin) => startIn(around, origin));
   return frozen(
-    pathsIn(root, true).map((path) => readOf(path, startOf(path.origin))),
+    pathsIn(root, true).map((path) => {
+      const start = startOf(path.origin);
+      const crossed = crossings.get(path);
+      return {
+        ...readOf(path, start),
+        ...(crossed && { legs: legsOf(path, start, crossed) }),
+      };
+    }),
   );
+}
+
+/** A mark of the host is given back as it is: only the legs themselves are frozen. */
+function legsOf(
+  { origin, steps }: Path,
+  { place = '' }: Start,
+  crossings: readonly Crossing[],
+): Leg[] {
+  const taken = placeOf(steps.map(asPlainStep));
+  const stretch = (from: number, next: Crossing | undefined) =>
+    taken.slice(from, next ? next.after : taken.length);
+  const own = { place: textAfter(place, stretch(0, crossings[0])) };
+  const beyond = crossings.map(({ type, after }, index) => {
+    const from = type.kind === 'list' ? after + 1 : after;
+    const inside = stretch(from, crossings[index + 1]);
+    return { via: type.outside, place: pathText(inside) };
+  });
+  const legs = origin.kind === 'referrers' ? beyond : [own, ...beyond];
+  return legs.map((leg) => Object.freeze(leg));
 }
 
 type Start = Pick<Read, 'path' | 'place'>;

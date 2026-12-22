@@ -1,20 +1,15 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   compileRow,
-  compile,
-  dependencies,
   failedRead,
   fieldTypes,
-  jsonValues,
-  parse,
-  pathText,
   type FieldDescription,
   type FormulaLimits,
-  type PathStep,
   type RowDocument,
   type RowOutcome,
 } from '../../index';
 import { createRandom, pickFrom, type Random } from '../support/random';
+import { expectValuesOfFormulas } from '../support/row-agreement';
 
 type Fields = Readonly<Record<string, FieldDescription>>;
 type Sources = Readonly<Record<string, string>>;
@@ -61,47 +56,8 @@ function problemsIn(
 const errorsOf = ({ failures }: RowOutcome) =>
   failures.map(({ place, reason }) => `${place}: ${reason}`);
 
-function stepsOf(place: string): readonly PathStep[] {
-  const parsed = parse(place);
-  const found = parsed.ok ? dependencies(parsed.tree) : parsed;
-  return found.ok ? (found.reads[0]?.steps ?? []) : [];
-}
-
-/** What is in the row at a place of the schema, by path. */
-function valuesAt(
-  [step, ...rest]: readonly PathStep[],
-  value: unknown,
-  taken: readonly PathStep[] = [],
-): [path: string, value: unknown][] {
-  if (!step) {
-    return [[pathText(taken), value]];
-  }
-  const container = value as Row;
-  if (step.kind === 'field') {
-    return valuesAt(rest, container[step.name], [...taken, step]);
-  }
-  return Object.keys(container).flatMap((key) => {
-    const at = Array.isArray(container) ? Number(key) : key;
-    return valuesAt(rest, container[key], [...taken, { kind: 'entry', at }]);
-  });
-}
-
-/** Each value of the finished row is what its formula gives by itself over that row. */
-function expectAgreement(fields: Fields, sources: Sources, row: unknown) {
-  for (const [place, source] of Object.entries(sources)) {
-    const compiled = compile(source, fieldTypes(fields, place));
-    for (const [path, value] of valuesAt(stepsOf(place), row)) {
-      const outcome =
-        compiled.ok && compiled.formula.evaluate(jsonValues(row, path));
-
-      expect({ sources, path, outcome }).toEqual({
-        sources,
-        path,
-        outcome: { ok: true, value },
-      });
-    }
-  }
-}
+const expectAgreement = (fields: Fields, sources: Sources, row: unknown) =>
+  expectValuesOfFormulas(sources, (place) => fieldTypes(fields, place), row);
 
 const NUMBERS = {
   n: 'number',
