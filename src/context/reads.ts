@@ -1,7 +1,7 @@
 import { frozen } from '../base/frozen';
 import {
   asPlainStep,
-  partsOf,
+  pathsIn,
   type Node,
   type Origin,
   type Path,
@@ -29,13 +29,8 @@ export interface Read {
 export function readsOf(root: Node, around: Surroundings): readonly Read[] {
   const startOf = oncePerOrigin((origin) => startIn(around, origin));
   return frozen(
-    pathsIn(root).map((path) => readOf(path, startOf(path.origin))),
+    pathsIn(root, true).map((path) => readOf(path, startOf(path.origin))),
   );
-}
-
-function pathsIn(node: Node): Path[] {
-  const inside = partsOf(node).flatMap(pathsIn);
-  return node.type === 'Path' ? [node, ...inside] : inside;
 }
 
 type Start = Pick<Read, 'path' | 'field'>;

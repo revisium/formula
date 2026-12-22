@@ -9,6 +9,7 @@ import { conversionTo, type Conversion } from '../evaluation/conversion';
 import type { Evaluation, Evaluator } from '../evaluation/evaluation';
 import { walkInto, type Walk } from '../evaluation/walk';
 import { INTEGER, TEXT } from '../language/parameters';
+import { isKnownToExist } from './facts';
 import { commonWalk, ITEMS_HINT, requireFit, type Checked } from './fit';
 import type { Facts, TypeSource } from './type-source';
 
@@ -48,7 +49,8 @@ export class PathChecker {
     const text = this.text;
     this.start = (evaluation) => convert(evaluation.startOf(origin, text));
     this.type = type;
-    this.isNullable = type.nullable && !facts.has(this.text);
+    const isNullable = type.nullable || !isKnownToExist(origin, facts);
+    this.isNullable = isNullable && !facts.has(this.text);
   }
 
   /** What is in the brackets of a step comes checked. */

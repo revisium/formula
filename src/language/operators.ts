@@ -1,17 +1,11 @@
 import type { Budget } from '../base/budget';
+import { TEMPLATE_HINT } from '../syntax/scanner';
 import { compare, isEqual } from '../values/comparison';
 import { divide, remainder } from '../values/numbers';
 import { joined, textOf } from '../values/text';
 import { conjunction, disjunction } from './control';
 import { form, strictForm, type Form } from './form';
-import {
-  BOOLEAN,
-  NUMBER,
-  ORDERED,
-  SAME,
-  SCALAR,
-  TEMPLATE_HINT,
-} from './parameters';
+import { BOOLEAN, NUMBER, ORDERED, SAME, SCALAR } from './parameters';
 
 function arithmetic(
   op: string,

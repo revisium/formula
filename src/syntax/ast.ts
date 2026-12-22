@@ -115,6 +115,15 @@ export function partsOf(node: Node): readonly Node[] {
   }
 }
 
+/** In the order of the text, with the paths in the brackets of other ones or without. */
+export function pathsIn(node: Node, nested: boolean): Path[] {
+  if (node.type === 'Path' && !nested) {
+    return [node];
+  }
+  const inside = partsOf(node).flatMap((part) => pathsIn(part, nested));
+  return node.type === 'Path' ? [node, ...inside] : inside;
+}
+
 /** The same formula with other paths in the place of its own. */
 export function withPaths(node: Node, change: (path: Path) => Path): Node {
   const changed = (part: Node) => withPaths(part, change);

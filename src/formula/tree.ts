@@ -30,6 +30,8 @@ interface Parsed {
   readonly limits: FormulaLimits;
 }
 
+const NO_TREE = 'The tree must come from `parse` or `rename`';
+
 const parsedTrees = new WeakMap<FormulaTree, Parsed>();
 
 export function treeOf(source: string, parsed: Parsed): FormulaTree {
@@ -44,7 +46,7 @@ const LIMITS_OF_TREES = ['sourceLength', 'nestingDepth', 'treeNodes'] as const;
 export function rootWithin(tree: FormulaTree, limits: FormulaLimits): Node {
   const parsed = parsedTrees.get(tree);
   if (!parsed) {
-    throw invalidInput('The tree must come from `parse` or `rename`');
+    throw invalidInput(NO_TREE);
   }
   const isStricter = LIMITS_OF_TREES.some(
     (name) => limits[name] < parsed.limits[name],
@@ -98,7 +100,7 @@ export function dependencies(
 export function print(tree: FormulaTree): string {
   const parsed = parsedTrees.get(tree);
   if (!parsed) {
-    throw new TypeError('The tree must come from `parse` or `rename`');
+    throw new TypeError(NO_TREE);
   }
   return printNode(parsed.root);
 }

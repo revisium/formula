@@ -1,5 +1,5 @@
-import { partsOf, type Node } from '../syntax/ast';
-import { printNode } from '../syntax/print';
+import { partsOf, type Node, type Origin } from '../syntax/ast';
+import { originText, printNode } from '../syntax/print';
 import type { Facts } from './type-source';
 
 const IS_FIRST = /^(?:@outer\.)*@index == 0$/;
@@ -60,4 +60,14 @@ function factsWhen(node: Node, outcome: boolean): string[] {
   const isNotFirst =
     !outcome && link?.op === '==' && IS_FIRST.test(printNode(node));
   return isNotFirst ? [printNode(node).replace('==', '!=')] : [];
+}
+
+/** Only the first item has none before it; that there is one after it is never known. */
+export function isKnownToExist(origin: Origin, facts: Facts): boolean {
+  if (origin.kind !== 'neighbour') {
+    return true;
+  }
+  const { outer, offset } = origin;
+  const index = originText({ kind: 'position', outer, word: 'index' });
+  return offset === -1 && facts.has(`${index} != 0`);
 }

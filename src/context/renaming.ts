@@ -3,7 +3,7 @@ import { Failure, failureOf, invalidInput, type Span } from '../base/failure';
 import { limitFailure, type FormulaLimits } from '../base/limits';
 import { isPlainObject } from '../base/plain-data';
 import {
-  partsOf,
+  pathsIn,
   withPaths,
   type Node,
   type Origin,
@@ -154,7 +154,7 @@ export class Renaming {
 
   /** One at a time: a text that is too long is given up before the rest is built. */
   private *changesIn(node: Node): Iterable<Replacement> {
-    for (const path of outerPathsIn(node)) {
+    for (const path of pathsIn(node, false)) {
       const { start, end } = path;
       yield { start, end, text: this.pathNow(path).text };
     }
@@ -343,10 +343,6 @@ function textOfSteps(route: Route): string {
       return step.kind === 'field' ? stepText(step) : written;
     })
     .join('');
-}
-
-function outerPathsIn(node: Node): Path[] {
-  return node.type === 'Path' ? [node] : partsOf(node).flatMap(outerPathsIn);
 }
 
 /** Only what is read of it matters, not where it is written. */

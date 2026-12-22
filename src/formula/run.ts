@@ -2,10 +2,10 @@ import { Budget } from '../base/budget';
 import { limitsOf, type LimitOptions } from '../base/limits';
 import type { Problem, Reason } from '../base/reasons';
 import { Evaluation } from '../evaluation/evaluation';
-import { Checker } from '../check/checker';
 import { dataTypes } from '../context/data-types';
 import { jsonValues, type JsonContext } from '../context/json-values';
-import { errorOf, refusalOf, type FormulaValue, type Outcome } from './outcome';
+import { typed } from './compile';
+import { errorOf, type FormulaValue, type Outcome } from './outcome';
 import { parseText } from './tree';
 
 export type RunOptions = LimitOptions & Pick<JsonContext, 'field'>;
@@ -27,13 +27,12 @@ export function run(
     const values = jsonValues({ rootData: data, field, limits });
     const budget = new Budget(limits);
     evaluation = new Evaluation(values, budget);
-    const checker = new Checker(dataTypes(evaluation), budget);
-    const checked = checker.check(root, source);
-    if (!checked) {
-      const { problems } = refusalOf(source, checker.problems);
-      return { ok: false, ...(problems[0] as Problem) };
+    const outcome = typed(root, source, dataTypes(evaluation), budget);
+    if (!outcome.ok) {
+      return { ok: false, ...(outcome.problems[0] as Problem) };
     }
-    return { ok: true, value: checked.evaluate(evaluation) as FormulaValue };
+    const value = outcome.checked.evaluate(evaluation) as FormulaValue;
+    return { ok: true, value };
   } catch (thrown) {
     return errorOf(thrown, source, evaluation);
   }

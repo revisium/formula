@@ -1,4 +1,5 @@
-import type { ValueKind } from '../values/kinds';
+import { nameOfKind, type ValueKind } from '../values/kinds';
+import { MOST_DIGITS } from '../values/numbers';
 
 export interface Parameter {
   readonly kinds: readonly ValueKind[];
@@ -20,10 +21,16 @@ const takes = (name: string, ...kinds: ValueKind[]): Parameter => ({
   kinds,
 });
 
-export const NUMBER = takes('a number', 'integer', 'number');
-export const INTEGER = takes('a whole number', 'integer');
-export const TEXT = takes('text', 'text');
-export const BOOLEAN = takes('a true/false value', 'boolean');
+/** Takes values of one kind; a whole number is a number too. */
+export function parameterOf(kind: ValueKind): Parameter {
+  const kinds: ValueKind[] = kind === 'number' ? ['integer', kind] : [kind];
+  return takes(nameOfKind(kind), ...kinds);
+}
+
+export const NUMBER = parameterOf('number');
+export const INTEGER = parameterOf('integer');
+export const TEXT = parameterOf('text');
+export const BOOLEAN = parameterOf('boolean');
 export const SCALAR = takes(
   'a number, text or true/false',
   ...(['integer', 'number', 'text', 'boolean'] as const),
@@ -34,10 +41,13 @@ export const ORDERED: Parameter = {
   isShared: true,
 };
 export const RESULT: Parameter = { ...SAME, takesNull: true };
-export const ROUNDED: Parameter = { ...INTEGER, range: [-15, 15] };
-export const DECIMALS: Parameter = { ...INTEGER, range: [0, 15] };
+export const ROUNDED: Parameter = {
+  ...INTEGER,
+  range: [-MOST_DIGITS, MOST_DIGITS],
+};
+export const DECIMALS: Parameter = { ...INTEGER, range: [0, MOST_DIGITS] };
 const CONTAINERS = ['object', 'list', 'dictionary'] as const;
-export const DICTIONARY = takes('a dictionary', 'dictionary');
+export const DICTIONARY = parameterOf('dictionary');
 export const ANYTHING = takes('a value', ...SCALAR.kinds, ...CONTAINERS);
 export const COUNTABLE: Parameter = {
   ...takes(
@@ -47,8 +57,6 @@ export const COUNTABLE: Parameter = {
   ),
   isList: true,
 };
-
-export const TEMPLATE_HINT = 'text is joined in a template: `"{a}{b}"`';
 
 function listOf(parameter: Parameter, name: string): Parameter {
   return { ...parameter, isList: true, name };

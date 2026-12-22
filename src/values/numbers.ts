@@ -1,7 +1,8 @@
 import { Failure } from '../base/failure';
 
 const NUMBER = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
-const MOST_DIGITS = 15;
+/** After the point, or before it by a negative number: a number has no more exact digits. */
+export const MOST_DIGITS = 15;
 
 /** Adding 0 makes a minus zero a zero. */
 export function finite(value: number): number {

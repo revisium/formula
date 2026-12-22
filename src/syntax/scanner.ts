@@ -5,10 +5,14 @@ const SPACES = /[ \t\n\r]*/y;
 const WORD_OR_CHARACTER = /\w+|[^]/uy;
 const OPERATOR = /(?:or|and|not)(?!\w)|[=!<>]=|[-+*/%^<>]/y;
 
+/** Text is joined by nothing else. */
+export const TEMPLATE = '"{a}{b}"';
+export const TEMPLATE_HINT = `text is joined in a template: \`${TEMPLATE}\``;
+
 /** What is written out of habit from other languages. */
 const HABITS: readonly (readonly [written: string, hint: string])[] = [
   ['&&', 'the word for it is `and`'],
-  ['&', 'text is joined in a template: `"{a}{b}"`'],
+  ['&', TEMPLATE_HINT],
   ['||', 'the word for it is `or`'],
   ['??', 'a value instead of null is given by `coalesce`'],
   ['?', 'a choice is made by `if`'],

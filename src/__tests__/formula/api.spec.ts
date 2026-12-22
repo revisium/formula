@@ -232,6 +232,20 @@ describe('the types of a host', () => {
     expect(formula).toMatchObject({ kind: 'integer', nullable: false });
   });
 
+  it('should not have to know that a neighbour may be absent', () => {
+    const nullableOf = (source: string) =>
+      compiled(source, {
+        typeOf: ({ kind }) =>
+          kind === 'position'
+            ? { kind: 'integer', nullable: false }
+            : { ...row, field: () => ({ kind: 'number', nullable: false }) },
+      }).nullable;
+
+    expect(nullableOf('a')).toBe(false);
+    expect(nullableOf('@prev.a')).toBe(true);
+    expect(nullableOf('if(@index == 0, 0, @prev.a)')).toBe(false);
+  });
+
   it('should give rows of other tables when it can', () => {
     const list: ValueType = { kind: 'list', nullable: false, item: () => row };
     const source = 'sum(@referrers(orders.customer)[*].amount)';

@@ -303,9 +303,12 @@ export const mutants: readonly Mutant[] = [
       "return container === 'dictionary' ? scalar('text')",
       "return container ? scalar('text')",
     ],
-    ['offset === -1 && facts.has', 'facts.has'],
-    ['nullable: type.nullable || !isSure', 'nullable: type.nullable'],
   ),
+  ...around('check/facts', ['offset === -1 && facts.has', 'facts.has']),
+  ...around('check/path-checker', [
+    'type.nullable || !isKnownToExist(origin, facts)',
+    'type.nullable',
+  ]),
   ...characters(
     'values/characters',
     [
@@ -354,7 +357,10 @@ export const mutants: readonly Mutant[] = [
     ['requireDigits(digits, 0);', 'requireDigits(digits, -MOST_DIGITS);'],
     ['const NUMBER = /^-?\\d+', 'const NUMBER = /^-?(?:0|[1-9]\\d*)'],
   ),
-  ...rounding('language/parameters', ['range: [0, 15]', 'range: [-15, 15]']),
+  ...rounding('language/parameters', [
+    'range: [0, MOST_DIGITS]',
+    'range: [-MOST_DIGITS, MOST_DIGITS]',
+  ]),
   ...limits('base/budget', [
     'if (this.remaining < 0)',
     'if (this.remaining <= 0)',
@@ -495,8 +501,8 @@ export const mutants: readonly Mutant[] = [
       "arg.type === 'Path' ? printNode(arg) : `(${printNode(arg)})`",
       'printNode(arg)',
     ],
-    ['TWINS.get(form) ?? form', 'form'],
-    ['if (names.length !== args.length) {', 'if (false) {'],
+    ['TWINS.get(meant) ?? meant', 'meant'],
+    ['rewrite?.length === args.length', 'rewrite'],
   ),
   ...hints(
     'check/checker',
@@ -524,9 +530,9 @@ export const mutants: readonly Mutant[] = [
     ],
     ['factsWhen(node.operand, !outcome)', 'factsWhen(node.operand, outcome)'],
   ),
+  ...reads('syntax/ast', ['[node, ...inside]', '[...inside, node]']),
   ...reads(
     'context/reads',
-    ['[node, ...inside]', '[...inside, node]'],
     ['last.at === -1', 'false'],
     ['path: pathText(from)', 'path: pathText(placeOf(from))'],
     ["step.kind === 'entry' ? { kind: 'each' } : step", 'step'],

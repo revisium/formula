@@ -5,16 +5,11 @@ import {
   type FormulaLimits,
   type LimitOptions,
 } from '../base/limits';
-import type { ScalarKind } from '../values/kinds';
+import type { Node } from '../syntax/ast';
+import type { ScalarKind, ValueKind } from '../values/kinds';
 import { Evaluation } from '../evaluation/evaluation';
 import type { ValueSource } from '../evaluation/value-source';
-import {
-  BOOLEAN,
-  INTEGER,
-  NUMBER,
-  TEXT,
-  type Parameter,
-} from '../language/parameters';
+import { parameterOf, SCALAR } from '../language/parameters';
 import { Checker } from '../check/checker';
 import { requireFit, type Checked } from '../check/fit';
 import type { TypeSource } from '../check/type-source';
@@ -72,12 +67,12 @@ function checkWithin(
   result: unknown,
 ): CompileOutcome {
   const root = rootWithin(tree, limits);
-  const checker = new Checker(types, new Budget(limits));
-  const checked = checker.check(root, tree.source);
-  if (!checked) {
-    return refusalOf(tree.source, checker.problems);
+  const budget = new Budget(limits);
+  const outcome = typed(root, tree.source, types, budget, result);
+  if (!outcome.ok) {
+    return outcome;
   }
-  requireResult(checked, result);
+  const { checked } = outcome;
   const formula: Formula = {
     tree,
     kind: checked.type.kind as Formula['kind'],
@@ -103,20 +98,31 @@ export function compile(
   }
 }
 
-const RESULTS: ReadonlyMap<unknown, Parameter> = new Map([
-  ['integer', INTEGER],
-  ['number', NUMBER],
-  ['text', TEXT],
-  ['boolean', BOOLEAN],
-]);
+/** The one way through the checker, for a formula to keep and for one computed at once. */
+export function typed(
+  root: Node,
+  source: string,
+  types: TypeSource,
+  budget: Budget,
+  result?: unknown,
+): OrRefusal<{ readonly checked: Checked }> {
+  const checker = new Checker(types, budget);
+  const checked = checker.check(root, source);
+  if (!checked) {
+    return refusalOf(source, checker.problems);
+  }
+  if (result !== undefined) {
+    requireFit(parameterOf(scalarKind(result)), checked);
+  }
+  return { ok: true, checked };
+}
 
-function requireResult(formula: Checked, wanted: unknown): void {
-  const result = RESULTS.get(wanted);
-  if (result) {
-    requireFit(result, formula);
-  } else if (wanted !== undefined) {
+function scalarKind(wanted: unknown): ValueKind {
+  const kind = SCALAR.kinds.find((each) => each === wanted);
+  if (!kind) {
     throw invalidInput('There is no such kind of a result');
   }
+  return kind;
 }
 
 /** Apart from `check`, so that a formula keeps nothing but its evaluator. */
