@@ -85,3 +85,19 @@ limit are reported, and a number is lowered if its worst case exceeds 50 ms or 5
 - Feature inventory: scratchpad `formula-inventory/INVENTORY.md` (749-expression corpus with results).
 - Consumers and product needs: scratchpad `formula-consumers/REPORT.md`.
 - Security audit: scratchpad `formula-audit2/REPORT.md` and probes.
+
+## Rulings after stage 2 (orchestrator, 2026-12-22)
+
+- Work is charged by cost weights, not a flat step: 1 per node and item, 1 per 16 characters of text
+  built, 10 for `pow`/`exp`/`log`, number-to-text, `tonumber` and each dictionary key, 20 for `round`.
+  The `work` default stays 1,000,000.
+- Cache default: 1,000 formulas and 400,000 characters of source in total.
+- Text is measured in code points, not UTF-16 units, in `length`, `left`, `right` and the string-length
+  limit, so a result never contains half of a character and matches what the database counts.
+- `run` without a schema keeps the typed formula of the previous call for the same source and reuses it
+  while the data keeps the same kinds; a mismatch falls back to deriving types again. Repeated
+  evaluation through `run` must cost about what typed evaluation costs.
+- Size: the 1,300-line target for the core was missed (2,349). Accepted for now; a reduction pass
+  comes after all behaviour is in place (stage 5), not before.
+- A dictionary with millions of keys cannot be bounded by the work budget (the runtime lists the keys
+  first). Documented as the caller's row-size concern.
