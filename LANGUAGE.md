@@ -1217,3 +1217,113 @@ Section 5.4 "waiting": "number formatting" now means only separators, currency a
 | F8 | any | `format(-0.001, 2)` · `format(-0.005, 2)` | `"0.00"` · `"-0.01"` — no minus zero |
 | F9 | any | `format(1e21, 2)` · `format(1e-7, 2)` · `format(1e-7, 10)` | `"1000000000000000000000.00"` · `"0.00"` · `"0.0000001000"` — never an exponent |
 | F10 | any | `format(1.5, 16)` · `format(1.5, -1)` · `format(1.5, 0.5)` | refused at save time: `invalid-value` · `invalid-value` · `type-mismatch` |
+
+### Amendment 3 — rulings after the coverage check
+
+Input: `next-inputs/COVERAGE.md` (416 formulas). The function table goes from 30 to **34**
+(`nullif`, `first`, `find`, `right` added; `substring` gains a short form).
+
+#### A3.1 Determinism (owner's decision)
+
+`^`, `exp`, `ln`, `log10` use the runtime's built-in math. Their last digit may differ between
+JavaScript engines and from a recomputation in the database; where that matters the formula rounds.
+Everything else stays bit-identical everywhere: `+ - * / %`, `sqrt` (correctly rounded by IEEE), `round`,
+`format`, `floor`, `ceil`, comparisons, number-to-text. This replaces: "same bits on every runtime" in
+the 5.2 row of `sqrt`/`exp`/`ln`/`log10` (now only `sqrt`); the A8 reason for keeping `sqrt` and
+`log10` (now: `sqrt` is exact, `log10` is the runtime's more accurate form); "deterministic" in the
+Part A table of section 8 (now: no time, no random, no environment; four functions exact to the last
+digit but one). The extra work weight of `^`/`exp`/`ln` is dropped.
+
+#### A3.2 Traps
+
+**(a) A computed index must not wrap.** Counting from the end becomes its own step, written only with
+a literal; an index expression never counts from the end.
+
+| Step | Meaning |
+|---|---|
+| `[-n]` — a minus and an integer literal, nothing else | the n-th item from the end |
+| `[expr]` | the item at that index from 0; **below 0 or past the end: null** |
+
+`items[-1]` is the last item. `@parent.items[@index - 1]` in the first item is null (as `@prev`),
+no longer the last item. Grammar: `step = "." name | "[" "*" "]" | "[" "-" int "]" | "[" expr "]"`;
+the read step is `from-end(n)`. The same holds for `substring`: a start below 0 is clipped to 0, it
+does not count from the end (A3.3).
+
+**(b) `number("09")`.** `number` accepts leading zeros: an optional `-`, digits, an optional fraction,
+an optional exponent — nothing else (no spaces, no `+`, no hex). `number("09")` is `9`. Number literals
+in a formula stay in JSON form. The `invalid-value` message lists what is accepted.
+
+**(c) Blank text.** `coalesce` keeps its meaning: `""` is a value, not null. One function is added for
+"this value means nothing here":
+
+`nullif(value, nothing)` → the value, or null when it equals `nothing` (same kind; null in, null out).
+
+```
+coalesce(nullif(nickname, ""), name, "Anonymous")         fallback over text fields that default to ""
+"{first}{coalesce(" {nullif(middle, "")}", "")} {last}"   optional fragment
+total / nullif(count, 0)                                  null instead of division-by-zero
+```
+
+**(d) Picking one value with `sum(if(…))`.** No rule changes: `sum` of nothing is 0 by the owner's rule.
+The one-page text says: *to pick a value use `first`, `min` or `max`, never `sum`*.
+`first(if(rates[*].code == code, rates[*].rate, null))` is null when nothing matches.
+
+#### A3.3 Missing capabilities
+
+| Capability | Ruling | Exact rule |
+|---|---|---|
+| First of many, or the item meeting a condition | **Add** `first(list)` | Aggregate: the first item that is not null, in list or key order; null if none. Any scalar kind. Not a second spelling of `[0]`: it takes a per-item expression and skips nulls. `coalesce(titles["en"], first(titles[*]), "")`; `first(if(variants[*].active, variants[*].name, null))`. No `last` until asked for. |
+| `substring(text, start)` | **Add** as a short form | Without the count: to the end of the text. `start` below 0 is clipped to 0, past the end gives `""`. |
+| Tail of a text | **Restore** `right(text, n)` | The last `n` code points; all of a shorter text; `""` for `n ≤ 0`. Needed because a start no longer counts from the end. `left` stays cut (`substring(t, 0, n)`). |
+| Position in a text | **Add** `find(text, part)` | → integer: the position (from 0, in code points) of the first occurrence; **null** if there is none; `0` for an empty part. `substring(email, find(email, "@") + 1)`. Last occurrence (`findlast`) waits. |
+| Date arithmetic | **Reserve** | The name `days` (day number of an ISO date text) is kept free; dates stay postponed as a whole. |
+| Item position inside `[*]` | **Reserve** | `list[*].@index` and `dict[*].@key` — a context word as a step after `[*]` — is the form it will take. Today: a computed field on the item. |
+| Thousands separators | **Reserve** | A third argument of `format`. |
+| Padding | **Wait** | `pad`; one formula, and the template workaround is exact for a known width. |
+| Count of distinct values | **Wait** | An ordinary aggregate later. |
+| Joining a few values, skipping empty ones | **Refuse** | `coalesce(", {nullif(x, "")}", "")` fragments do it without a new exception to the null rule. |
+| Word count, slug of any title | **Refuse** | Both need character classes, i.e. a decision on regular expressions. |
+| Aggregate per outer item | **Refuse** | A computed field on the outer item is the answer and keeps the each-item rule whole. |
+| List or object as a result, first-only `replace`, `sign`, `null` as an argument, current date, random | **Unchanged** | Postponed, cut or excluded as before. |
+
+#### A3.4 What a message may suggest
+
+1. A hint may show formula text only if that text is **equivalent to the whole flagged expression and
+   compiles**; hints are printed from a rewritten tree, never pasted from pieces, and a test compiles
+   every one. Otherwise the hint names the form without filling it in.
+2. `+` with text: everything before the first text operand is one number and becomes **one**
+   placeholder; each later operand its own. `qty + 1 + "."` → `"{qty + 1}."`;
+   `price * 2 + 1 + " USD"` → `"{price * 2 + 1} USD"`.
+3. A list without `[*]` given to an aggregate: the corrected call — `count(items)` → "write
+   `count(items[*])`".
+4. A list given to a text function that has an aggregate twin: the twin — `length(tags)` → "write
+   `count(tags[*])`"; `contains(tags, "a")` → "write `includes(tags[*], "a")`".
+5. A list or per-item expression anywhere else (a result, an `if` branch): no rewrite — "a list is not
+   a value; fold it with `count`, `sum`, `avg`, `min`, `max`, `join`, `includes` or `first`".
+   `items.price` → "write `items[*].price`"; `a & b` → "text is joined in a template: `"{a}{b}"`".
+6. Unknown function: first a fixed table of names from other languages with their form here (`pow` →
+   `^`; `log` → `ln`; `tostring`, `text`, `concat` → a template; `tonumber` → `number`; `last` →
+   `[-1]`; `left` → `substring`; `sign` → `if`; `map`, `filter` → a `[*]` expression with `if`;
+   `len` → `length`; `average` → `avg`; `ifnull` → `coalesce`); then a name that differs only by case
+   or by one character; otherwise nothing but "there is no such function" and the list of functions.
+
+#### A3.5 Never used by the 40 new tasks
+
+- `sqrt`, `ln`, `log10`, `abs`, `upper`, `contains`, `startswith`, `endswith`: **keep.** All are used by
+  the product examples, each is the only spelling of what it does, none costs a rule.
+- `@key`, `@outer.@key`, three-level `@parent`, lists of lists, an index together with `[*]`: **keep.**
+  None is a feature of its own: each follows from the general rules, and removing one would add an
+  exception.
+
+#### A3.6 What this replaces
+
+Section 1 (as amended): `items[-1]` stays; add "an index below 0 or past the end is null"; functions:
+the 34 names — `if` `isnull` `coalesce` `nullif` · `round` `floor` `ceil` `abs` `sqrt` `exp` `ln` `log10`
+`min` `max` · `length` `upper` `lower` `trim` `substring` `right` `find` `replace` `contains`
+`startswith` `endswith` `number` `format` · `sum` `avg` `count` `join` `includes` `first` `keys`.
+Section 2.1 step table: the row `[integer expression]` loses "negative from the end" and the row `[-n]`
+is added. Section 4.2: "`[i]` below 0" joins "out of range"; `first` joins `avg`/`min`/`max`; `nullif`
+and `find` are scalar functions. Section 5.2 `substring`: "negative from the end, as an index" →
+"below 0 is clipped to 0; the count is optional". A8: `right` is no longer cut. Section 5.3:
+`first(l)` → `l[0]` holds for a plain list; `first` now exists as the null-skipping aggregate.
+Section 7 and A9 examples: none changes value (every `[-1]` there is a literal).
