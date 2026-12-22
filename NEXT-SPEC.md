@@ -101,3 +101,18 @@ limit are reported, and a number is lowered if its worst case exceeds 50 ms or 5
   comes after all behaviour is in place (stage 5), not before.
 - A dictionary with millions of keys cannot be bounded by the work budget (the runtime lists the keys
   first). Documented as the caller's row-size concern.
+
+## Rulings after stage 3 and the language design (orchestrator, 2026-12-22)
+
+- The language is redesigned: `LANGUAGE.md` (the Fable proposal, chosen over the Astra one where they
+  differ, by the owner's rule) is the authority for syntax, paths, kinds, null rules, functions and
+  reason codes. It replaces the language rules listed for stage 2. The owner's decisions above stay.
+- The library ships as a major version, 1.0.0.
+- `compile` is the main entry; `./editor` is removed; non-enumerable fields stay invisible.
+- Cache default: 1,000 formulas and 100,000 characters of source in total.
+- Errors: the library returns them as values; a consumer stores null plus the error for the field and
+  does not reject the row; a formula that depends on a failed field fails with reason `upstream`.
+- Size is now a hard goal, measured as non-blank non-comment lines: master has about 2,000 lines of
+  real code (3,076 with its spec data); after stage 3 the new library has 4,382 in `src/core` and
+  `src/syntax` (math excluded). Target after stage 4: 3,000 or fewer for `src/core` + `src/syntax`
+  + `src/dependency-graph.ts`, math and generated/docs data excluded.
