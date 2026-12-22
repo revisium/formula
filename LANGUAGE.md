@@ -931,3 +931,224 @@ For the engine's formulas plugin: `/x` → `@row.x`; `../x` → `@parent.x`; `#f
    Recommended: yes; the price is that the items of a list of booleans cannot be counted directly.
 10. **Reserve `@referrers(table.field)` now** as the form of backward reads, switched on by the engine.
     Recommended: yes — the spelling is then settled before any formula uses the old path-like form.
+
+---
+
+## Amendments
+
+### Amendment 1 — text templates; names in backticks; nothing kept for habit
+
+Framing applied: no legacy; formulas are written mostly by agents and read by people; simpler wins.
+Where this amendment and sections 1–10 disagree, the amendment holds. Section 9 (migration) and the
+"hints for old syntax" in 4.4 no longer serve a purpose and are only a record.
+
+#### A1. Ruling: yes, templates — and they are the only way to join text
+
+Every text literal is a template: `"{title} — ${price}"`. `+` becomes numeric only. `text()` is cut.
+The language then has **no conversion operator and no overloaded operator**: a value becomes text in
+exactly one visible place, a placeholder. This removes the only exception in the kind rules (3.2), the
+`1 + 2 + "x"` / `"x" + 1 + 2` order trap, and the choice between `+`, `concat` and `&`.
+
+#### A2. Syntax and lexical rules
+
+- **Which literals:** all of them. There is one kind of text literal; one without placeholders is
+  plain text. No marked form (`f"…"`), so there are not two kinds of strings to choose between.
+- **Delimiter:** `{` expression `}`. `$` is an ordinary character: `"${price}"` is a dollar sign
+  followed by the price. (`${…}` as the delimiter would make exactly the currency case — the owner's
+  own example — the awkward one.)
+- **Literal braces:** `\{` and `\}`. An unescaped `}` outside a placeholder and an empty placeholder
+  `{}` are `syntax` problems. Escapes are now `\\ \" \' \n \t \r \{ \} \u{…}`.
+- **Inside a placeholder:** any expression of the language, with white space allowed around it —
+  including calls, text literals and therefore nested templates:
+  `"{sku}{if(gift, " (gift)", "")}"`. The parser is recursive: a quote inside a placeholder opens a new
+  literal, whichever quote the outer one uses. Each placeholder counts as one level of nesting (limit
+  64). There is no format suffix (`{x:.2f}`); rounding is `round`.
+- **Each-item:** a template is an ordinary operation over its placeholders, so the each-item rule
+  applies unchanged: `join("{lines[*].sku} ×{lines[*].qty}", ", ")`. All `[*]` reads in one template
+  must walk the same list; a per-item template must be inside an aggregate.
+- **Tree and printing:** one node, `Template { parts: (text | expression)[] }`, text parts never
+  adjacent. The printer writes text parts with escapes and each placeholder as `{` canonical expression
+  `}`; `parse(print(t))` equals `t`. A rename rewrites the source in place by offsets, as elsewhere.
+- **Positions:** every token inside a placeholder has its offset in the whole formula source, so a
+  problem or error points at the exact place inside the literal; a bad escape points at its backslash,
+  an unclosed placeholder at its `{`.
+
+Grammar, replacing the `string`, `char`, `escape`, `braced` and `name` rules of 6.1/6.2:
+
+```
+string       = '"' { char | escape | placeholder } '"'  |  "'" { char | escape | placeholder } "'" ;
+placeholder  = "{" expr "}" ;
+char         = any character except the quote in use, "\", "{", "}", U+0000–U+001F ;
+escape       = "\\" | "\"" | "\'" | "\n" | "\t" | "\r" | "\{" | "\}" | "\u{" hex{1,6} "}" ;
+name         = identifier | quoted-name ;
+quoted-name  = "`" ( name-char | "\`" | "\\" )+ "`" ;     name-char: any character except "`", "\", U+0000–U+001F
+```
+
+`{` and `}` are no longer tokens outside a text literal.
+
+#### A3. Braced names → backticks
+
+With `{…}` meaning "expression" inside text, `{unit-price}` outside text (a name) and `"{unit-price}"`
+inside (a subtraction) would be the same characters with different meanings, and a quoted name in a
+placeholder would be `{{unit-price}}`. One of the two has to move, and the placeholder is the more
+frequent and the more read. Names that are not plain words are now written in backticks:
+`` `unit-price` ``, `` `ship to`.`zip.code` ``, `` @parent.`tax rate` ``, `` "{`unit-price` * 2} USD" ``.
+My earlier objection (backticks break Markdown inline code) weighed human typing in documents; formulas
+live in JSON, where a backtick needs no escaping, and documents use fenced blocks. Everything else about
+names stands (2.1): a quoted name is just a name, usable wherever a name is.
+
+#### A4. `+`, `text()`, `join()`
+
+- `+` takes numbers only. Text with `+` is `type-mismatch`: "write `"{a}{b}"`".
+- `text(x)` is cut: `"{x}"`.
+- `join(list, separator)` stays — it is an aggregate (many items to one text), not a second way to
+  join two values. `number(text)` stays.
+- There is no operator on text at all; `"{a}{b}"` is how two texts are put together.
+
+#### A5. Kinds and null
+
+- A placeholder takes `text`, `number`, `integer` or `boolean`. An object, a list or the literal `null`
+  is `type-mismatch`. The template's kind is `text`.
+- Text is inserted as it is; a number as the shortest decimal that reads back the same (ECMAScript
+  form: `9.5`, `0.1`, `1e+21`); an integer as its digits; a boolean as `true` / `false`.
+- **A null placeholder makes the whole template null** — the null rule, with no sixth exception. For
+  labels this is the more useful behaviour, because it composes:
+  - a fallback for the whole label: `coalesce("{price} {currency}", "price on request")`;
+  - an optional fragment: `"{first}{coalesce(" {middle}", "")} {last}"` — the inner template is null
+    when `middle` is, and `coalesce` turns the fragment into nothing, separator included;
+  - the "empty string" behaviour for one value: `"{coalesce(note, "")}"`.
+  An empty-string default would print half-labels ("Order  for ") silently and leave no short way to
+  say "no label when a part is missing".
+- Placeholders are computed left to right, all of them, so an error outweighs a null (rule 4.1.5).
+
+#### A6. Limits and cost
+
+A template costs 1 unit as a node, its placeholders their own cost, 1 unit per 16 characters built,
+and the number-to-text weight (10) per number inserted. The result is subject to the produced-text cap
+(1,000,000 code points), checked before the text is built. A per-item template costs items × that.
+Source length, node count and nesting limits apply to the source as a whole; a placeholder is a nesting
+level.
+
+#### A7. Engine requirements
+
+Unchanged. A read inside a placeholder is an ordinary read with origin, steps and offsets; it appears in
+the static list of reads; a rename rewrites it in place; the checker types the template as non-null
+`text` only if every placeholder is non-null, and passes narrowing facts into placeholders as into any
+argument. Nothing in a template needs row data to parse or type.
+
+#### A8. What else existed for habit or typing convenience
+
+| Item | Ruling |
+|---|---|
+| A plain list as an aggregate argument (`sum(scores)` for `sum(scores[*])`) | **Cut.** Aggregates take a per-item expression, always written with `[*]`: `sum(scores[*])`, `count(items[*])`, `includes(tags[*], "a")`. A list without `[*]` is one value, usable only with an index, `[*]` and `isnull`. The last double spelling in the language goes. |
+| `text(x)` | **Cut** (A4). |
+| `left(t, n)`, `right(t, n)` | **Cut**: `substring(t, 0, n)`, `substring(t, -n, n)`. Spreadsheet names for what `substring` does. |
+| `sign(x)` | **Cut**: no demand anywhere; a three-branch `if`. |
+| Syntax-error hints for the old forms (`/x`, `../x`, `#x`, `d{*}`) | **Cut.** Hints stay for what an agent writes out of habit from other languages: `&&`, `\|\|`, `!x`, `? :`, `??`, `=`, text with `+`, an uppercase function name. |
+| Section 9, migration table | **Cut** as a deliverable; no formulas exist to migrate. |
+| Two quote styles | **Keep.** Not habit: formulas are stored in JSON strings (single quotes need no escaping there) and labels contain apostrophes (double quotes need none). The printer writes double quotes. |
+| `sum(scores)`-style shorthand aside, `min`/`max` with two or more numbers under the same name as the aggregates | **Keep**: different arity, no double spelling. |
+| `@row.x` accepted in a formula of the row | **Keep**: it states intent and survives a move. |
+| `-a ^ b` and `a ^ b ^ c` as syntax errors | **Keep**: people read formulas, and readers disagree about both. |
+| `sqrt`, `log10`, exponent in number literals | **Keep**: exactness (`sqrt`, `log10` are not reproducible bit for bit through `^` and `ln`), and `1e-7` is how such a number prints. |
+| Multi-branch `if`, `coalesce`, `isnull`, lowercase-only names, `==`, reserved `in is where`, `count` refusing booleans, required `join` separator | **Keep**: each is the single spelling of something needed. |
+
+The function table is now 29: `if` `isnull` `coalesce` · `round` `floor` `ceil` `abs` `sqrt` `exp` `ln`
+`log10` `min` `max` · `length` `upper` `lower` `trim` `substring` `replace` `contains` `startswith`
+`endswith` `number` · `sum` `avg` `count` `join` `includes` `keys`.
+
+#### A9. Exactly what this replaces
+
+**Section 1 (one page).** Replace the "Values", "Fields", "Operators", "Each item" and "Functions"
+paragraphs with:
+
+> **Values.** `12`, `1.5`, `1e-7`; `true`, `false`; `null`; text in `"…"` or `'…'`.
+> **Text.** A text may hold values in braces: `"{title} — ${price}"`, `"{round(rate * 100)}%"`. Any
+> formula may stand in the braces. Literal braces are `\{` `\}`; other escapes `\" \' \\ \n \t \r \u{1F600}`.
+> This is the only way to join text; a null value makes the whole text null.
+> **Fields.** `price` is a field of the object the formula is in; `owner.name` goes inside an object.
+> A name that is not a plain word goes in backticks: `` `unit-price` ``, `` owner.`first name` ``.
+> **Operators**, loosest first: `or`; `and`; `not`; `== != < <= > >=`; `+ -`; `* / %`; unary `-`; `^`.
+> Arithmetic takes numbers only. Nothing converts, except a value placed in a text.
+> **Each item.** An expression that reads `[*]` is computed for each item, and an aggregate folds the
+> results: `sum(items[*].price * items[*].qty)`, `count(items[*])`, `join("{items[*].sku} ×{items[*].qty}", ", ")`.
+> All `[*]` in one such expression must walk the same list.
+> **Functions** (lowercase only): the 29 names of A8.
+
+**Section 2.** `{any name}` → `` `any name` `` everywhere (2.1 start and step tables, 2.3 rows, 2.4, 2.5
+"braces allowed", 2.6 "printed in braces", 2.7 Airtable row: only bare-name references are borrowed).
+In 2.3, `tags` "in an aggregate, or `tags[*]`" → `tags[*]` only; `count(items)` → `count(items[*])`;
+`count(matrix)` → `count(matrix[*])`. In 2.5, `count(@referrers(kids.parent))` →
+`count(@referrers(kids.parent)[*])`.
+
+**Section 3.** 3.1: `null` may also not stand in a placeholder. 3.2: delete the row "`a + b` — text
+with …"; add the row "`"…{x}…"` — placeholders text, number, integer or boolean — text". Replace the
+first two bullets with: "The only place a value becomes text is a placeholder (formats in A5).
+`number(text)` converts back. There is no conversion to boolean." Delete `sign` from the integer
+bullet; "the count of `left`/`right`/`substring`" → "the start and count of `substring`". 3.3: delete
+rule 5 except its second sentence, which becomes: "A list without `[*]` is one value: `scores * 2` and
+`sum(scores)` are refused with 'write `scores[*]`'; `isnull(tags)` asks whether the list is missing,
+`isnull(tags[*])` asks it of each item."
+
+**Section 4.** 4.2: "text joining" in the first row → a new row "`"…{x}…"` — null if any placeholder is
+null". 4.4 `syntax`: hints as in A8; add unclosed placeholder, empty placeholder, unescaped `}`.
+`unknown-function` also answers `text`, `left`, `right`, `sign`, `concat` with the replacement. No new
+reason codes.
+
+**Section 5.** 5.2: delete `sign`, `left`/`right`, `text`; `substring(text, start, n)` unchanged;
+"`list` = a list field or a per-item expression" → "a per-item expression". 5.3 `concat` → a template.
+
+**Section 6.** 6.1: rules as in A2; reserved-word and non-ASCII names are written in backticks
+(`` `in` ``, `` `цена` ``); "A line break inside a text is written `\n`" stands. 6.2: `name` as in A2;
+`primary`'s `string` is the template. 6.4: a placeholder is a nesting level.
+
+**Section 7, replaced examples** (same row, same places):
+
+| # | Formula | Kind | Value |
+|---|---|---|---|
+| 1 | `"{title} — {currency}"` | text | `"Spring sale — USD"` |
+| 2 | `"{title} ({count(orders[*])} orders)"` | text | `"Spring sale (2 orders)"` |
+| 3 | `` `unit-price` * 2 `` | number | `19` |
+| 4 | `` "{`ship to`.city}, {`ship to`.`zip.code`}" `` | text | `"Riga, LV-1010"` |
+| 6 | `` rates[currency] * `unit-price` `` | number? | `11.875` |
+| 11 | `join("{keys(rates)}={rates[*]}", "; ")` | text | `"EUR=1; GBP=0.75; USD=1.25"` |
+| 16 | `"{tags[0]}/{tags[-1]}"` | text? | `"new/sale"` |
+| 18 | `includes(tags[*], "sale") and count(tags[*]) == 2` | boolean | `true` |
+| 19 | `avg(scores[*])` | number? | `4` |
+| 31 | `if(isnull(coupon), "no coupon", "coupon {coupon}")` | text | `"no coupon"` |
+| 33 | `"{upper(coupon)}!"` | text? | null |
+| 35 | `1 / (count(tags[*]) - 2)` | number | error `division-by-zero` at 2 |
+| 36 | `if(count(tags[*]) == 2, 0, 1 / (count(tags[*]) - 2))` | number | `0` |
+| 40 | `"{id}/{@row.currency}"` | text | `"A/USD"` |
+| 45 | `count(tags[*])` in an order | — | refused, `unknown-field` |
+| 49 | `"{@outer.@index + 1}.{@index + 1}"` | text | `"1.2"` |
+| 53 | `"{@parent.id}-{sku}{if(gift, " (gift)", "")}"` | text | `"A-cup (gift)"` |
+| 56 | `count(tags[*])` in a line | integer | `0` |
+| 57 | `includes(@row.tags[*], "sale") and not gift` | boolean | `false` |
+| 69 | `"{@key}: {qty - coalesce(reserved, 0)}"` | text | `"riga: 10"` |
+
+**Section 8.** The rejections of backticks, of "`&` for joining text" (now: both `+` and `&` lose to
+templates) and the Part C row "`concat` and `&` instead of `+`" (now: adapted — `+` is numeric only, as
+the engine team asked; joining is a template, not `&`/`concat`) are superseded; `text(x)` in the Part C
+"adopted" row is withdrawn.
+
+**Section 10.** Question 4 becomes: "Unusual names in backticks, text values in braces" — recommended.
+No other question changes.
+
+#### A10. Twelve examples of joining text (sample row of section 7)
+
+| # | Place | Formula | Value |
+|---|---|---|---|
+| T1 | row | `` "{title} — ${`unit-price`}" `` | `"Spring sale — $9.5"` |
+| T2 | row | `"{round(taxRate * 100)}% tax"` | `"25% tax"` |
+| T3 | row | `"1 {currency} = {rates["EUR"] / rates[currency]} EUR"` | `"1 USD = 0.8 EUR"` |
+| T4 | row | `"Coupon: {coupon}"` | null |
+| T5 | row | `coalesce("Coupon: {coupon}", "No coupon")` | `"No coupon"` |
+| T6 | row | `"{title}{coalesce(" ({note})", "")}"` | `"Spring sale"` |
+| T7 | row | `"\{{title}\}"` | `"{Spring sale}"` |
+| T8 | row | `join("{orders[*].id}: {orders[*].customer.name}", "; ")` | `"A: Ann"` — order B's text is null and is skipped |
+| T9 | row | `"{count(orders[*].lines[*])} lines, {sum(orders[*].lines[*].qty)} pcs"` | `"4 lines, 10 pcs"` |
+| T10 | order A | `"VIP: {customer.vip}"` | `"VIP: true"` (order B: null) |
+| T11 | order A | `join("{lines[*].sku} ×{lines[*].qty}", ", ")` | `"pen ×2, cup ×1, bag ×3"` |
+| T12 | line (cup) | `"{@parent.id}{sku}"` | `"Acup"` — two texts put together |
+| — | row | `title + "!"` | refused, `type-mismatch`: "write `"{title}!"`" |
