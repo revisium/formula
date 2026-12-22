@@ -8,8 +8,8 @@
 - [Compute](#compute): `compile`, `parse`, `check`, `run`
 - [Types and values](#types-and-values): `fieldTypes`, `jsonValues`, `failedRead`, sources of your own
 - [Dependencies, rename, print](#dependencies-rename-print): `dependencies`, `pathText`, `rename`, `print`
-- [Order of formulas](#order-of-formulas): `buildDependencyGraph`, `detectCircularDependencies`, `getTopologicalOrder`
-- [Tables](#tables): `formulaFunctions`, `defaultLimits`, `formulaSpec`
+- [Order of formulas](#order-of-formulas): `orderOf`
+- [Data](#data): `defaultLimits`, `formulaSpec`
 - [Limits](#limits)
 - [Work](#work)
 - [What the caller must do](#what-the-caller-must-do)
@@ -32,9 +32,9 @@ if (!compiled.ok) {
 }
 const { formula } = compiled;
 
-const rootData = { rate: 2, items: [{ price: 10, qty: 1 }, { price: 5, qty: 3 }] };
-rootData.items.map((_, index) =>
-  formula.evaluate(jsonValues({ rootData, field: `items[${index}].total` })),
+const row = { rate: 2, items: [{ price: 10, qty: 1 }, { price: 5, qty: 3 }] };
+row.items.map((_, index) =>
+  formula.evaluate(jsonValues(row, `items[${index}].total`)),
 );
 // => [{ ok: true, value: 20 }, { ok: true, value: 30 }]
 ```
@@ -45,10 +45,11 @@ left out for a field of the row itself. `@parent`, `@index` and `@prev` depend o
 ## Outcomes
 
 Every call that takes a formula returns `{ ok: true, … }` or what is wrong; check `ok` first. A wrong formula,
-type, value or option is never thrown. Only [`print`](#print) throws, for a tree that is none.
+type, value or option is never thrown. Two programming errors throw a `TypeError`: [`print`](#print) of what is no tree and
+[`orderOf`](#order-of-formulas) of what is no map.
 
 ```ts
-type Outcome<Known = ErrorReason> =
+type ValueOutcome<Known = ErrorReason> =
   | { readonly ok: true; readonly value: FormulaValue }
   | EvaluationError<Known>;
 
@@ -63,7 +64,7 @@ interface Problem<Known = Reason> {
   /** Where in the source of the formula the offending fragment starts. */
   readonly offset: number;
   /** What the host told about a value it could not give, for `upstream`. */
-  readonly origin?: unknown;
+  readonly cause?: unknown;
 }
 
 type FormulaValue = number | string | boolean | null;
@@ -109,7 +110,7 @@ run('1 / stock', { stock: 0 });
 - `message` is plain text of at most 1,000 characters. It quotes the formula and never holds a value of the row.
 - `offset` is where the wrong part starts, or its operator. It counts from 0, as the indexes of a JavaScript string do.
 - `problems` come in the order of the text, the first 100 of them.
-- `origin` is there only for `upstream`: what was given to [`failedRead`](#failedread).
+- `cause` is there only for `upstream`: what was given to [`failedRead`](#failedread).
 
 ## Reasons
 
@@ -129,7 +130,8 @@ type ProblemReason =
   | 'type-mismatch'
   | 'mixed-lists'
   | 'not-scalar'
-  | 'unreachable';
+  | 'unreachable'
+  | 'cycle';
 
 type ErrorReason =
   | 'division-by-zero'
@@ -157,6 +159,7 @@ Problems, found in the formula before any row is read. The examples are computed
 | `mixed-lists` | One expression walks two different lists | `sum(items[*].price * scores[*])` | One expression cannot walk both `items[*]` and `scores[*]`: `scores[*]` |
 | `not-scalar` | The formula gives an object, a list or a value for each item | `owner` | A formula must give a single value, not an object: `owner` |
 | `unreachable` | Only from `rename`: the moved field cannot be read from where the formula is |  |  |
+| `cycle` | Reserved for formulas that read one another; no call gives it yet |  |  |
 | `invalid-value` | A value outside of what is allowed | `format(price, 16)` | Expected a whole number from 0 to 15: `16` |
 | `limit` | A limit is exceeded; the message names it |  |  |
 | `invalid-input` | An argument of the call is wrong: the types, the values, `field` or the options |  |  |
@@ -174,7 +177,7 @@ Errors, found when a row is computed:
 | `limit` | A limit is exceeded; the message names it |  |  |
 | `invalid-input` | An argument of the call is wrong: the types, the values, `field` or the options |  |  |
 
-`run` does both, so it may give any reason of the two tables but `unreachable`.
+`run` does both, so it may give any reason of the two tables but `unreachable` and `cycle`.
 
 ## Compute
 
@@ -204,7 +207,10 @@ interface Formula {
   readonly kind: ScalarKind | 'null';
   readonly nullable: boolean;
   readonly reads: readonly Read[];
-  readonly evaluate: (values: ValueSource, options?: LimitOptions) => Outcome;
+  readonly evaluate: (
+    values: ValueSource,
+    options?: LimitOptions,
+  ) => ValueOutcome;
 }
 
 interface FormulaTree {
@@ -230,7 +236,7 @@ if (label.ok) {
   label.formula.kind; // => 'text'
   label.formula.nullable; // => true
   label.formula.reads.map(({ path }) => path); // => ['qty', 'note']
-  label.formula.evaluate(jsonValues({ rootData: { qty: 2, note: 'new' } })); // => { ok: true, value: '2: new' }
+  label.formula.evaluate(jsonValues({ qty: 2, note: 'new' })); // => { ok: true, value: '2: new' }
 }
 
 const half = compile('qty / 2', types, { result: 'integer' });
@@ -291,11 +297,14 @@ function run(
   source: string,
   data: Readonly<Record<string, unknown>>,
   options?: RunOptions,
-): Outcome<Reason>;
+): ValueOutcome<Reason>;
 ```
 
 ```ts
-type RunOptions = LimitOptions & Pick<JsonContext, 'field'>;
+interface RunOptions extends LimitOptions {
+  /** Where the formula is, such as `orders[0].lines[1].total`; in the row when absent. */
+  readonly field?: string;
+}
 ```
 
 Computes a formula over plain data in one call, with the types taken from the data. It reads and checks the
@@ -375,19 +384,14 @@ const refused = compile('"{photo}"', types);
 ### jsonValues
 
 ```ts
-function jsonValues(context: JsonContext): ValueSource;
+function jsonValues(
+  row: unknown,
+  field?: string,
+  options?: LimitOptions,
+): ValueSource;
 ```
 
-```ts
-interface JsonContext extends LimitOptions {
-  /** The whole row. */
-  readonly rootData: unknown;
-  /** Where the formula is, such as `orders[0].lines[1].total`; in the row when absent. */
-  readonly field?: string;
-}
-```
-
-Gives the values of one row to `formula.evaluate`. `rootData` is the whole row, also for a formula inside a
+Gives the values of one row to `formula.evaluate`. `row` is the whole row, also for a formula inside a
 list. `field` is the place in this row, with real indexes and keys: `items[0].total`, `stock["riga"].label`.
 
 | Declared | Value in the row |
@@ -409,8 +413,8 @@ const compiled = compile('price * 2', fieldTypes({ price: 'number' }));
 if (compiled.ok) {
   const { evaluate, nullable } = compiled.formula;
   nullable; // => false
-  evaluate(jsonValues({ rootData: {} })); // => { ok: true, value: null }
-  evaluate(jsonValues({ rootData: { price: '5' } }));
+  evaluate(jsonValues({})); // => { ok: true, value: null }
+  evaluate(jsonValues({ price: '5' }));
   // => { ok: false, reason: 'data-mismatch', message: 'The value in the data is not a number: `price`', offset: 0 }
 }
 ```
@@ -418,11 +422,11 @@ if (compiled.ok) {
 ### failedRead
 
 ```ts
-function failedRead(origin?: unknown): unknown;
+function failedRead(cause?: unknown): unknown;
 ```
 
 Put it in the row in place of a value that could not be computed. A formula that reads it fails with
-`upstream` and gives `origin` back.
+`upstream` and gives `cause` back.
 
 ```ts
 import { failedRead, run } from '@revisium/formula';
@@ -436,7 +440,7 @@ run('price + tax', row);
 //      reason: 'upstream',
 //      message: 'The value read is itself an error: `tax`',
 //      offset: 8,
-//      origin: { field: 'tax', reason: 'division-by-zero' },
+//      cause: { field: 'tax', reason: 'division-by-zero' },
 //    }
 ```
 
@@ -541,7 +545,7 @@ interface Read {
    */
   readonly path?: string;
   /** The place of it in the schema: the same path with `[*]` for every item. */
-  readonly field?: string;
+  readonly place?: string;
   /** Where it is written. */
   readonly start: number;
   readonly end: number;
@@ -586,12 +590,12 @@ import { dependencies, parse } from '@revisium/formula';
 const parsed = parse('price * @parent.rate + @prev.total');
 if (parsed.ok) {
   const found = dependencies(parsed.tree, 'items[2].total');
-  found.ok && found.reads.map(({ path, field }) => [path, field]);
+  found.ok && found.reads.map(({ path, place }) => [path, place]);
   // => [['items[2].price', 'items[*].price'], ['rate', 'rate'], ['items[1].total', 'items[*].total']]
 }
 ```
 
-`path` is in the row, `field` in the schema. Neither is there for `@index`, `@count` and `@key`. A computed index
+`path` is in the row, `place` in the schema. Neither is there for `@index`, `@count` and `@key`. A computed index
 is `[*]` in `path`.
 
 ### pathText
@@ -678,97 +682,65 @@ A formula may read a field that is computed by another formula. The library comp
 order and the row between them are yours.
 
 ```ts
-function buildDependencyGraph(
-  dependencies: Readonly<Record<string, readonly string[]>>,
-): DependencyGraph;
-
-function detectCircularDependencies(
-  graph: DependencyGraph,
-): CircularDependencyResult;
-
-function getTopologicalOrder(
-  graph: DependencyGraph,
-): TopologicalOrderResult;
+function orderOf(
+  dependencies: ReadonlyMap<string, Iterable<string>>,
+): OrderOutcome;
 ```
 
 ```ts
-interface DependencyGraph {
-  nodes: Set<string>;
-  edges: Map<string, Set<string>>;
-  /** What is wrong with the dependencies given: there is nothing in the graph then. */
-  error?: string;
-}
-
-interface CircularDependencyResult {
-  hasCircular: boolean;
-  cycle: string[] | null;
-  /** Why nothing is known of a cycle. */
-  error?: string;
-}
-
-interface TopologicalOrderResult {
-  success: boolean;
-  order: string[];
-  error?: string;
-}
+type OrderOutcome =
+  | { readonly ok: true; readonly order: readonly string[] }
+  /** The way back to the node it starts from, such as `['a', 'b', 'a']`. */
+  | { readonly ok: false; readonly cycle: readonly string[] };
 ```
 
-`buildDependencyGraph` takes what each field depends on. `getTopologicalOrder` puts every field after all it depends
-on, the plain fields too. The three never throw; what is wrong is in `error`.
+It takes what each field depends on, and puts every field after all it depends on, the plain fields too.
 
 ```ts
-import { buildDependencyGraph, detectCircularDependencies, getTopologicalOrder } from '@revisium/formula';
+import { orderOf } from '@revisium/formula';
 
-const graph = buildDependencyGraph({ total: ['net', 'tax'], tax: ['net'], net: ['price'] });
-detectCircularDependencies(graph); // => { hasCircular: false, cycle: null }
-getTopologicalOrder(graph); // => { success: true, order: ['price', 'net', 'tax', 'total'] }
+orderOf(new Map([['total', ['net', 'tax']], ['tax', ['net']], ['net', ['price']]]));
+// => { ok: true, order: ['price', 'net', 'tax', 'total'] }
 
-const wrong = buildDependencyGraph({ a: ['b'], b: ['a'] });
-detectCircularDependencies(wrong); // => { hasCircular: true, cycle: ['a', 'b', 'a'] }
-getTopologicalOrder(wrong);
-// => { success: false, order: [], error: 'Circular dependency detected: a -> b -> a' }
+orderOf(new Map([['a', ['b']], ['b', ['a']]])); // => { ok: false, cycle: ['a', 'b', 'a'] }
 ```
 
 All the formulas of a row:
 
 ```ts
-import {
-  buildDependencyGraph,
-  compile,
-  failedRead,
-  fieldTypes,
-  getTopologicalOrder,
-  jsonValues,
-  type Formula,
-} from '@revisium/formula';
+import { compile, failedRead, fieldTypes, jsonValues, orderOf, type Formula } from '@revisium/formula';
 
 const types = fieldTypes({ price: 'number', parts: 'integer', share: 'number', label: 'text', double: 'number' });
 const sources = { label: '"{share} each"', share: 'price / parts', double: 'price * 2' };
 
 const formulas = new Map<string, Formula>();
-const readsOf: Record<string, string[]> = {};
+const placesRead = new Map<string, string[]>();
 for (const [name, source] of Object.entries(sources)) {
   const compiled = compile(source, types);
   if (compiled.ok) {
     formulas.set(name, compiled.formula);
-    readsOf[name] = compiled.formula.reads.flatMap(({ field }) => field ?? []);
+    placesRead.set(name, compiled.formula.reads.flatMap(({ place }) => place ?? []));
   }
 }
-const { order } = getTopologicalOrder(buildDependencyGraph(readsOf));
+const ordered = orderOf(placesRead);
+if (!ordered.ok) {
+  throw new Error(`These depend on one another: ${ordered.cycle.join(' -> ')}`);
+}
+const { order } = ordered;
 
 const computeRow = (given: Record<string, unknown>) => {
-  const rootData = { ...given };
+  const row = { ...given };
   const errors: string[] = [];
   for (const name of order) {
-    const outcome = formulas.get(name)?.evaluate(jsonValues({ rootData }));
+    const outcome = formulas.get(name)?.evaluate(jsonValues(row));
     if (outcome?.ok) {
-      rootData[name] = outcome.value;
+      row[name] = outcome.value;
     } else if (outcome) {
       errors.push(`${name}: ${outcome.reason}`);
-      rootData[name] = failedRead(name);
+      row[name] = failedRead(name);
     }
   }
-  return { double: rootData.double, errors };
+  return { double: row.double, errors };
 };
 
 order; // => ['price', 'parts', 'share', 'label', 'double']
@@ -777,51 +749,17 @@ computeRow({ price: 9, parts: 0 });
 // => { double: 18, errors: ['share: division-by-zero', 'label: upstream'] }
 ```
 
-A running total such as `coalesce(@prev.total, 0) + price` reads its own field in the item before, so in the graph
-the field depends on itself. Leave out the reads whose `origin.kind` is `neighbour` and whose `field` is the
+A running total such as `coalesce(@prev.total, 0) + price` reads its own field in the item before, so
+the field depends on itself. Leave out the reads whose `origin.kind` is `neighbour` and whose `place` is the
 formula's own, and compute the items one after another: from the first for `@prev`, from the last for `@next`.
 
-## Tables
+## Data
 
 ```ts
-const formulaFunctions: ReadonlyMap<string, readonly Form[]>;
-
 const defaultLimits: FormulaLimits;
 ```
 
 ```ts
-interface Form {
-  /** `round(x, digits)` */
-  readonly text: string;
-  readonly takes: (count: number) => boolean;
-  readonly parameterAt: (index: number, count: number) => Parameter;
-  /**
-   * `numeric`: whole when every number given is whole; `shared`: the one kind of the
-   * arguments that share it.
-   */
-  readonly result: ScalarKind | 'numeric' | 'shared';
-  /** Whether the result may be null, by whether each single argument may be. */
-  readonly nullable: (args: readonly boolean[]) => boolean;
-  /** Gives a value for each entry of a dictionary, for `keys`. */
-  readonly isWalk: boolean;
-  readonly build: Build;
-}
-
-interface Parameter {
-  readonly kinds: readonly ValueKind[];
-  /** As a message calls it. */
-  readonly name: string;
-  /** Takes a value for each item, written with `[*]`. */
-  readonly isList?: true;
-  /** All such arguments of one call are of one kind. */
-  readonly isShared?: true;
-  /** Whether `null` may be written there. */
-  readonly takesNull?: true;
-  readonly range?: readonly [least: number, most: number];
-  /** What to do about an argument of another kind. */
-  readonly hints?: Partial<Readonly<Record<ValueKind, string>>>;
-}
-
 interface FormulaLimits {
   /** Characters of source text. */
   readonly sourceLength: number;
@@ -837,17 +775,6 @@ interface FormulaLimits {
   /** Places moved by one `rename`. */
   readonly moves: number;
 }
-```
-
-`formulaFunctions` holds every function with the ways to call it, for an editor or a linter. `text` is the
-signature; `build` is for the library itself. A change to this map does not reach formulas.
-
-```ts
-import { defaultLimits, formulaFunctions } from '@revisium/formula';
-
-formulaFunctions.size; // => 34
-formulaFunctions.get('round')?.map(({ text }) => text); // => ['round(x)', 'round(x, digits)']
-defaultLimits.nestingDepth; // => 64
 ```
 
 `formulaSpec` of `@revisium/formula/spec` is the language as plain data: syntax, functions with examples and rules for
@@ -898,7 +825,7 @@ A call keeps only the limits it needs:
 | `dependencies` | `sourceLength`, `nestingDepth`, `treeNodes`, `fieldSegments` |
 | `rename` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `moves` |
 
-`print`, `pathText` and the graph functions have no limits.
+`print`, `pathText` and `orderOf` have no limits.
 
 Limits are not remembered. A tree parsed with a higher limit needs it again:
 
@@ -929,10 +856,10 @@ is a whole number, `s` a text of 640 characters, `l` a list of 10 whole numbers 
 | --- | --- | --- | --- |
 | A field | 1, and 1 for each name or bracket of its path | `n` | 2 |
 | The place of the formula, `field` | 1 for each of its steps, once for each start of a path: own, `@row`, `@prev` | `n` in `l[0]` | 4 |
-| An operator, a function, a text with values | 1, and 1 for each operand, argument or part | `1 + 1` | 3 |
+| An operator, a function, a text with values | 1, and 1 for each operand, argument or part of the text, plain or a value | `1 + 1` | 3 |
 | `if`, `coalesce`, `isnull` | 1 for each condition or value tried | `if(true, n, n + n)` | 3 |
-| `and`, `or` | 1 for each operand | `true and true` | 2 |
-| An item of a list, by `[*]` | 1, and the expression for the item | `sum(l[*])` | 24 |
+| `and`, `or` | 1 for each operand, also for one that is skipped | `true and true` | 2 |
+| An item of a list, by `[*]` | 1, and the expression for the item; `includes` stops at the first that is equal | `sum(l[*])` | 24 |
 | A key of a dictionary, by `[*]`, `keys` or `@count` | 10, and 1 for each comparison of two keys in sorting | `sum(d[*])` | 15 |
 | A number placed in a text | 10 | `"{n}"` | 14 |
 | A text built, or its characters counted | 1 for 16 characters | `length(s)` | 44 |
@@ -944,8 +871,8 @@ is a whole number, `s` a text of 640 characters, `l` a list of 10 whole numbers 
 | `format` | 30, and the text built | `format(1.5, 2)` | 33 |
 | `number` | 10, and 1 for 64 characters | `number("12")` | 12 |
 
-An operation that does not depend on the item is computed once for all of them. A branch of `if` that is not chosen costs
-nothing. A check takes 1 step for each part of the formula, more when it looks for a suggestion. `run` pays for the
+An operation that does not depend on the item is computed once for all of them. What `if`, `coalesce`
+and `includes` do not reach costs nothing. A check takes 1 step for each part of the formula, more when it looks for a suggestion. `run` pays for the
 types, the check and the evaluation from one budget.
 
 ## What the caller must do
@@ -954,7 +881,7 @@ types, the check and the evaluation from one budget.
   runtime lists all the keys of a dictionary before they can be counted, about a third of a second for a million
   keys. Bound the number of keys, or the size of a row.
 - **Bound the number of evaluations.** Limits are for one call: formulas times rows multiply the time.
-- **Bound the dependency graph.** The graph functions take a time proportional to its nodes and edges.
+- **Bound the dependencies.** `orderOf` takes a time proportional to the names it is given.
 - **Pass the same raised limits to every call** that a formula goes through.
 - **Escape messages.** A message is text, not markup. Control, invisible and direction-changing characters are shown as
   escapes such as `\u{202e}`; HTML and markdown are left as they are.

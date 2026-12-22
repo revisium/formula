@@ -69,7 +69,7 @@ function examineRename(tree: FormulaTree, field: string): void {
   const reads = found.ok ? found.reads : [];
   assert(found.ok, 'dependencies refuses a tree', tree.source);
   const place = field.replaceAll(/\[(?:\d+|"[^"]*")\]/g, '[*]');
-  const moved = [...new Set(reads.flatMap((read) => read.field ?? []))]
+  const moved = [...new Set(reads.flatMap((read) => read.place ?? []))]
     .filter((from) => /^[^[]/.test(from) && !place.startsWith(from))
     .filter((from) => !from.endsWith('[*]') && from.length < LONGEST_PATH);
   const moves = moved.map((from) => ({ from, to: `${from}.\`it's\`` }));
@@ -124,7 +124,7 @@ export function examine(
     return 'problem';
   }
   const { formula } = checked;
-  const values = jsonValues({ rootData: row, field });
+  const values = jsonValues(row, field);
   const outcome = formula.evaluate(values, { limits });
   const details = { source, fields, field, row, outcome, untyped };
   if (!outcome.ok) {

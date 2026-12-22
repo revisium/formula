@@ -215,10 +215,7 @@ export const mutants: readonly Mutant[] = [
   ),
   ...each(
     'evaluation/walk',
-    [
-      '      if (value !== null) {\n        values.push',
-      '      if (value !== undefined) {\n        values.push',
-    ],
+    ['      if (value === null) {', '      if (value === undefined) {'],
     ['    evaluation.item = item;\n    evaluation.key', '    evaluation.key'],
     ['    evaluation.key = key;\n    return values;', '    return values;'],
   ),
@@ -243,7 +240,11 @@ export const mutants: readonly Mutant[] = [
       'items.reduce((total, item) => finish(total + item), 0)',
       'finish(items.reduce((total, item) => total + item, 0))',
     ],
-    ['items.some((item)', 'items.every((item)'],
+  ),
+  ...aggregates(
+    'language/control',
+    ['      return isFound;\n', '      return false;\n'],
+    ['evaluation.enter(place, 3);', 'evaluation.enter(place, 2);'],
   ),
   ...aggregates('language/parameters', [
     '    ...ORDERED.kinds,\n    ...CONTAINERS',
@@ -270,7 +271,7 @@ export const mutants: readonly Mutant[] = [
   ...dictionaries(
     'evaluation/walk',
     ['return compareTexts(evaluation.budget, one, other);', 'return 0;'],
-    ['    evaluation.key = key;\n    visit();', '    visit();'],
+    ['    evaluation.key = key;\n    return visit();', '    return visit();'],
   ),
   ...dictionaries('check/path-checker', [
     "const instead = kind === 'dictionary' ? [entry] : [each, step];",
@@ -436,7 +437,7 @@ export const mutants: readonly Mutant[] = [
   ...safety(
     'evaluation/conversion',
     ['value === 0 ? WITHOUT_SIGN : value', 'value'],
-    ['{ origin: value.origin }', '{}'],
+    ['{ cause: value.cause }', '{}'],
   ),
   ...safety('base/failure', [
     'return failures.has(value as object);',

@@ -113,7 +113,7 @@ describe('dependencies', () => {
       const [read] = readsOf(source, from);
 
       expect(read?.path).toBe(path);
-      expect(read?.field).toBe(place);
+      expect(read?.place).toBe(place);
     },
   );
 

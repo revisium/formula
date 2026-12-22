@@ -6,55 +6,45 @@ import type { Origin, PathStep } from '../syntax/ast';
 import type { ValueSource } from '../evaluation/value-source';
 import { Surroundings, type Steps } from './surroundings';
 
-export interface JsonContext extends LimitOptions {
-  /** The whole row. */
-  readonly rootData: unknown;
-  /** Where the formula is, such as `orders[0].lines[1].total`; in the row when absent. */
-  readonly field?: string;
-}
-
-/** Reads plain JSON data; whatever is wrong with the context is reported by the first read. */
-export function jsonValues(context: JsonContext): ValueSource {
-  const { rootData, field, limits } = copyOf(context);
+/**
+ * Reads plain JSON data. `field` tells where the formula is, such as `orders[0].lines[1].total`;
+ * in the row when absent. Whatever is wrong with the arguments is reported by the first read.
+ */
+export function jsonValues(
+  row: unknown,
+  field?: string,
+  options?: LimitOptions,
+): ValueSource {
   let around: Surroundings | undefined;
 
   return {
     read: (origin, spend = unlimited) => {
-      if (!isPlainObject(rootData)) {
+      if (!isPlainObject(row)) {
         throw invalidInput('The data must be a plain object');
       }
-      around ??= placeInData(field, limits);
+      around ??= placeInData(field, options);
       spend(around.field.length);
       if (origin.kind === 'position') {
-        return positionIn(rootData, around, origin, spend);
+        return positionIn(row, around, origin, spend);
       }
       const path = around.pathTo(origin);
-      return path && (valueAt(rootData, path) ?? null);
+      return path && (valueAt(row, path) ?? null);
     },
   };
 }
 
 const unlimited: Spend = () => undefined;
 
-function copyOf(context: JsonContext): Partial<JsonContext> {
-  try {
-    const { rootData, field, limits } = context;
-    return { rootData, field, limits };
-  } catch {
-    return {};
-  }
-}
-
 const IN_ROW = new Surroundings([]);
 
 function placeInData(
   field: string | undefined,
-  limits: LimitOptions['limits'],
+  options: LimitOptions | undefined,
 ): Surroundings {
   if (field === undefined) {
     return IN_ROW;
   }
-  const around = Surroundings.at(field, limitsOf({ limits }));
+  const around = Surroundings.at(field, limitsOf(options));
   const isKnown = (step: PathStep) => {
     const at = step.kind === 'entry' ? step.at : null;
     const isNamed = step.kind === 'field' || typeof at === 'string';

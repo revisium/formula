@@ -11,12 +11,12 @@ export interface ValueSource {
 }
 
 export class FailedRead {
-  constructor(readonly origin: unknown) {}
+  constructor(readonly cause: unknown) {}
 }
 
-/** Stands in the data for a value that is itself an error; the origin comes with the outcome. */
-export function failedRead(origin?: unknown): unknown {
-  return new FailedRead(origin);
+/** Stands in the data for a value that is itself an error; the cause comes with the outcome. */
+export function failedRead(cause?: unknown): unknown {
+  return new FailedRead(cause);
 }
 
 export function isMissing(value: unknown): boolean {

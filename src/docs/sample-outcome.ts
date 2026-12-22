@@ -17,7 +17,7 @@ export function sampleOutcome(source: string, field?: string): SampleOutcome {
   if (!compiled.ok) {
     return { ok: false, ...(compiled.problems[0] as Problem) };
   }
-  return compiled.formula.evaluate(jsonValues({ rootData: sampleRow, field }));
+  return compiled.formula.evaluate(jsonValues(sampleRow, field));
 }
 
 export function sampleProblem(source: string): Problem {

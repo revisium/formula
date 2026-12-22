@@ -32,7 +32,7 @@ export function conversionTo(kind: ValueKind): Conversion {
       return null;
     }
     if (value instanceof FailedRead) {
-      throw new Failure('upstream', undefined, { origin: value.origin });
+      throw new Failure('upstream', undefined, { cause: value.cause });
     }
     if (!fits(value)) {
       const message = `The value in the data is not ${nameOfKind(kind)}`;

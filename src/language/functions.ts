@@ -14,7 +14,13 @@ import {
   trim,
   upper,
 } from '../values/text';
-import { choose, firstPresent, isNull, keyOfItem } from './control';
+import {
+  choose,
+  firstPresent,
+  includesValue,
+  isNull,
+  keyOfItem,
+} from './control';
 import {
   ALWAYS_NULLABLE,
   form,
@@ -167,13 +173,7 @@ const forms: readonly Form[] = [
     (_, items: unknown[]) => items.length,
   ),
   strictForm('join(list, separator)', [TEXTS, TEXT], 'text', joined),
-  strictForm(
-    'includes(list, value)',
-    [VALUES, SAME],
-    'boolean',
-    (budget, items: unknown[], value) =>
-      items.some((item) => isEqual(budget, item, value)),
-  ),
+  form('includes(list, value)', [VALUES, SAME], 'boolean', includesValue),
   strictForm(
     'first(list)',
     [VALUES],
@@ -195,9 +195,4 @@ export const functionTable: ReadonlyMap<string, readonly Form[]> = new Map(
     const name = nameOf(each);
     return [name, frozen(forms.filter((other) => nameOf(other) === name))];
   }),
-);
-
-/** The table for hosts: whatever becomes of this copy, formulas keep their functions. */
-export const formulaFunctions: ReadonlyMap<string, readonly Form[]> = new Map(
-  functionTable,
 );

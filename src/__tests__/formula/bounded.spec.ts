@@ -13,7 +13,7 @@ import {
   type FieldDescription,
   type FormulaLimits,
   type LimitOptions,
-  type Outcome,
+  type ValueOutcome,
   type Reason,
   type ValueSource,
 } from '../../index';
@@ -41,7 +41,7 @@ const reasonOf = (outcome: {
   problems?: readonly { reason: unknown }[];
 }) => (outcome.ok ? 'ok' : (outcome.reason ?? outcome.problems?.[0]?.reason));
 
-const messageOf = (outcome: Outcome<Reason>) =>
+const messageOf = (outcome: ValueOutcome<Reason>) =>
   outcome.ok ? '' : outcome.message;
 
 /** Evaluates where the types are known, so that only the reads of the row are charged. */
@@ -51,13 +51,13 @@ function evaluated(
   rootData: object,
   field: string,
   limits: Partial<FormulaLimits> = {},
-): Outcome {
+): ValueOutcome {
   const place = field.replaceAll(/\["\w+"\]|\[\d+\]/g, '[*]');
   const compiled = compile(source, fieldTypes(fields, place));
   if (!compiled.ok) {
     throw new Error(compiled.problems[0]?.message);
   }
-  return compiled.formula.evaluate(jsonValues({ rootData, field }), { limits });
+  return compiled.formula.evaluate(jsonValues(rootData, field), { limits });
 }
 
 /** The least work a formula can be computed with. */
@@ -144,7 +144,7 @@ describe('the size of what is around the formula', () => {
 
   it('should tell the size of now in the next evaluation', () => {
     const rootData = rowOf(1, 3);
-    const values = jsonValues({ rootData, field: 'd["k1"].t' });
+    const values = jsonValues(rootData, 'd["k1"].t');
     const compiled = compile('@count', fieldTypes(fields, 'd[*].t'));
     const size = () => compiled.ok && compiled.formula.evaluate(values);
 
@@ -155,7 +155,7 @@ describe('the size of what is around the formula', () => {
 
   it('should charge a host for the keys it lets the row list', () => {
     const charged: number[] = [];
-    const values = jsonValues({ rootData: rowOf(1, 3), field: 'd["k1"].t' });
+    const values = jsonValues(rowOf(1, 3), 'd["k1"].t');
     const word = { kind: 'position', outer: 0, word: 'count' } as const;
 
     expect(values.read(word, (steps) => charged.push(steps))).toBe(3);
@@ -270,7 +270,7 @@ describe('the place of the formula', () => {
       [
         'jsonValues',
         (field, limits) => {
-          const values = jsonValues({ rootData: { a: 1 }, field, limits });
+          const values = jsonValues({ a: 1 }, field, { limits });
           const compiled = compile('@row.a', typesAt('y'));
           return compiled.ok ? compiled.formula.evaluate(values) : compiled;
         },

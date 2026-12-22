@@ -14,7 +14,7 @@ export interface FailureDetails {
   /** The same expression as it may have been meant. */
   readonly instead?: string;
   /** What a host told about a value it could not give. */
-  readonly origin?: unknown;
+  readonly cause?: unknown;
 }
 
 /** A fragment, and the operator in it that the offset should point at. */
@@ -85,13 +85,13 @@ export class Failure extends Error {
     const { start = 0, end = 0, at = start } = this.place ?? {};
     const fragment = shorten(source.slice(start, end));
     const quoted = fragment && `: \`${fragment}\``;
-    const { origin } = this.details;
+    const { cause } = this.details;
     const hint = this.hintAfter(fragment, source);
     return {
       reason: this.reason as Known,
       message: messageText(this.message + quoted + (hint ? `; ${hint}` : '')),
       offset: at,
-      ...(origin !== undefined && { origin }),
+      ...(cause !== undefined && { cause }),
     };
   }
 

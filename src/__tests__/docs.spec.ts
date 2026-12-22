@@ -22,6 +22,7 @@ import {
 import { sampleField, type Example } from '../docs/sample';
 import { sampleOutcome } from '../docs/sample-outcome';
 import { formulaSpec } from '../formula-spec';
+import { functionTable } from '../language/functions';
 import * as api from '../index';
 
 const read = (name: string) => readFileSync(new URL(name, ROOT), 'utf8');
@@ -56,7 +57,7 @@ describe('the generated files', () => {
 
   it('should describe every function and no other', () => {
     expect(Object.keys(functionDocs).sort(compare)).toEqual(
-      [...api.formulaFunctions.keys()].sort(compare),
+      [...functionTable.keys()].sort(compare),
     );
   });
 });
@@ -142,7 +143,7 @@ describe('the reference', () => {
 
   function evaluated(source: string, work: number, field?: string) {
     const compiled = api.compile(source, api.fieldTypes(pricedFields, field));
-    const values = api.jsonValues({ rootData: pricedRow, field });
+    const values = api.jsonValues(pricedRow, field);
     return (
       compiled.ok && compiled.formula.evaluate(values, { limits: { work } }).ok
     );
@@ -180,11 +181,11 @@ describe('the reference', () => {
     check: (options) => api.check(treeOf(source), typesWithin(), options),
     compile: (options) => api.compile(source, typesWithin(), options),
     'formula.evaluate': (options) =>
-      formula().evaluate(api.jsonValues({ rootData: data, field }), options),
+      formula().evaluate(api.jsonValues(data, field), options),
     run: (options) => api.run(source, data, { field, ...options }),
     fieldTypes: (options) => api.compile(source, typesWithin(options)),
     jsonValues: (options) =>
-      formula().evaluate(api.jsonValues({ rootData: data, field, ...options })),
+      formula().evaluate(api.jsonValues(data, field, options)),
     dependencies: (options) => api.dependencies(treeOf(source), field, options),
     rename: (options) => api.rename(treeOf(source), { field, moves }, options),
   };

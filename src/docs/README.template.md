@@ -27,7 +27,7 @@ comes back as a value with a reason, a message and an offset. A formula is never
 - Paths through objects, lists and dictionaries, to the row, the parent and the neighbours of an item
 - Aggregates over an expression for each item: `sum(items[*].price * items[*].qty)`
 - {{functionCount}} functions, texts with values in braces, messages that say what to write instead
-- What a formula reads, and its text after fields are renamed or moved
+- What a formula reads, its text after fields are renamed or moved, and the order to compute formulas in
 - Limits on length, nesting and work; no dependencies; ESM and CommonJS
 
 ## Installation
@@ -50,7 +50,7 @@ if (!compiled.ok) {
 }
 
 const rows = [{ price: 10, qty: 3 }, { price: 20, qty: 1, discount: 0.5 }];
-rows.map((rootData) => compiled.formula.evaluate(jsonValues({ rootData })));
+rows.map((row) => compiled.formula.evaluate(jsonValues(row)));
 // => [{ ok: true, value: 30 }, { ok: true, value: 10 }]
 ```
 
@@ -99,6 +99,9 @@ In `items[1].total`:
 
 ## Guarantees
 
+What is wrong with a formula, a row, a type or an option is returned, never thrown. Two programming errors throw a
+`TypeError`: `print` of what is no tree and `orderOf` of what is no map.
+
 The library bounds each call, by [limits](./docs/integration.md#limits) you can change:
 
 - a formula to {{limit sourceLength}} characters, {{limit nestingDepth}} levels of nesting and {{limit treeNodes}} parts;
@@ -113,7 +116,7 @@ You bound:
 - the keys of a dictionary: the runtime lists all of them before they are counted as work, about a
   third of a second for a million keys;
 - the number of evaluations: the limits are for one call;
-- the size of a dependency graph.
+- the number of names given to `orderOf`.
 
 `^`, `exp`, `ln` and `log10` may differ in the last digit between versions of the runtime, and `upper`
 and `lower` follow its version of Unicode. Everything else gives the same result everywhere.

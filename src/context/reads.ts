@@ -19,7 +19,7 @@ export interface Read {
    */
   readonly path?: string;
   /** The place of it in the schema: the same path with `[*]` for every item. */
-  readonly field?: string;
+  readonly place?: string;
   /** Where it is written. */
   readonly start: number;
   readonly end: number;
@@ -33,7 +33,7 @@ export function readsOf(root: Node, around: Surroundings): readonly Read[] {
   );
 }
 
-type Start = Pick<Read, 'path' | 'field'>;
+type Start = Pick<Read, 'path' | 'place'>;
 
 function startIn(around: Surroundings, origin: Origin): Start {
   const from = around.pathTo(origin);
@@ -44,18 +44,18 @@ function startIn(around: Surroundings, origin: Origin): Start {
   const isBeforeFirst = last?.kind === 'entry' && last.at === -1;
   return {
     ...(!isBeforeFirst && { path: pathText(from) }),
-    field: pathText(placeOf(from)),
+    place: pathText(placeOf(from)),
   };
 }
 
 function readOf({ origin, steps, start, end }: Path, from: Start): Read {
   const taken = steps.map(asPlainStep);
-  const { path, field } = from;
+  const { path, place } = from;
   return {
     origin,
     steps: taken,
     ...(path !== undefined && { path: textAfter(path, taken) }),
-    ...(field !== undefined && { field: textAfter(field, placeOf(taken)) }),
+    ...(place !== undefined && { place: textAfter(place, placeOf(taken)) }),
     start,
     end,
   };

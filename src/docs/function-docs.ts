@@ -1,4 +1,5 @@
-import { formulaFunctions, type Form } from '../index';
+import type { Form } from '../language/form';
+import { functionTable } from '../language/functions';
 import type { Example } from './sample';
 
 export type FunctionGroup =
@@ -192,7 +193,7 @@ function distinct(texts: readonly string[]): string {
 }
 
 export function functionsIn(group: FunctionGroup) {
-  return [...formulaFunctions]
+  return [...functionTable]
     .filter(([name]) => functionDocs[name]?.group === group)
     .map(([name, forms]) => ({ name, forms }));
 }

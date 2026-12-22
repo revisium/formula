@@ -72,7 +72,7 @@ function checkedValueOf(source: string, subject: Subject): unknown {
   if (!compiled.ok) {
     return compiled.problems;
   }
-  const values = jsonValues({ rootData: row, field });
+  const values = jsonValues(row, field);
   const outcome = compiled.formula.evaluate(values, options);
   return outcome.ok ? outcome.value : outcome.reason;
 }
@@ -221,7 +221,7 @@ describe('any formula of the grammar', () => {
       const found = dependencies(tree, field);
       const reads = found.ok ? found.reads : [];
       const moves = reads
-        .flatMap(({ field: from }) => from ?? [])
+        .flatMap(({ place }) => place ?? [])
         .filter((from) => /^[^[]/.test(from) && random() < 0.5)
         .map((from) => ({ from, to: pickFrom(random, PLACES) }));
       const outcome = rename(tree, { field, moves });

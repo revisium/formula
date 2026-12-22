@@ -73,7 +73,7 @@ console.table(
       source,
       parse: median(() => parse(source)),
       compile: median(() => compile(source, types)),
-      evaluate: median(() => formula.evaluate(jsonValues({ rootData, field }))),
+      evaluate: median(() => formula.evaluate(jsonValues(rootData, field))),
       run: median(() => run(source, rootData, { field })),
     };
   }),

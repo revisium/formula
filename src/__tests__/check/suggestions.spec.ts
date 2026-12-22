@@ -2,11 +2,11 @@ import { describe, expect, it } from '@jest/globals';
 import {
   compile,
   fieldTypes,
-  formulaFunctions,
   jsonValues,
   type FieldDescription,
   type FormulaValue,
 } from '../../index';
+import { functionTable } from '../../language/functions';
 
 const fields: Readonly<Record<string, FieldDescription>> = {
   qty: 'integer',
@@ -52,7 +52,7 @@ function problemIn(source: string, field?: string) {
 function outcomeOf(source: string, field?: string): object {
   const compiled = compile(source, fieldTypes(fields, field));
   return compiled.ok
-    ? compiled.formula.evaluate(jsonValues({ rootData: row, field }))
+    ? compiled.formula.evaluate(jsonValues(row, field))
     : compiled;
 }
 
@@ -233,7 +233,7 @@ describe('a hint in words', () => {
     ['text(price, "0.00")', `here it is ${TEMPLATE.slice(-10)}`],
     ['last(lists[*])', 'here it is `a[-1]`'],
     ['tags[qty - average(items[*].price)]', 'here it is `avg`'],
-    ['none(1)', `there are \`${[...formulaFunctions.keys()].join('`, `')}\``],
+    ['none(1)', `there are \`${[...functionTable.keys()].join('`, `')}\``],
     ['qty.x', undefined],
     ['owner', undefined],
     ['1 + null', '`null` is only a result of `if`'],

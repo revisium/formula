@@ -56,6 +56,10 @@ export const problemReasons: Readonly<Record<ProblemReason, ReasonDoc>> = {
     meaning:
       'Only from `rename`: the moved field cannot be read from where the formula is',
   },
+  cycle: {
+    meaning:
+      'Reserved for formulas that read one another; no call gives it yet',
+  },
   ...eitherWhen,
 };
 
@@ -154,7 +158,8 @@ export const prices: readonly Price[] = [
   },
   {
     what: 'An operator, a function, a text with values',
-    steps: '1, and 1 for each operand, argument or part',
+    steps:
+      '1, and 1 for each operand, argument or part of the text, plain or a value',
     example: ['1 + 1', 3],
   },
   {
@@ -164,12 +169,13 @@ export const prices: readonly Price[] = [
   },
   {
     what: '`and`, `or`',
-    steps: '1 for each operand',
+    steps: '1 for each operand, also for one that is skipped',
     example: ['true and true', 2],
   },
   {
     what: 'An item of a list, by `[*]`',
-    steps: '1, and the expression for the item',
+    steps:
+      '1, and the expression for the item; `includes` stops at the first that is equal',
     example: ['sum(l[*])', 24],
   },
   {

@@ -31,7 +31,7 @@ function typesOf({ fields, field, referrers }: Given): TypeSource {
 }
 
 function valuesOf({ data, field, referrers }: Given): ValueSource {
-  const own = jsonValues({ rootData: data, field });
+  const own = jsonValues(data, field);
   return {
     read: (origin) =>
       origin.kind === 'referrers' ? referrers?.rows : own.read(origin),

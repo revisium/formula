@@ -200,6 +200,7 @@ A condition goes inside, with `if`:
 The aggregates are `sum`, `avg`, `count`, `join`, `includes`, `first`, and `min` and `max` of one list. The rules:
 
 - All `[*]` in one expression walk the same list.
+- `includes` stops at the first equal item: nothing after it is computed.
 - What is given for each item must end in an aggregate.
 - A list is always written with `[*]` in an aggregate.
 - `[*]` twice in one path walks lists in lists: `orders[*].lines[*].sku` is every line of every order.

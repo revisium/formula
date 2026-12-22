@@ -9,7 +9,6 @@ import {
   dependencies,
   failedRead,
   fieldTypes,
-  formulaFunctions,
   jsonValues,
   parse,
   pathText,
@@ -25,6 +24,7 @@ import {
   type ValueSource,
   type ValueType,
 } from '../../index';
+import { functionTable } from '../../language/functions';
 
 function compiled(
   source: string,
@@ -71,9 +71,7 @@ describe('compile', () => {
     const formula = compiled('price * @parent.rate', types);
     const rootData = { rate: 2, items: [{ price: 1 }, { price: 5 }] };
     const given = rootData.items.map((_, index) =>
-      formula.evaluate(
-        jsonValues({ rootData, field: `items[${index}].total` }),
-      ),
+      formula.evaluate(jsonValues(rootData, `items[${index}].total`)),
     );
 
     expect(given).toEqual([
@@ -324,7 +322,7 @@ describe('evaluate', () => {
   });
 
   it('should never put a value of the row into a message', () => {
-    const values = jsonValues({ rootData: { a: 'secret' } });
+    const values = jsonValues({ a: 'secret' });
 
     expect(formula.evaluate(values)).toEqual({
       ok: false,
@@ -334,16 +332,16 @@ describe('evaluate', () => {
     });
   });
 
-  it('should pass on an error the host read, with its origin', () => {
-    const origin = { field: 'a', reason: 'division-by-zero' };
-    const rootData = { a: failedRead(origin) };
+  it('should pass on an error the host read, with its cause', () => {
+    const cause = { field: 'a', reason: 'division-by-zero' };
+    const rootData = { a: failedRead(cause) };
 
-    expect(formula.evaluate(jsonValues({ rootData }))).toEqual({
+    expect(formula.evaluate(jsonValues(rootData))).toEqual({
       ok: false,
       reason: 'upstream',
       message: 'The value read is itself an error: `a`',
       offset: 0,
-      origin,
+      cause,
     });
     expect(run('1 + a', { a: failedRead() })).toEqual({
       ok: false,
@@ -358,11 +356,11 @@ describe('evaluate', () => {
 
     expect(run('if(true, 1, a)', rootData)).toEqual({ ok: true, value: 1 });
     expect(run('l[0]', rootData)).toEqual({ ok: true, value: 1 });
-    expect(run('sum(l[*])', rootData)).toMatchObject({ origin: 'l' });
+    expect(run('sum(l[*])', rootData)).toMatchObject({ cause: 'l' });
   });
 
   it('should keep the limits of each evaluation', () => {
-    const values = jsonValues({ rootData: { a: 1 } });
+    const values = jsonValues({ a: 1 });
 
     expect(formula.evaluate(values, { limits: { work: 1 } })).toMatchObject({
       reason: 'limit',
@@ -418,7 +416,7 @@ describe('evaluate', () => {
     );
     const weak = (() => {
       const rootData = { l: [1, 2, 3] };
-      each.evaluate(jsonValues({ rootData }));
+      each.evaluate(jsonValues(rootData));
       return new WeakRef(rootData);
     })();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -519,7 +517,7 @@ describe('run', () => {
 
 describe('what is exported', () => {
   it('should have 34 functions', () => {
-    expect([...formulaFunctions.keys()]).toHaveLength(34);
+    expect([...functionTable.keys()]).toHaveLength(34);
   });
 
   it('should not let the limits be changed for everyone', () => {
@@ -532,10 +530,7 @@ describe('what is given out', () => {
     { a: 'integer', o: { a: 'integer', y: 'integer' } },
     'o.y',
   );
-  const values = jsonValues({
-    rootData: { a: 1, o: { a: 666 } },
-    field: 'o.y',
-  });
+  const values = jsonValues({ a: 1, o: { a: 666 } }, 'o.y');
   const isFrozenThrough = (value: unknown): boolean =>
     typeof value !== 'object' ||
     value === null ||
@@ -554,7 +549,7 @@ describe('what is given out', () => {
     expect(isFrozenThrough(readsOf(formula.tree))).toBe(true);
     expect(isFrozenThrough(readsOf(referrers))).toBe(true);
     expect(isFrozenThrough(defaultLimits)).toBe(true);
-    expect([...formulaFunctions.values()].every(isFrozenThrough)).toBe(true);
+    expect([...functionTable.values()].every(isFrozenThrough)).toBe(true);
     expect(Object.isFrozen(formula) && Object.isFrozen(formula.tree)).toBe(
       true,
     );
@@ -590,23 +585,10 @@ describe('what is given out', () => {
     expect(compiled('a', fieldTypes({ a: 'integer?' })).nullable).toBe(true);
   });
 
-  it('should not let the function table be changed for formulas', () => {
-    const table = formulaFunctions as Map<string, unknown>;
-    const copy = [...table];
-    try {
-      table.set('upper', table.get('lower'));
-      expect(run('upper("a")', {})).toEqual({ ok: true, value: 'A' });
-      table.clear();
-      expect(run('upper("a")', {})).toEqual({ ok: true, value: 'A' });
-    } finally {
-      copy.forEach(([name, forms]) => table.set(name, forms));
-    }
-  });
-
   it('should be new every time where it may be changed', () => {
     const formula = compiled('1 / a', types);
     const refused = () => compile('x', types);
-    const failing = jsonValues({ rootData: { o: { a: 0 } }, field: 'o.y' });
+    const failing = jsonValues({ o: { a: 0 } }, 'o.y');
     const [first, error, value] = [
       refused(),
       formula.evaluate(failing),
@@ -626,17 +608,40 @@ describe('what is given out', () => {
 });
 
 describe('helpers with arguments that are none', () => {
-  it.each(HOSTILE_ARGUMENTS)('should not throw for %s', (_name, given) => {
-    const context = given as Parameters<typeof jsonValues>[0];
-    const steps = given as Parameters<typeof pathText>[0];
+  const read = compiled('a', fieldTypes({ a: 'text' }));
 
-    expect(compiled('1', noFields).evaluate(jsonValues(context)).ok).toBe(true);
-    expect(
-      compiled('a', fieldTypes({ a: 'text' })).evaluate(jsonValues(context)),
-    ).toMatchObject({ reason: 'invalid-input' });
-    expect(pathText(steps)).toBe('');
-    expect(pathText([given] as unknown as typeof steps)).toEqual(
-      expect.any(String),
-    );
+  it.each(HOSTILE_ARGUMENTS)(
+    'should not throw for %s as a row',
+    (name, row) => {
+      const outcome = read.evaluate(jsonValues(row));
+
+      expect(compiled('1', noFields).evaluate(jsonValues(row)).ok).toBe(true);
+      // No trap is called for a field, so this one is a row with nothing in it.
+      expect(outcome).toMatchObject(
+        name === 'a proxy that throws'
+          ? { ok: true, value: null }
+          : { reason: 'invalid-input' },
+      );
+    },
+  );
+
+  it.each(
+    HOSTILE_ARGUMENTS.filter(([name]) => !['undefined', 'text'].includes(name)),
+  )('should not throw for %s as a field', (_name, field) => {
+    const values = jsonValues({ a: 'x' }, field as string);
+
+    expect(read.evaluate(values)).toMatchObject({ reason: 'invalid-input' });
   });
+
+  it.each(HOSTILE_ARGUMENTS)(
+    'should not throw for %s as steps',
+    (_name, given) => {
+      const steps = given as Parameters<typeof pathText>[0];
+
+      expect(pathText(steps)).toBe('');
+      expect(pathText([given] as unknown as typeof steps)).toEqual(
+        expect.any(String),
+      );
+    },
+  );
 });

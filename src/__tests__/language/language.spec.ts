@@ -2,11 +2,11 @@ import { describe, expect, it } from '@jest/globals';
 import {
   compile,
   fieldTypes,
-  formulaFunctions,
   jsonValues,
   run,
   type Formula,
 } from '../../index';
+import { functionTable } from '../../language/functions';
 import {
   languageRules,
   type Expected,
@@ -45,7 +45,7 @@ function outcomeOf(source: string, given: Given): Outcome {
     return { value: { problem: reason, at: offset } };
   }
   const { formula } = compiled;
-  const values = jsonValues({ rootData: data, field });
+  const values = jsonValues(data, field);
   const outcome = formula.evaluate(values, { limits });
   const value = outcome.ok
     ? outcome.value
@@ -109,7 +109,7 @@ describe('the specification', () => {
     cases.map(([source]) => source),
   );
 
-  it.each([...formulaFunctions.keys()])('should call `%s`', (name) => {
+  it.each([...functionTable.keys()])('should call `%s`', (name) => {
     expect(sources.some((source) => source.includes(`${name}(`))).toBe(true);
   });
 

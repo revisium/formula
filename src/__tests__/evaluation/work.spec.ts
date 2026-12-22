@@ -9,7 +9,10 @@ const types = fieldTypes({
 });
 
 const values = jsonValues({
-  rootData: { n: 7, s: 'x'.repeat(640), l: Array(10).fill(1), d: { a: 1 } },
+  n: 7,
+  s: 'x'.repeat(640),
+  l: Array(10).fill(1),
+  d: { a: 1 },
 });
 
 /** The least work that each charge lets pass: one step less is refused. */
@@ -18,6 +21,8 @@ it.each([
   ['an operator', '1 + 1', 3],
   ['only the branch chosen', 'if(true, n, n + n)', 3],
   ['every item of a list', 'sum(l[*])', 24],
+  ['every item when none is equal', 'includes(l[*], 2)', 25],
+  ['the items up to an equal one', 'includes(l[*], 1)', 7],
   ['every key of a dictionary', 'sum(d[*])', 15],
   ['once what does not depend on the item', 'sum(l[*] * (n + 1))', 59],
   ['a number written', '"{n}"', 14],
@@ -39,6 +44,22 @@ it.each([
 
   expect([passes(work), passes(work - 1)]).toEqual([true, false]);
 });
+
+it.each<[string, Readonly<Record<string, unknown>>, unknown]>([
+  ['includes(1 / l[*], 1)', { l: [2, 1, 0] }, true],
+  ['includes(1 / l[*], 1)', { l: [2, 0, 1] }, 'division-by-zero'],
+  ['includes(1 / l[*], none)', { l: [1, 0], none: null }, 'division-by-zero'],
+  ['includes(1 / d[*], 1)', { d: { a: 1, b: 0 } }, true],
+  ['includes(1 / l[*].m[*], 1)', { l: [{ m: [1, 0] }, { m: [0] }] }, true],
+  ['includes(l[*], 1 / 0)', { l: [] }, 'division-by-zero'],
+])(
+  'should compute nothing after an equal item: %s of %j',
+  (source, row, gives) => {
+    const outcome = run(source, row);
+
+    expect(outcome.ok ? outcome.value : outcome.reason).toBe(gives);
+  },
+);
 
 it.each([
   ['round(1.2345678901234e300, 15)', 1.2345678901234e300],

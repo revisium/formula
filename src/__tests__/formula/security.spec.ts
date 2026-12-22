@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { run, type Outcome, type Reason } from '../../index';
+import { run, type ValueOutcome, type Reason } from '../../index';
 
 const PWN = '"globalThis.__pwned = true"';
 
@@ -52,7 +52,7 @@ const data = () => ({
 
 const position = { field: 'item[1].total' };
 
-function isPlainOutcome(outcome: Outcome<Reason>): boolean {
+function isPlainOutcome(outcome: ValueOutcome<Reason>): boolean {
   return outcome.ok
     ? outcome.value === null ||
         ['number', 'string', 'boolean'].includes(typeof outcome.value)

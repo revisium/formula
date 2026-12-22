@@ -1,6 +1,7 @@
 import { LONGEST_MESSAGE } from '../base/visible';
 import { MOST_PROBLEMS } from '../formula/outcome';
-import { defaultLimits, formulaFunctions, type FormulaLimits } from '../index';
+import { defaultLimits, type FormulaLimits } from '../index';
+import { functionTable } from '../language/functions';
 import { functionDocs, functionsIn } from './function-docs';
 import { contextWords, operators, precedence } from './guide';
 import { code, codeBlock, table, withCommas } from './markdown';
@@ -43,7 +44,7 @@ const PARTS: Readonly<Record<string, Part>> = {
   generated: () => `<!-- ${GENERATED} -->`,
   row: rowBlock,
   packedRow: renderPackedRow,
-  functionCount: () => String(formulaFunctions.size),
+  functionCount: () => String(functionTable.size),
   functions: renderFunctions,
   contextWords: () => table(['Word', 'Means'], described(contextWords)),
   operators: renderOperators,

@@ -376,8 +376,10 @@ condition holds write `sum(if(…, 1, 0))`".
 4. **Errors are values.** A computation that cannot be done gives an error `{ reason, message, offset }`
    and the whole formula's result is that error. Nothing throws.
 5. Operands are computed left to right, **all of them**, so an error in one is reported even when
-   another is null (`noNumber + 1 / zero` is `division-by-zero`). Only `and`, `or`, `if` and `coalesce`
-   stop early, and what they skip is neither computed nor charged: `false and 1 / zero > 1` is false.
+   another is null (`noNumber + 1 / zero` is `division-by-zero`). Only `and`, `or`, `if`, `coalesce`
+   and `includes` stop early, and what they skip is not computed: `false and 1 / zero > 1` is false.
+   Nor is it charged, but for `and` and `or`, which cost 1 for each operand, skipped or not.
+   `includes` computes its second argument first, then the items up to the first equal one.
    In a per-item expression this holds for each item.
 
 ### 4.2 Null behaviour of every form
@@ -1023,7 +1025,7 @@ names stands (2.1): a quoted name is just a name, usable wherever a name is.
 
 #### A6. Limits and cost
 
-A template costs 1 unit as a node, its placeholders their own cost, 1 unit per 16 characters built,
+A template costs 1 unit as a node and 1 for each of its parts, plain or a placeholder, its placeholders their own cost, 1 unit per 16 characters built,
 and the number-to-text weight (10) per number inserted. The result is subject to the produced-text cap
 (1,000,000 code points), checked before the text is built. A per-item template costs items × that.
 Source length, node count and nesting limits apply to the source as a whole; a placeholder is a nesting

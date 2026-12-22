@@ -1,4 +1,6 @@
+import { isEqual } from '../values/comparison';
 import type { Evaluator } from '../evaluation/evaluation';
+import type { Items } from '../evaluation/walk';
 import type { Build } from './form';
 
 /** Stops at the first argument that decides; a null leaves the result open. */
@@ -52,3 +54,19 @@ export const isNull: Build =
   };
 
 export const keyOfItem: Build = () => (evaluation) => evaluation.key;
+
+/** Stops at the first item that is equal, so the value is computed before the items. */
+export const includesValue: Build =
+  ([itemsOf, valueOf], _finish, place) =>
+  (evaluation) => {
+    const { budget } = evaluation;
+    const value = (valueOf as Evaluator)(evaluation);
+    let isFound = false;
+    (itemsOf as Items)(evaluation, (item) => {
+      evaluation.place = place;
+      isFound = value !== null && isEqual(budget, item, value);
+      return isFound;
+    });
+    evaluation.enter(place, 3);
+    return value === null ? null : isFound;
+  };

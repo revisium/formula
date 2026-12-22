@@ -20,7 +20,7 @@ import {
   refusalOf,
   type FormulaValue,
   type OrRefusal,
-  type Outcome,
+  type ValueOutcome,
 } from './outcome';
 import {
   parseText,
@@ -37,7 +37,10 @@ export interface Formula {
   readonly kind: ScalarKind | 'null';
   readonly nullable: boolean;
   readonly reads: readonly Read[];
-  readonly evaluate: (values: ValueSource, options?: LimitOptions) => Outcome;
+  readonly evaluate: (
+    values: ValueSource,
+    options?: LimitOptions,
+  ) => ValueOutcome;
 }
 
 export interface CheckOptions extends LimitOptions {

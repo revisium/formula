@@ -36,7 +36,7 @@ function problemOf(source: string, field?: string): Problem | undefined {
   if (!compiled.ok) {
     return compiled.problems[0];
   }
-  const outcome = compiled.formula.evaluate(jsonValues({ rootData: row }));
+  const outcome = compiled.formula.evaluate(jsonValues(row));
   return outcome.ok ? undefined : outcome;
 }
 

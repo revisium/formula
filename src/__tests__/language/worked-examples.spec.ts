@@ -19,7 +19,7 @@ describe('the worked examples of LANGUAGE.md', () => {
         return;
       }
       const { formula: ready } = compiled;
-      const outcome = ready.evaluate(jsonValues({ rootData: row, field }));
+      const outcome = ready.evaluate(jsonValues(row, field));
       const given = outcome.ok
         ? outcome.value
         : { error: outcome.reason, at: outcome.offset };

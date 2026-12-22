@@ -9,6 +9,8 @@ const PROBLEMS = {
   'mixed-lists': 'One expression cannot walk two different lists',
   'not-scalar': 'A formula must give a single value',
   unreachable: 'The field cannot be read in the same way at its new place',
+  /** Reserved for formulas that read one another; nothing gives it yet. */
+  cycle: 'The field depends on itself',
 };
 
 const ERRORS = {
@@ -43,5 +45,5 @@ export interface Problem<Known = Reason> {
   /** Where in the source of the formula the offending fragment starts. */
   readonly offset: number;
   /** What the host told about a value it could not give, for `upstream`. */
-  readonly origin?: unknown;
+  readonly cause?: unknown;
 }

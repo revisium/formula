@@ -12,12 +12,9 @@ export type {
 export type { Origin, PathStep } from './syntax/ast';
 export type { ScalarKind, ValueKind, ValueType } from './values/kinds';
 export { failedRead, type ValueSource } from './evaluation/value-source';
-export type { Form } from './language/form';
-export { formulaFunctions } from './language/functions';
-export type { Parameter } from './language/parameters';
 export type { Facts, TypeSource } from './check/type-source';
 export { fieldTypes, type FieldDescription } from './context/field-types';
-export { jsonValues, type JsonContext } from './context/json-values';
+export { jsonValues } from './context/json-values';
 export type { Read } from './context/reads';
 export type { FieldMove, SchemaChange } from './context/renaming';
 export {
@@ -30,8 +27,8 @@ export {
 export type {
   EvaluationError,
   FormulaValue,
-  Outcome,
   Refusal,
+  ValueOutcome,
 } from './formula/outcome';
 export { run, type RunOptions } from './formula/run';
 export {
@@ -44,11 +41,4 @@ export {
   type FormulaTree,
   type ParseOutcome,
 } from './formula/tree';
-export {
-  buildDependencyGraph,
-  detectCircularDependencies,
-  getTopologicalOrder,
-  type CircularDependencyResult,
-  type DependencyGraph,
-  type TopologicalOrderResult,
-} from './document/order';
+export { orderOf, type OrderOutcome } from './document/order';

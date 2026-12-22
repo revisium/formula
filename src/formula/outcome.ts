@@ -21,7 +21,7 @@ export interface EvaluationError<Known = ErrorReason> extends Problem<Known> {
   readonly ok: false;
 }
 
-export type Outcome<Known = ErrorReason> =
+export type ValueOutcome<Known = ErrorReason> =
   | { readonly ok: true; readonly value: FormulaValue }
   | EvaluationError<Known>;
 
