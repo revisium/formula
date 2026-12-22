@@ -1,50 +1,44 @@
-export type {
-  XFormula,
-  FormulaMinorVersion,
-  FormulaFeature,
-  FormulaAnalysis,
-  PathSegment,
-  ParsedPath,
-  PathValidationResult,
-  FormulaContext,
-  FormulaResult,
-  ArrayLevelContext,
-  ArrayContext,
-} from './types';
-
-// Parser API (Ohm-based)
 export {
-  parseFormula,
-  validateSyntax,
-  evaluate,
-  evaluateWithContext,
-  inferFormulaType,
-  serializeAst,
-  replaceDependencies,
-  MAX_EXPRESSION_LENGTH,
-} from './ohm';
+  defaultLimits,
+  type FormulaLimits,
+  type LimitOptions,
+} from './base/limits';
 export type {
-  ASTNode,
-  ParseResult,
-  InferredType,
-  FieldTypes,
-  EvaluateContextOptions,
-} from './ohm';
-
-// Expression API (high-level)
-export { parseExpression } from './parse-formula';
-export type { ParsedExpression } from './parse-formula';
-export { validateFormulaSyntax } from './validate-syntax';
-export type { SyntaxValidationResult } from './validate-syntax';
-
-// Graph API (primitives)
+  ErrorReason,
+  Problem,
+  ProblemReason,
+  Reason,
+} from './base/reasons';
+export type { Origin, PathStep } from './syntax/ast';
+export type { ScalarKind, ValueKind, ValueType } from './values/kinds';
+export { failedRead, type ValueSource } from './evaluation/value-source';
+export type { Facts, TypeSource } from './check/type-source';
+export { fieldTypes, type FieldDescription } from './context/field-types';
+export { jsonValues } from './context/json-values';
+export type { Read } from './context/reads';
+export type { FieldMove, SchemaChange } from './context/renaming';
 export {
-  buildDependencyGraph,
-  detectCircularDependencies,
-  getTopologicalOrder,
-} from './dependency-graph';
+  check,
+  compile,
+  type CheckOptions,
+  type CompileOutcome,
+  type Formula,
+} from './formula/compile';
 export type {
-  DependencyGraph,
-  CircularDependencyResult,
-  TopologicalOrderResult,
-} from './dependency-graph';
+  EvaluationError,
+  FormulaValue,
+  Refusal,
+  ValueOutcome,
+} from './formula/outcome';
+export { run, type RunOptions } from './formula/run';
+export {
+  dependencies,
+  parse,
+  pathText,
+  print,
+  rename,
+  type DependenciesOutcome,
+  type FormulaTree,
+  type ParseOutcome,
+} from './formula/tree';
+export { orderOf, type OrderOutcome } from './document/order';
