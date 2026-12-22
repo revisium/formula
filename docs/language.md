@@ -74,7 +74,7 @@ where a whole one is wanted. `floor`, `ceil` and `round(x)` give a whole number.
 
 A plain name has letters `a`–`z` and `A`–`Z`, digits and `_`, and does not begin with a digit. Any other name goes in
 backticks, and so do the reserved words `true`, `false`, `null`, `and`, `or`, `not`, `in`, `is`, `where`.
-In backticks, a backtick is written `` \` `` and a backslash `\\`.
+`@sys` is reserved too, for a later use. In backticks, a backtick is written `` \` `` and a backslash `\\`.
 
 | Formula | Gives | Reads |
 | --- | --- | --- |
@@ -111,7 +111,7 @@ elsewhere:
 | `@prev` | The item before, null for the first one |
 | `@next` | The item after, null for the last one |
 | `@outer` | Before the five words above: the same about the next list or dictionary out |
-| `@referrers` | Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them |
+| `@referrers` | Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them; `@referrers(orders.customer, paidAt)`: sorted by a field of theirs |
 
 In `items[1].total`:
 
@@ -270,9 +270,9 @@ a formula. These are the tables of a shop. An order links to a customer, a line 
     "p2": {"title":"Cup","price":20,"category":null}
   },
   "orders": {
-    "o1": {"customer":"c1","amount":100,"paid":true,"lines":[{"product":"p1","qty":2},{"product":"p2","qty":1}]},
-    "o2": {"customer":"c1","amount":50,"paid":false,"lines":[]},
-    "o3": {"customer":null,"amount":70,"paid":true,"lines":[]}
+    "o1": {"customer":"c1","amount":100,"paid":true,"delivered":"2026-03-02","lines":[{"product":"p1","qty":2},{"product":"p2","qty":1}]},
+    "o2": {"customer":"c1","amount":50,"paid":false,"delivered":"2026-02-10","lines":[]},
+    "o3": {"customer":null,"amount":70,"paid":true,"delivered":null,"lines":[]}
   }
 }
 ```
@@ -314,6 +314,19 @@ In `customers.c1`:
 | `@referrers(orders.customer)[-1].amount` | `50` | The one created last |
 | `@referrers(orders.customer).amount` | `type-mismatch` | A list is read with `[*]` |
 | `sum(@referrers(orders.amount)[*].amount)` | `unknown-context` | `amount` is no link to a customer |
+
+The rows are in the order of creation. For another order name one plain field of theirs, a number, a text or true/false,
+after a comma: the least value is first, equal ones stay in the order of creation, and rows without a value go last.
+
+In `customers.c1`:
+
+| Formula | Gives | Reads |
+| --- | --- | --- |
+| `@referrers(orders.customer, delivered)[0].amount` | `50` | The order delivered first |
+| `@referrers(orders.customer, delivered)[-1].amount` | `100` | The one delivered last, or not yet |
+| `@referrers(orders.customer, nope)[-1].amount` | `unknown-field` | |
+| `@referrers(orders.customer, lines)[-1].amount` | `type-mismatch` | |
+| `@referrers(orders.customer, delivered desc)[0].amount` | `syntax` | From the end, read `[-1]` |
 
 It is never null: without such rows it is an empty list.
 

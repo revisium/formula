@@ -98,13 +98,30 @@ function outsideOfFormula(failure: Failure): Failure {
 
 /** Reads a path from the row, written as in a formula of the row. */
 export function parsePath(text: unknown, limits = defaultLimits): Steps {
-  const path = typeof text === 'string' ? pathNodeOf(text) : undefined;
-  if (path?.type !== 'Path' || path.origin.kind !== 'own') {
-    const place = typeof text === 'string' ? ` \`${shorten(text)}\`` : '';
-    const message = `The place${place} must be like \`orders[0].lines[*].price\`, from a field of the row`;
-    throw outsideOfFormula(invalidInput(message));
+  const { origin, steps } = parsePlace(text, limits);
+  if (origin.kind !== 'own') {
+    throw noPlace(text);
   }
-  return withinLimit(path.steps.map(asPlainStep), limits);
+  return steps;
+}
+
+/** A place in the row, or in the rows that link here. */
+export function parsePlace(text: unknown, limits: FormulaLimits) {
+  const path = typeof text === 'string' ? pathNodeOf(text) : undefined;
+  const isPlace =
+    path?.type === 'Path' &&
+    (path.origin.kind === 'own' || path.origin.kind === 'referrers');
+  if (!isPlace) {
+    throw noPlace(text);
+  }
+  const steps = withinLimit(path.steps.map(asPlainStep), limits);
+  return { origin: path.origin, steps };
+}
+
+function noPlace(text: unknown): Failure {
+  const place = typeof text === 'string' ? ` \`${shorten(text)}\`` : '';
+  const message = `The place${place} must be like \`orders[0].lines[*].price\`, from a field of the row`;
+  return outsideOfFormula(invalidInput(message));
 }
 
 /** The place, when it has no more steps than a place may have. */

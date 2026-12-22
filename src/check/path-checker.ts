@@ -13,7 +13,7 @@ import { nameOfKind, type ValueType } from '../values/kinds';
 import { conversionTo, type Conversion } from '../evaluation/conversion';
 import type { Evaluation, Evaluator } from '../evaluation/evaluation';
 import { walkInto, type Walk } from '../evaluation/walk';
-import { INTEGER, TEXT } from '../language/parameters';
+import { INTEGER, SCALAR, TEXT } from '../language/parameters';
 import { isKnownToExist } from './facts';
 import { commonWalk, ITEMS_HINT, requireFit, type Checked } from './fit';
 import type { Crossing, Facts, TypeSource } from './type-source';
@@ -71,6 +71,9 @@ export class PathChecker {
     if (!type) {
       throw new Failure('unknown-context', NOWHERE[origin.kind]);
     }
+    if (origin.kind === 'referrers' && origin.sort !== undefined) {
+      this.requireSortable(type, origin.sort);
+    }
     const convert = this.conversionTo(type, path);
     const start = origin.kind === 'referrers' ? neverNull(convert) : convert;
     const text = this.text;
@@ -96,6 +99,23 @@ export class PathChecker {
   finish(): Checked {
     const { path: node, type, isNullable: nullable, walk } = this;
     return { node, type, nullable, walk, evaluate: this.evaluator() };
+  }
+
+  private requireSortable(rows: ValueType, name: string): void {
+    const { start, steps, end } = this.path;
+    const span = { start, end: steps[0]?.start ?? end };
+    const type = rows.item?.().field?.(name);
+    if (!type) {
+      const message = `The rows have no field \`${shorten(name)}\` to be sorted by`;
+      throw new Failure('unknown-field', message, { span });
+    }
+    if (type.kind === 'unsupported') {
+      throw new Failure('unsupported-type', undefined, { span });
+    }
+    if (!SCALAR.kinds.includes(type.kind)) {
+      const message = `Rows are sorted by a single value, \`${shorten(name)}\` is ${nameOfKind(type.kind)}`;
+      throw new Failure('type-mismatch', message, { span });
+    }
   }
 
   private takeField(step: WrittenStep, name: string): void {

@@ -207,6 +207,10 @@ describe('a message of a text that is no formula', () => {
       'is + 1',
       '0: The word `is` is reserved; a field of that name is written in backticks',
     ],
+    [
+      'customer.@sys.id',
+      '9: The word `@sys` is reserved; a field of that name is written in backticks',
+    ],
     ['1e999', '0: The number is too large: `1e999`'],
     [
       '-a ^ b',

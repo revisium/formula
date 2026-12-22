@@ -296,6 +296,7 @@ const syntaxRules: readonly LanguageRule[] = [
     explains: [
       'A plain name has Latin letters, digits and `_`. Any other name, and a reserved word, stands in backticks: `` `unit-price` ``.',
       'Reserved words are `true` `false` `null` `and` `or` `not` `in` `is` `where`. A field may have the name of a function.',
+      '`@sys` is reserved too, and has no meaning yet.',
     ],
     given: {
       rate: ['number', 2],
@@ -314,6 +315,12 @@ const syntaxRules: readonly LanguageRule[] = [
       ['in + 1', syntax(0)],
       ['where', syntax(0)],
       ['owner.in', syntax(6)],
+      ['@sys', syntax(0)],
+      ['@sys.id', syntax(0)],
+      ['owner.@sys.id', syntax(6)],
+      ['1 + @parent.@sys.id', syntax(4)],
+      ['@system', problem('unknown-context')],
+      ['owner.@system', syntax(6)],
       ['`rate`', 2],
       ['owner.`name`', 'Ann'],
       ['owner . address\n.\tcity', 'Riga'],
@@ -708,6 +715,7 @@ const pathRules: readonly LanguageRule[] = [
     rule: 'Rows of other tables',
     explains: [
       '`@referrers(orders.customer)` is the list of the rows whose field links to this row. Plain data has no other tables, so it is refused here; a host that has them answers it.',
+      '`@referrers(orders.customer, total)` is the same list by a field of its rows, from the least one; rows without a value go last. The field is a single value and is written by its name alone.',
     ],
     given: { orders },
     cases: [
@@ -723,6 +731,16 @@ const pathRules: readonly LanguageRule[] = [
       ['@referrers()', syntax(11)],
       ['@referrers(orders)', syntax(17)],
       ['@referrers(orders.items[0])', syntax(24)],
+      [
+        '@referrers(orders.customer, total)[-1].total',
+        problem('unknown-context'),
+      ],
+      ['@referrers(orders.customer,)', syntax(27)],
+      ['@referrers(orders, total)', syntax(17)],
+      ['@referrers(orders.customer, total desc)', syntax(34)],
+      ['@referrers(orders.customer, owner.name)', syntax(33)],
+      ['@referrers(orders.customer, 1)', syntax(28)],
+      ['@referrers(orders.customer, total', syntax(10)],
     ],
   },
 ];

@@ -57,7 +57,7 @@ export const contextWords = {
   '@outer':
     'Before the five words above: the same about the next list or dictionary out',
   '@referrers':
-    'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them',
+    'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them; `@referrers(orders.customer, paidAt)`: sorted by a field of theirs',
 } as const;
 
 /** The language in one page; the examples are run by the tests. */

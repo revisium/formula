@@ -15,12 +15,25 @@ export const sampleTables = {
       customer: 'c1',
       amount: 100,
       paid: true,
+      delivered: '2026-03-02',
       lines: [
         { product: 'p1', qty: 2 },
         { product: 'p2', qty: 1 },
       ],
     },
-    o2: { customer: 'c1', amount: 50, paid: false, lines: [] },
-    o3: { customer: null, amount: 70, paid: true, lines: [] },
+    o2: {
+      customer: 'c1',
+      amount: 50,
+      paid: false,
+      delivered: '2026-02-10',
+      lines: [],
+    },
+    o3: {
+      customer: null,
+      amount: 70,
+      paid: true,
+      delivered: null,
+      lines: [],
+    },
   },
 };

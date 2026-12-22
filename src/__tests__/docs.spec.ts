@@ -178,6 +178,12 @@ describe('the reference', () => {
     { from: 'o.n', to: 'o.m' },
     { from: 'o.s', to: 'o.t' },
   ];
+  const rowOfAny: api.ValueType = {
+    kind: 'object',
+    nullable: false,
+    field: (name) =>
+      name === 'o' ? rowOfAny : { kind: 'text', nullable: false },
+  };
   const calls: Record<
     keyof typeof limitsOfCalls,
     (options: api.LimitOptions) => { ok: boolean }
@@ -189,6 +195,8 @@ describe('the reference', () => {
       formula().evaluate(api.jsonValues(data, field), options),
     run: (options) => api.run(source, data, { field, ...options }),
     fieldTypes: (options) => api.compile(source, typesWithin(options)),
+    typesOf: (options) =>
+      api.compile('@row.o.n', api.typesOf(rowOfAny, field, options)),
     jsonValues: (options) =>
       formula().evaluate(api.jsonValues(data, field, options)),
     dependencies: (options) => api.dependencies(treeOf(source), field, options),

@@ -118,6 +118,7 @@ export const limitsOfCalls = {
   'formula.evaluate': ['stringLength', 'work'],
   run: [...ofFormula, 'stringLength', 'work', 'fieldSegments'],
   fieldTypes: ['fieldSegments'],
+  typesOf: ['fieldSegments'],
   jsonValues: ['fieldSegments'],
   dependencies: [...ofFormula, 'fieldSegments'],
   rename: [...ofFormula, 'work', 'fieldSegments', 'moves'],

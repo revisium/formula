@@ -36,6 +36,8 @@ export interface Leg {
   readonly via?: unknown;
   /** The place in the schema of that row, such as `lines[*].product`; empty for the row as such. */
   readonly place: string;
+  /** The field that the rows that link here are sorted by, when the formula tells one. */
+  readonly sortedBy?: string;
 }
 
 export type Crossings = ReadonlyMap<Path, readonly Crossing[]>;
@@ -69,10 +71,12 @@ function legsOf(
   const stretch = (from: number, next: Crossing | undefined) =>
     taken.slice(from, next ? next.after : taken.length);
   const own = { place: textAfter(place, stretch(0, crossings[0])) };
+  const sort = 'sort' in origin && { sortedBy: origin.sort };
   const beyond = crossings.map(({ type, after }, index) => {
     const from = type.kind === 'list' ? after + 1 : after;
     const inside = stretch(from, crossings[index + 1]);
-    return { via: type.outside, place: pathText(inside) };
+    const order = after === 0 && sort;
+    return { via: type.outside, place: pathText(inside), ...order };
   });
   const legs = origin.kind === 'referrers' ? beyond : [own, ...beyond];
   return legs.map((leg) => Object.freeze(leg));

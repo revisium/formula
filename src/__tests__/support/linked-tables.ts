@@ -30,6 +30,7 @@ export type Via =
   | {
       readonly from: string;
       readonly path: readonly PathStep[];
+      readonly sort?: string;
     };
 
 export const linkTo = (to: string) => ({ to, isNullable: false });
@@ -53,7 +54,8 @@ export class LinkedTables {
     const row = this.typeOf({ fields });
     return (place?: string): TypeSource =>
       typesOf(row, place, {
-        referrers: (from, path) => this.referrersType(table, { from, path }),
+        referrers: (from, path, sort) =>
+          this.referrersType(table, { from, path, sort }),
       });
   }
 
@@ -85,7 +87,10 @@ export class LinkedTables {
     const rows = Object.values(this.tables[via.from] as Rows).filter((row) =>
       valuesAlong(via.path, row).includes(id),
     );
-    return rows.length > this.cap ? failedRead({ reason: 'limit' }) : rows;
+    if (rows.length > this.cap) {
+      return failedRead({ reason: 'limit' });
+    }
+    return via.sort === undefined ? rows : sortedBy(via.sort, rows);
   }
 
   private referrersType(
@@ -149,6 +154,17 @@ function columnIn(
     readonly 0: Column;
   }>;
   return step.kind === 'field' ? fields[step.name] : item;
+}
+
+/** The rows without a value go last; equal ones stay in the order of creation. */
+function sortedBy(name: string, rows: readonly Row[]): Row[] {
+  const isMissing = (row: Row) => (row[name] ?? null) === null;
+  const known = rows.filter((row) => !isMissing(row));
+  known.sort((one, other) => {
+    const [value, next] = [one[name] as number, other[name] as number];
+    return Number(value > next) - Number(value < next);
+  });
+  return [...known, ...rows.filter(isMissing)];
 }
 
 function valuesAlong(path: readonly PathStep[], row: unknown): unknown[] {

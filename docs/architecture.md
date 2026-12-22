@@ -86,6 +86,18 @@ if (compiled.ok) {
    written as `failedRead`, so that its readers fail with its cause, and becomes null at the end.
 3. Each formula has its own `base/budget.ts`, no larger than what is left of the budget of the row.
 
+## The way out of a row
+
+`customer.discount` goes on in another row, which only the host has:
+
+1. The type of `customer` has the mark `outside` of `values/kinds.ts`. `check/path-checker.ts` notes each such crossing;
+   `context/reads.ts` makes the legs of the read from them.
+2. When the path comes there, `evaluation/evaluation.ts` asks the host for what is behind the mark. The path goes on in
+   the answer, as in any other data.
+3. `evaluation/walk.ts` goes through all the items of a list although the host has not got one of them, so that it is
+   asked for all at once. The walk fails after that.
+4. `document/evaluate.ts` tells in the cause of a failure where the formula left the row.
+
 ## Where to add
 
 Start with the cases in `src/__tests__/language/language-spec.ts`: they are the tests of the language and the text of

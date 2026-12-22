@@ -100,6 +100,10 @@ class AnyFormulas {
           pickFrom(this.random, WORDS),
         ),
       () => this.tokens('@referrers(', this.name(), '.', this.name(), ')'),
+      () => {
+        const link = this.tokens(this.name(), '.', this.name());
+        return this.tokens('@referrers(', link, ',', this.name(), ')');
+      },
     ])();
   }
 

@@ -231,6 +231,107 @@ describe('a formula that reads beyond its row', () => {
   });
 });
 
+describe('the rows that link here in an order', () => {
+  const ranked = (kind: Columns[string], ranks: readonly unknown[]) =>
+    new LinkedTables(
+      { a: {}, b: { a: linkTo('a'), id: 'integer', rank: kind, on: 'text' } },
+      {
+        a: { x: {} },
+        b: Object.fromEntries(
+          ranks.map((rank, id) => [`b${id}`, { a: 'x', id, rank }]),
+        ),
+      },
+    );
+  const ORDER = 'join("{@referrers(b.a, rank)[*].id}", "")';
+
+  it.each<[string, Columns[string], unknown[], string]>([
+    ['numbers', 'number?', [2.5, null, -1, 10], '"2031"'],
+    ['whole numbers', 'integer', [2, 1, 10], '"102"'],
+    ['texts', 'text', ['b', 'a', 'c'], '"102"'],
+    ['booleans', 'boolean', [true, false, true], '"102"'],
+    ['equal values', 'integer?', [1, 1, null, 1, null], '"01324"'],
+  ])('should be taken from the host by %s', (_name, kind, ranks, expected) => {
+    expect(ranked(kind, ranks).resultOf(ORDER, 'a', 'x')).toBe(expected);
+  });
+
+  it.each([
+    ['[-1]', 'delivered', '100'],
+    ['[0]', 'delivered', '50'],
+    ['[-1]', 'amount', '100'],
+  ])('should be read by an index: %s by %s', (index, sort, expected) => {
+    const source = `@referrers(orders.customer, ${sort})${index}.amount`;
+
+    expect(shop.resultOf(source, 'customers', 'c1')).toBe(expected);
+  });
+
+  const unsortable = (sort: string) => {
+    const compiled = compile(
+      `1 + count(@referrers(orders.customer, ${sort})[*])`,
+      shop.typesAt('customers')(),
+    );
+    return compiled.ok ? [] : compiled.problems;
+  };
+
+  it('should be by a field of the rows', () => {
+    expect(unsortable('nope')).toEqual([
+      {
+        reason: 'unknown-field',
+        message:
+          'The rows have no field `nope` to be sorted by: `@referrers(orders.customer, nope)`',
+        offset: 10,
+      },
+    ]);
+  });
+
+  it.each([
+    ['lines', 'a list'],
+    ['customer', 'an object'],
+  ])('should be by a single value, not %s', (sort, kind) => {
+    expect(unsortable(sort)).toEqual([
+      {
+        reason: 'type-mismatch',
+        message: `Rows are sorted by a single value, \`${sort}\` is ${kind}: \`@referrers(orders.customer, ${sort})\``,
+        offset: 10,
+      },
+    ]);
+  });
+
+  it('should not be by what formulas cannot read', () => {
+    const tables = ranked('unsupported' as never, []);
+    const compiled = compile(ORDER, tables.typesAt('a')());
+
+    expect(compiled).toMatchObject({
+      problems: [{ reason: 'unsupported-type', offset: 7 }],
+    });
+  });
+
+  it('should make another list of them', () => {
+    const source = (sort: string) =>
+      `sum(@referrers(orders.customer, delivered)[*].amount * @referrers(orders.customer${sort})[*].amount)`;
+
+    expect(shop.resultOf(source(', delivered'), 'customers', 'c1')).toBe(
+      '12500',
+    );
+    expect(shop.resultOf(source(''), 'customers', 'c1')).toBe('mixed-lists');
+  });
+
+  it('should be told in the mark and in the legs', () => {
+    const compiled = compile(
+      '@referrers(orders.customer, `delivered`)[-1].amount',
+      shop.typesAt('customers')(),
+    );
+    const via = {
+      from: 'orders',
+      path: [{ kind: 'field', name: 'customer' }],
+      sort: 'delivered',
+    };
+
+    expect(compiled.ok && compiled.formula.reads[0]?.legs).toEqual([
+      { via, place: 'amount', sortedBy: 'delivered' },
+    ]);
+  });
+});
+
 describe('a list of links', () => {
   const tables = new LinkedTables(
     { posts: { tags: [linkTo('tags')] }, tags: { name: 'text' } },
@@ -750,7 +851,7 @@ describe('the work of reads beyond the row', () => {
     const isEnough = () =>
       evaluatedIn(table, id, { result: source }, undefined, { work }).failures
         .length === 0;
-    while (!isEnough()) {
+    while (!isEnough() && work < 100) {
       work++;
     }
     return work;

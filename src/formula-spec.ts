@@ -126,7 +126,7 @@ export const formulaSpec = frozen<FormulaSpec>({
       {
         operator: '@referrers',
         description:
-          'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them',
+          'Rows of another table that link here: `@referrers(orders.customer)`; refused unless the host has them; `@referrers(orders.customer, paidAt)`: sorted by a field of theirs',
       },
     ],
     precedence: [

@@ -20,13 +20,20 @@ const columns: Readonly<Record<string, Columns>> = {
     customer: mayLinkTo('customers'),
     amount: 'number',
     paid: 'boolean',
+    delivered: 'text?',
     lines: [{ fields: line }],
   },
 };
 
 const { orders } = sampleTables;
 /** Its customer is not there any more. */
-const lost = { customer: 'gone', amount: 1, paid: true, lines: [] };
+const lost = {
+  customer: 'gone',
+  amount: 1,
+  paid: true,
+  delivered: null,
+  lines: [],
+};
 
 const tables = { ...sampleTables, orders: { ...orders, lost } };
 

@@ -257,6 +257,8 @@ A plain name has Latin letters, digits and `_`. Any other name, and a reserved w
 
 Reserved words are `true` `false` `null` `and` `or` `not` `in` `is` `where`. A field may have the name of a function.
 
+`@sys` is reserved too, and has no meaning yet.
+
 Fields: `{"rate":"number","unit-price":"number","цена":"number","in":"number","max":"number","owner":{"name":"text","address":{"city":"text"}}}`
 
 | Formula | Gives |
@@ -564,6 +566,8 @@ Fields: `{"file":"unsupported","docs":[{"body":"unsupported","size":"integer"}],
 
 `@referrers(orders.customer)` is the list of the rows whose field links to this row. Plain data has no other tables, so it is refused here; a host that has them answers it.
 
+`@referrers(orders.customer, total)` is the same list by a field of its rows, from the least one; rows without a value go last. The field is a single value and is written by its name alone.
+
 Fields: `{"orders":[{"no":"integer","items":[{"amount":"integer"}]}]}`
 
 | Formula | Gives |
@@ -574,6 +578,8 @@ Fields: `{"orders":[{"no":"integer","items":[{"amount":"integer"}]}]}`
 | `@referrers()` | `syntax` |
 | `@referrers(orders)` | `syntax` |
 | `@referrers(orders.items[0])` | `syntax` |
+| `@referrers(orders.customer, total)[-1].total` | `unknown-context` |
+| `@referrers(orders.customer,)` | `syntax` |
 
 ### Whole numbers
 

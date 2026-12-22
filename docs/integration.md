@@ -587,6 +587,8 @@ type Origin =
       readonly kind: 'referrers';
       readonly table: string;
       readonly path: readonly PathStep[];
+      /** The field of those rows that they are sorted by; otherwise the host has an order for them. */
+      readonly sort?: string;
     };
 
 type PathStep =
@@ -662,6 +664,9 @@ the text stays as it was written.
 - `moves` happen all at once: `from` is a place before the change, `to` one after it. `[*]` stands for any item.
 - When nothing changes, the same tree is given back.
 - `unreachable` means that the field cannot be read from where the formula is now.
+- A change of another table is told by the paths that lead there: `customer.discount` through a link, and for the rows
+  that link here `@referrers(orders.customer)[*].amount`, also when they are only sorted by it. A move of
+  `@referrers(orders.customer)` alone gives the table or the link another name.
 
 ```ts
 import { parse, rename } from '@revisium/formula';
@@ -674,6 +679,16 @@ if (parsed.ok) {
   ];
   rename(parsed.tree, { field: 'items[*].total', moves });
   // => { ok: true, tree: { source: '`unit price`*qty + @row.fee' } }
+}
+
+const latest = parse('@referrers(orders.customer, paid)[-1].amount');
+if (latest.ok) {
+  const moves = [
+    { from: '@referrers(orders.customer)', to: '@referrers(sales.buyer)' },
+    { from: '@referrers(orders.customer)[*].paid', to: '@referrers(sales.buyer)[*].paidAt' },
+  ];
+  rename(latest.tree, { field: 'latest', moves });
+  // => { ok: true, tree: { source: '@referrers(sales.buyer, paidAt)[-1].amount' } }
 }
 ```
 
@@ -875,15 +890,21 @@ function typesOf(
 interface TypesOptions extends LimitOptions {
   /**
    * The type of `@referrers(table.path)`: a list marked `outside`, or `undefined` when no such link
-   * leads to this row.
+   * leads to this row. With `sort` they are wanted by that field: the mark has to tell it to
+   * `outside`.
    */
-  referrers?(table: string, path: readonly PathStep[]): ValueType | undefined;
+  referrers?(
+    table: string,
+    path: readonly PathStep[],
+    sort?: string,
+  ): ValueType | undefined;
 }
 ```
 
 The same as [`fieldTypes`](#fieldtypes) for a row that you describe as a [`ValueType`](#sources-of-your-own). A type with
 the mark `outside` tells that its data is not in the row. Mark the type of a link, an object with the fields of the other
 table, and the type you answer for `@referrers`, a list of such objects. The mark is any value of yours but `undefined`.
+It is all that `outside` is told of the read, so put in it what your code needs: the table, the link, the field to sort by.
 
 ```ts
 interface Leg {
@@ -891,6 +912,8 @@ interface Leg {
   readonly via?: unknown;
   /** The place in the schema of that row, such as `lines[*].product`; empty for the row as such. */
   readonly place: string;
+  /** The field that the rows that link here are sorted by, when the formula tells one. */
+  readonly sortedBy?: string;
 }
 ```
 
@@ -1042,7 +1065,7 @@ items although the first one has failed already.
 | What a formula reads outside | Lists it: `reads` with `legs` | Keeps it, to find what to compute again |
 | Circles across rows and tables | None; [`orderOf`](#order-of-formulas) is there to use | Refuses them when a schema is saved |
 | Fetching rows | Never | Between evaluations, many at once |
-| The order of the rows that link here | Takes the order given | Always gives the same one, by creation |
+| The order of the rows that link here | Reads `@referrers(orders.customer, paidAt)`, checks that the rows have such a field with a single value | Sorts by that field, equal ones by creation, rows without a value last; by creation when no field is told |
 | Too many of them | Fails the read, never a part of the sum | Answers `failedRead({ reason: 'limit' })` above its cap |
 | Computing again after a change in another row | None | All of it |
 | Storing values and failures | Gives null and the failure | Stores them, or a value of its own instead |
@@ -1050,6 +1073,7 @@ items although the first one has failed already.
 What the host must keep to:
 
 - **Answer the same** for the same row through all the evaluations of one round trip.
+- **Sort by the field that was asked for.** The library does not see that the rows came in another order.
 - **Tell what is missing from what is not fetched.** `null` is stored as a result; `failedRead` never is.
 - **Find circles by field, not by table.** A field that reads itself through a link to its own table depends on itself.
 - **Bound the rows it gives.** They are in memory before the library sees them. An answer costs 10 steps of `work`, each
@@ -1165,6 +1189,7 @@ A call keeps only the limits it needs:
 | `formula.evaluate` | `stringLength`, `work` |
 | `run` | `sourceLength`, `nestingDepth`, `treeNodes`, `stringLength`, `work`, `fieldSegments` |
 | `fieldTypes` | `fieldSegments` |
+| `typesOf` | `fieldSegments` |
 | `jsonValues` | `fieldSegments` |
 | `dependencies` | `sourceLength`, `nestingDepth`, `treeNodes`, `fieldSegments` |
 | `rename` | `sourceLength`, `nestingDepth`, `treeNodes`, `work`, `fieldSegments`, `moves` |

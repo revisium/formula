@@ -465,7 +465,10 @@ export const mutants: readonly Mutant[] = [
       'return { start: this.path.start, end };',
     ],
     ['      evaluation.place = this.path;\n', ''],
-    ["if (type.kind === 'unsupported') {", 'if (false) {'],
+    [
+      "if (type.kind === 'unsupported') {\n      throw new Failure('unsupported-type', undefined, {\n",
+      "if (false) {\n      throw new Failure('unsupported-type', undefined, {\n",
+    ],
   ),
   ...places('base/failure', ['this.place ??= place;', 'this.place = place;']),
   ...places('formula/outcome', [
@@ -545,7 +548,10 @@ export const mutants: readonly Mutant[] = [
   ),
   ...renaming(
     'context/renaming',
-    ['found = index?.move ?? found;', 'found = found ?? index?.move;'],
+    [
+      'inside?.longestFor(route, at + 1) ?? this.move',
+      'this.move ?? inside?.longestFor(route, at + 1)',
+    ],
     ['last.move ??= move;', 'last.move = move;'],
     ['printNode(root) !== printNode(meant)', 'false'],
     ["throw limitFailure('moves', limits);", 'return;'],
@@ -781,6 +787,42 @@ export const mutants: readonly Mutant[] = [
     ],
     ['pointer: steps.map(keyOf),', 'pointer: [place],'],
   ),
+  ...beyond(
+    'check/path-checker',
+    [
+      "if (type.kind === 'unsupported') {\n      throw new Failure('unsupported-type', undefined, { span });",
+      "if (false) {\n      throw new Failure('unsupported-type', undefined, { span });",
+    ],
+    ['!SCALAR.kinds.includes(type.kind)', 'false'],
+    ['steps[0]?.start ?? end', 'end'],
+  ),
+  ...beyond('context/reads', ['after === 0 && sort', 'false']),
+  ...beyond(
+    'context/renaming',
+    ['from.origin.kind !== to.origin.kind || isSorted', 'isSorted'],
+    [
+      'from.origin.kind !== to.origin.kind || isSorted',
+      'from.origin.kind !== to.origin.kind',
+    ],
+    ['originText(sorted) === originText(newList) &&', ''],
+    ['deeper.length === 0;', 'true;'],
+    ['{ ...newList, sort: field.step.name }', 'newList'],
+  ),
+  ...beyond(
+    'syntax/names',
+    ["  '@sys',\n", ''],
+    ['?? scanner.match(RESERVED_WITH_AT)', ''],
+    ['(?!\\w)/y;', '/y;'],
+  ),
+  ...beyond('syntax/parser', [
+    'words.forEach((word) => requireUnreserved(word, start));',
+    '',
+  ]),
+  ...beyond('syntax/print', [
+    "sort === undefined ? ''",
+    "sort !== undefined ? ''",
+  ]),
+  ...beyond('context/field-types', ['origin.sort)', 'undefined)']),
   ...limits(
     'base/budget',
     ['Math.min(this.limits.work, this.remaining)', 'this.limits.work'],
