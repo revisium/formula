@@ -4,7 +4,7 @@ import {
   jsonValues,
   type FormulaValue,
   type Problem,
-} from '../core';
+} from '../index';
 import { sampleFields, sampleRow } from './sample';
 
 export type SampleOutcome =

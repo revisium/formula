@@ -1,18 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import * as api from '../index';
-import { functionDocs } from '../docs/function-docs';
-import { guide } from '../docs/guide';
-import { readPublicApi } from '../docs/public-api';
-import {
-  limitsOfCalls,
-  pricedFields,
-  pricedRow,
-  prices,
-} from '../docs/reference';
-import { sampleOutcome } from '../docs/sample-outcome';
-import { sampleField, type Example } from '../docs/sample';
-import { formulaSpec } from '../formula-spec';
 import {
   formulaExamplesIn,
   namesDeclaredIn,
@@ -23,6 +10,19 @@ import {
 } from './support/document-examples';
 import { generatedFiles, ROOT } from './support/generated-files';
 import { treeOf } from './support/tree-of';
+import { functionDocs } from '../docs/function-docs';
+import { guide } from '../docs/guide';
+import { readPublicApi } from '../docs/public-api';
+import {
+  limitsOfCalls,
+  pricedFields,
+  pricedRow,
+  prices,
+} from '../docs/reference';
+import { sampleField, type Example } from '../docs/sample';
+import { sampleOutcome } from '../docs/sample-outcome';
+import { formulaSpec } from '../formula-spec';
+import * as api from '../index';
 
 const read = (name: string) => readFileSync(new URL(name, ROOT), 'utf8');
 

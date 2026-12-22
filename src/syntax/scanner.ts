@@ -1,5 +1,5 @@
+import { shorten } from '../base/visible';
 import { Failure } from './failure';
-import { shorten } from './visible';
 
 const SPACES = /[ \t\n\r]*/y;
 const WORD_OR_CHARACTER = /\w+|[^]/uy;

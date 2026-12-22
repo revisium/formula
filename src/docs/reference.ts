@@ -1,4 +1,4 @@
-import type { ErrorReason, FormulaLimits, ProblemReason } from '../core';
+import type { ErrorReason, FormulaLimits, ProblemReason } from '../index';
 import type { Example } from './sample';
 
 export interface ReasonDoc {

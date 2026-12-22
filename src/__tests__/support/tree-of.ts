@@ -1,4 +1,4 @@
-import { parse, type FormulaTree } from '../../core';
+import { parse, type FormulaTree } from '../../index';
 import { WIDE } from './examine';
 
 export function treeOf(source: string): FormulaTree {

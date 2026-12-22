@@ -123,7 +123,7 @@ function functionsOf(group: FunctionGroup): FunctionSpec[] {
 export function renderSpecModule(): string {
   return `// ${GENERATED}
 import type { FormulaSpec } from './docs/formula-spec-type';
-import { frozen } from './syntax/frozen';
+import { frozen } from './base/frozen';
 
 export type * from './docs/formula-spec-type';
 
@@ -168,7 +168,7 @@ ${functions.join('\n\n')}
 
 ## Rules
 
-Each rule comes from the executable specification, \`src/__tests__/core/language-spec.ts\`, with the
+Each rule comes from the executable specification, \`src/__tests__/language/language-spec.ts\`, with the
 first of its cases. A value is written as JSON, a refusal as its reason code.
 
 ${rules.map(renderRule).join('\n\n')}

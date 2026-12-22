@@ -1,3 +1,5 @@
+import { frozen } from '../base/frozen';
+import { isShowable } from '../base/visible';
 import {
   constantOf,
   FROM_END,
@@ -10,7 +12,6 @@ import {
   type WrittenStep,
 } from './ast';
 import { Failure } from './failure';
-import { frozen } from './frozen';
 import { limitFailure, type FormulaLimits } from './limits';
 import {
   readQuotedName,
@@ -22,7 +23,6 @@ import { printNode } from './print';
 import { Scanner, syntaxFailure } from './scanner';
 import { isQuote, readTemplate } from './text-literal';
 import { COMPARISON, LOOSEST, NEGATION, NOT, TIGHTNESS } from './tightness';
-import { isShowable } from './visible';
 
 const NUMBER = /(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const CONTEXT_WORDS = /@[A-Za-z]*(?:[ \t\n\r]*\.[ \t\n\r]*@[A-Za-z]*)*/y;

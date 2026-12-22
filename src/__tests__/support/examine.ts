@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
+import { parseFormula } from '../../syntax/parser';
 import {
   check,
+  defaultLimits,
   dependencies,
   fieldTypes,
   jsonValues,
@@ -11,8 +13,7 @@ import {
   type Formula,
   type FormulaTree,
   type FormulaValue,
-} from '../../core';
-import { defaultLimits, parseFormula } from '../../syntax';
+} from '../../index';
 import type { Subject } from './random-row';
 
 export type Verdict = 'syntax' | 'problem' | 'value' | 'null' | 'error';

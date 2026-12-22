@@ -2,7 +2,7 @@
 // Runs the worst input found for each default limit in a process of its own.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { run } from '../src/core';
+import { run } from '../src';
 
 type Data = Record<string, unknown>;
 

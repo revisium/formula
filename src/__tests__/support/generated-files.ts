@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import prettier from 'prettier';
+import { languageRules } from '../language/language-spec';
 import { readPublicApi } from '../../docs/public-api';
 import { renderSpecification, renderSpecModule } from '../../docs/render';
 import { renderDocument } from '../../docs/render-document';
-import { languageRules } from '../core/language-spec';
 
 export const ROOT = new URL('../../../', import.meta.url);
 

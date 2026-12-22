@@ -1,6 +1,6 @@
+import { escapeOf } from '../base/visible';
 import type { Node } from './ast';
 import { syntaxFailure, type Scanner } from './scanner';
-import { escapeOf } from './visible';
 
 /** Control characters come before the space: none of them is plain. */
 const PLAIN: Readonly<Record<string, RegExp>> = {

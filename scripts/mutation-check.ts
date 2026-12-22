@@ -11,7 +11,7 @@ const TIMEOUT_MS = 120_000;
 /** The generated documents repeat the code, so they would notice what no test asserts. */
 const NOT_COUNTED = 'docs.spec';
 const FIRST =
-  'language.spec|bounded|messages|hints|work|api|print|rename|dependenc|syntax.spec';
+  '__tests__/(?:language/(?:language|worked)|formula/(?:api|bounded|messages)|check|context|document|evaluation|syntax)';
 
 type Verdict = 'killed' | 'killed by random formulas' | 'hung' | 'survived';
 

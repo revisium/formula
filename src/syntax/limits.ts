@@ -1,5 +1,5 @@
+import { shorten } from '../base/visible';
 import { Failure, invalidInput } from './failure';
-import { shorten } from './visible';
 
 export interface FormulaLimits {
   /** Characters of source text. */

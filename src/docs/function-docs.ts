@@ -1,4 +1,4 @@
-import { formulaFunctions, type Form } from '../core';
+import { formulaFunctions, type Form } from '../index';
 import type { Example } from './sample';
 
 export type FunctionGroup =

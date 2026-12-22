@@ -1,10 +1,10 @@
+import { parsePath } from '../../context/surroundings';
 import {
   pathText,
   type FieldDescription,
   type FieldMove,
   type PathStep,
-} from '../../core';
-import { parsePath } from '../../core/surroundings';
+} from '../../index';
 import { pickFrom, randomInteger, type Random } from './random';
 import { isList, type Data, type Fields } from './random-row';
 

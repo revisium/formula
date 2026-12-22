@@ -1,5 +1,5 @@
+import { isShowable, messageText, shorten } from '../base/visible';
 import type { Span } from './ast';
-import { isShowable, messageText, shorten } from './visible';
 
 const PROBLEMS = {
   syntax: 'This is not a formula',

@@ -193,7 +193,7 @@ The names are written in lower case.
 
 ## Rules
 
-Each rule comes from the executable specification, `src/__tests__/core/language-spec.ts`, with the
+Each rule comes from the executable specification, `src/__tests__/language/language-spec.ts`, with the
 first of its cases. A value is written as JSON, a refusal as its reason code.
 
 ### Literals

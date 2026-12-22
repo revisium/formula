@@ -1,4 +1,4 @@
-import type { ScalarKind } from '../../core';
+import type { ScalarKind } from '../../index';
 import { pickFrom, type Random } from './random';
 import { noTexts, type Subject, type TextsByKind } from './random-row';
 

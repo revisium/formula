@@ -1,4 +1,4 @@
-import type { FieldDescription } from '../core';
+import type { FieldDescription } from '../index';
 
 /** The row every example of the generated documents is computed over. */
 export const sampleFields = {

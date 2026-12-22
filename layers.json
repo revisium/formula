@@ -1,0 +1,11 @@
+{
+  "base": "System code that knows no language: failures, limits, reading plain data",
+  "syntax": "Text to tree and back",
+  "values": "Rules of values: numbers, characters, texts, comparison",
+  "evaluation": "One evaluation of one formula",
+  "language": "Functions and operators as tables",
+  "check": "A tree and types give a typed formula with its evaluator",
+  "context": "Where a formula is, and the plain data around it",
+  "formula": "The public functions of one formula",
+  "document": "Many formulas of one row"
+}

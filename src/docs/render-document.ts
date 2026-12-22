@@ -1,5 +1,6 @@
-import { defaultLimits, formulaFunctions, type FormulaLimits } from '../core';
-import { LONGEST_MESSAGE, MOST_PROBLEMS } from '../syntax';
+import { LONGEST_MESSAGE } from '../base/visible';
+import { MOST_PROBLEMS } from '../syntax/failure';
+import { defaultLimits, formulaFunctions, type FormulaLimits } from '../index';
 import { functionDocs, functionsIn } from './function-docs';
 import { contextWords, operators, precedence } from './guide';
 import { code, codeBlock, table, withCommas } from './markdown';

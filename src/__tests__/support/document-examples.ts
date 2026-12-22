@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import * as api from '../../index';
-import * as spec from '../../formula-spec';
 import { compilerOptions } from '../../docs/public-api';
-import { sampleOutcome } from '../../docs/sample-outcome';
 import { sampleRow } from '../../docs/sample';
+import { sampleOutcome } from '../../docs/sample-outcome';
+import * as spec from '../../formula-spec';
+import * as api from '../../index';
 import { ROOT } from './generated-files';
 
 export interface FormulaExample {

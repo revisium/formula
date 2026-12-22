@@ -1,6 +1,6 @@
 # Coverage of the new formula language
 
-Library: `poc/formula-next`. Fixtures: `src/__tests__/core/product-examples.ts`, `modelling-tasks.ts`; test: `product-examples.spec.ts` (412 tests: 410 formulas and 2 checks of completeness).
+Library: `poc/formula-next`. Fixtures: `src/__tests__/language/product-examples.ts`, `modelling-tasks.ts`; test: `product-examples.spec.ts` (412 tests: 410 formulas and 2 checks of completeness).
 Every formula in the tables at the end was compiled against a schema and evaluated; "Gives" is asserted by the test. The two `@referrers` formulas ran against a small test host that supplies the rows; the plain host refuses them with `unknown-context`.
 The input file has 376 expressions, not 375 (its last line has no line break).
 

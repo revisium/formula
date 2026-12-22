@@ -102,7 +102,7 @@ export const mutants: readonly Mutant[] = [
     ['    this.scanner.requireGapAfterNumber();\n', ''],
   ),
   ...kinds(
-    'core/operators',
+    'language/operators',
     [
       "'numeric', (left, right) => left + right, ADDEND",
       "'numeric', (left, right) => left + right, SCALAR",
@@ -114,7 +114,7 @@ export const mutants: readonly Mutant[] = [
     ['\'"{a} {b} …"\',\n  [SCALAR]', '\'"{a} {b} …"\',\n  [NUMBER]'],
   ),
   ...kinds(
-    'core/operation',
+    'language/operation',
     ["kind === 'null' ||\n    kinds", 'kinds'],
     ['if (parameter.takesNull)', 'if (true)'],
     [
@@ -123,7 +123,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...numbers(
-    'core/operators',
+    'language/operators',
     ["arithmetic('/', 'number'", "arithmetic('/', 'numeric'"],
     ["arithmetic('^', 'number'", "arithmetic('^', 'numeric'"],
     [
@@ -132,7 +132,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...numbers(
-    'core/operation',
+    'language/operation',
     [
       "every(({ type }) => type.kind !== 'number')",
       "some(({ type }) => type.kind !== 'number')",
@@ -141,19 +141,19 @@ export const mutants: readonly Mutant[] = [
     ['  number: finite,\n', ''],
   ),
   ...nulls(
-    'core/operation',
+    'language/operation',
     [
       'values.includes(null) ? null : applyTo',
       'values[0] === null ? null : applyTo',
     ],
     ['return value === null ? null : finish', 'return finish'],
   ),
-  ...nulls('core/functions', [
+  ...nulls('language/functions', [
     'nullable: (args) => args.some(Boolean)',
     'nullable: (args) => args[0] === true',
   ]),
   ...logic(
-    'core/functions',
+    'language/functions',
     ['hasNull ||= value === null;', ''],
     ['return hasNull ? null : !decisive;', 'return !decisive;'],
     [
@@ -163,21 +163,21 @@ export const mutants: readonly Mutant[] = [
     ['conjunction = decidedBy(false)', 'conjunction = decidedBy(true)'],
   ),
   ...comparison(
-    'core/operators',
+    'language/operators',
     ['difference < 0', 'difference <= 0'],
     ['difference >= 0', 'difference > 0'],
     ['!isEqual(budget, left, right)', 'isEqual(budget, left, right)'],
   ),
-  ...comparison('core/characters', [
+  ...comparison('values/characters', [
     'return isHalf ? unit + 0x10000 : unit;',
     'return unit;',
   ]),
-  ...comparison('core/characters', [
+  ...comparison('values/characters', [
     '? first.length - second.length',
     '? second.length - first.length',
   ]),
   ...branches(
-    'core/functions',
+    'language/functions',
     [
       'return isChosen === null ? null : args[index + 1]',
       'return args[index + 1]',
@@ -199,7 +199,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...each(
-    'core/operation',
+    'language/operation',
     ['walk.text !== other.text', 'walk.depth !== other.depth'],
     ['if (walk && isAggregate && !parameter.isList)', 'if (false)'],
     [
@@ -209,12 +209,12 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...each(
-    'core/checker',
+    'check/checker',
     ['common && !walk && !isSimple', 'false'],
     ['if (!isSingle(formula)) {', 'if (false) {'],
   ),
   ...each(
-    'core/evaluation',
+    'evaluation/evaluation',
     [
       '      if (value !== null) {\n        values.push',
       '      if (value !== undefined) {\n        values.push',
@@ -224,7 +224,7 @@ export const mutants: readonly Mutant[] = [
     ['if (!this.known.has(evaluate)) {', 'if (true) {'],
   ),
   ...aggregates(
-    'core/functions',
+    'language/functions',
     [
       'items.length === 0\n    ? null\n    : items.reduce((total, item) => total + item, 0) / items.length',
       'items.reduce((total, item) => total + item, 0) / items.length',
@@ -242,12 +242,12 @@ export const mutants: readonly Mutant[] = [
     ],
     ['items.some((item)', 'items.every((item)'],
   ),
-  ...aggregates('core/functions', [
+  ...aggregates('language/functions', [
     '    ...ORDERED.kinds,\n    ...CONTAINERS',
     '    ...SCALAR.kinds,\n    ...CONTAINERS',
   ]),
   ...indexes(
-    'core/path-checker',
+    'check/path-checker',
     ['written < 0;', 'written <= 0;'],
     [
       'const before = isFromEnd ? container.length : 0;',
@@ -265,33 +265,33 @@ export const mutants: readonly Mutant[] = [
     'false',
   ]),
   ...dictionaries(
-    'core/evaluation',
+    'evaluation/evaluation',
     ['return compareTexts(evaluation, one, other);', 'return 0;'],
     ['    evaluation.key = key;\n    visit();', '    visit();'],
   ),
-  ...dictionaries('core/path-checker', [
+  ...dictionaries('check/path-checker', [
     "const instead = kind === 'dictionary' ? [entry] : [each, step];",
     'const instead = [each, step];',
   ]),
-  ...dictionaries('core/functions', [
+  ...dictionaries('language/functions', [
     '(evaluation) => evaluation.key',
     '(evaluation) => evaluation.item',
   ]),
   ...around(
-    'core/surroundings',
+    'context/surroundings',
     ['this.objects.at(-1 - origin.levels)', 'this.objects.at(-origin.levels)'],
     ['this.containers.at(-1 - outer)', 'this.containers.at(-1)'],
     ['at: at + origin.offset', 'at: at + 1'],
     ['this.field.slice(0, this.objects.at(-1) ?? 0)', '[]'],
   ),
   ...around(
-    'core/json-values',
+    'context/json-values',
     ["if (origin.word === 'count') {", 'if (false) {'],
     ["origin.word === 'index' ? 'number' : 'string'", "'number'"],
     ["typeof at === 'number' && at >= 0", "typeof at === 'number'"],
   ),
   ...around(
-    'core/field-types',
+    'context/field-types',
     [
       "return container === 'list' ? scalar('integer')",
       "return container ? scalar('integer')",
@@ -304,7 +304,7 @@ export const mutants: readonly Mutant[] = [
     ['nullable: type.nullable || !isSure', 'nullable: type.nullable'],
   ),
   ...characters(
-    'core/characters',
+    'values/characters',
     [
       'const start = skipCharacters(budget, text, 0, position);',
       'const start = Math.max(position, 0);',
@@ -319,7 +319,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...characters(
-    'core/text',
+    'values/text',
     ["pattern === '' ? 0 : -1", '-1'],
     ['at === -1 ? null :', 'at === -1 ? -1 :'],
     ['countCharacters(budget, text.slice(0, at))', 'at'],
@@ -334,7 +334,7 @@ export const mutants: readonly Mutant[] = [
     ['return text.startsWith(part);', 'return text.includes(part);'],
   ),
   ...rounding(
-    'core/numbers',
+    'values/numbers',
     ["written.charAt(kept) >= '5'", "written.charAt(kept) > '5'"],
     ['return value < 0 ? -magnitude : magnitude;', 'return magnitude;'],
     ['const sign = rounded < 0', 'const sign = value < 0'],
@@ -351,7 +351,7 @@ export const mutants: readonly Mutant[] = [
     ['requireDigits(digits, 0);', 'requireDigits(digits, -MOST_DIGITS);'],
     ['const NUMBER = /^-?\\d+', 'const NUMBER = /^-?(?:0|[1-9]\\d*)'],
   ),
-  ...rounding('core/functions', ['range: [0, 15]', 'range: [-15, 15]']),
+  ...rounding('language/functions', ['range: [0, 15]', 'range: [-15, 15]']),
   ...limits(
     'syntax/limits',
     ['if (this.remaining < 0)', 'if (this.remaining <= 0)'],
@@ -378,7 +378,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...limits(
-    'core/text',
+    'values/text',
     [
       'units > limits.stringLength &&',
       'units >= limits.stringLength &&',
@@ -396,7 +396,7 @@ export const mutants: readonly Mutant[] = [
     ],
   ),
   ...limits(
-    'core/evaluation',
+    'evaluation/evaluation',
     [
       '  for (let index = 0; index < list.length; index++) {\n    evaluation.spend(1);',
       '  for (let index = 0; index < list.length; index++) {',
@@ -405,16 +405,16 @@ export const mutants: readonly Mutant[] = [
     ['    this.spend(steps);\n', ''],
   ),
   ...limits(
-    'core/functions',
+    'language/functions',
     ['  budget.spend(ROUNDING);\n', ''],
     ['  budget.spend(ROUNDING + SLOW_OPERATION);\n', ''],
   ),
-  ...limits('core/path-checker', [
+  ...limits('check/path-checker', [
     'this.walk.depth > this.limits.nestingDepth',
     'false',
   ]),
   ...safety(
-    'core/data',
+    'evaluation/data',
     [
       'return Object.hasOwn(list, index) ? list[index] : undefined;',
       'return list[index];',
@@ -428,7 +428,7 @@ export const mutants: readonly Mutant[] = [
     'return value instanceof Failure;',
   ]),
   ...places(
-    'core/checker',
+    'check/checker',
     ['{ start: node.start, end, at }', '{ start: node.start, end }'],
     [
       'const span = { start, end: start + name.length };',
@@ -438,7 +438,7 @@ export const mutants: readonly Mutant[] = [
     ['      this.withdrawUnfit(source);\n', ''],
   ),
   ...places(
-    'core/path-checker',
+    'check/path-checker',
     [
       'return { start: this.path.start, end, at };',
       'return { start: this.path.start, end };',
@@ -447,17 +447,17 @@ export const mutants: readonly Mutant[] = [
     ["if (kind === 'unsupported') {", 'if (false) {'],
   ),
   ...places('syntax/failure', ['this.place ??= place;', 'this.place = place;']),
-  ...places('core/formula', [
+  ...places('formula/formula', [
     'one.offset - other.offset',
     'other.offset - one.offset',
   ]),
   ...places(
-    'core/surroundings',
+    'context/surroundings',
     ['  failure.forgetPlace();\n', ''],
     ['if (!found.has(text)) {', 'if (find) {'],
   ),
   ...safety(
-    'syntax/visible',
+    'base/visible',
     ['text.length > longest', 'text.length >= longest'],
     [".replace(/[\\ud800-\\udbff]$/, '')", ''],
     [
@@ -470,14 +470,14 @@ export const mutants: readonly Mutant[] = [
     ],
     [' && visible(formula) === formula', ''],
   ),
-  ...safety('syntax/frozen', ['      frozen(part);\n', '']),
-  ...safety('core/data', ['  spend(keys.length * SLOW_OPERATION);\n', '']),
+  ...safety('base/frozen', ['      frozen(part);\n', '']),
+  ...safety('evaluation/data', ['  spend(keys.length * SLOW_OPERATION);\n', '']),
   ...safety('syntax/limits', [
     'const given = { ...objectOf(limits) };',
     'const given = objectOf(limits);',
   ]),
   ...hints(
-    'core/hints',
+    'check/suggestions',
     ['const added = Math.max(firstText - 1, 0);', 'const added = 0;'],
     [
       "arg.type === 'Path' ? printNode(arg) : `(${printNode(arg)})`",
@@ -487,16 +487,16 @@ export const mutants: readonly Mutant[] = [
     ['if (names.length !== args.length) {', 'if (false) {'],
   ),
   ...hints(
-    'core/checker',
+    'check/checker',
     ['!meant || (isRoot && !meant.walk && !isSingle(meant))', '!meant'],
     ['isRoot && meant.walk ? `; ${FOLD_HINT}` : undefined', 'undefined'],
   ),
-  ...hints('core/operation', [
+  ...hints('language/operation', [
     "type.kind === 'number' && kinds.includes('integer')",
     'false',
   ]),
   ...facts(
-    'core/facts',
+    'check/facts',
     [
       "const isPresent = node.name === 'isnull' && !outcome;",
       "const isPresent = node.name === 'isnull';",
@@ -513,14 +513,14 @@ export const mutants: readonly Mutant[] = [
     ['factsWhen(node.operand, !outcome)', 'factsWhen(node.operand, outcome)'],
   ),
   ...reads(
-    'core/dependencies',
+    'context/reads',
     ['[node, ...inside]', '[...inside, node]'],
     ['last.at === -1', 'false'],
     ['path: pathText(from)', 'path: pathText(placeOf(from))'],
     ["step.kind === 'entry' ? { kind: 'each' } : step", 'step'],
   ),
   ...renaming(
-    'core/rename',
+    'context/renaming',
     ['found = index?.move ?? found;', 'found = found ?? index?.move;'],
     ['last.move ??= move;', 'last.move = move;'],
     ['printNode(root) !== printNode(meant)', 'false'],
@@ -567,7 +567,7 @@ export const mutants: readonly Mutant[] = [
     '/["\\\\]|[^ -\\uffff]/g',
   ]),
   ...graph(
-    'dependency-graph',
+    'document/order',
     ['        order.push(node);\n', '        order.unshift(node);\n'],
     ['trail.slice(trail.indexOf(next.value))', 'trail'],
     ['        path.delete(node);\n', ''],

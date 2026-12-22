@@ -1,5 +1,11 @@
-import { FROM_END } from './ast';
-import type { Literal, Node, Origin, WrittenStep, PathStep } from './ast';
+import {
+  FROM_END,
+  type Literal,
+  type Node,
+  type Origin,
+  type PathStep,
+  type WrittenStep,
+} from './ast';
 import { nameText } from './names';
 import { escaped } from './text-literal';
 import { LOOSEST, NEGATION, NOT, TIGHTNESS, VALUE } from './tightness';

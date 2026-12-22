@@ -3,7 +3,7 @@ import {
   type FieldDescription,
   type PathStep,
   type ScalarKind,
-} from '../../core';
+} from '../../index';
 import { pickFrom, randomInteger, type Random } from './random';
 
 export type Fields = Readonly<Record<string, FieldDescription>>;
