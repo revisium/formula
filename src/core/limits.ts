@@ -1,0 +1,115 @@
+import { MAX_BRACKET_NESTING } from '../syntax';
+import { Failure } from './failure';
+
+export interface FormulaLimits {
+  /** Characters of source text. */
+  readonly sourceLength: number;
+  /** Brackets, call arguments and ternaries open around one place. */
+  readonly nestingDepth: number;
+  readonly treeNodes: number;
+  /** Characters of any text a formula produces. */
+  readonly stringLength: number;
+  /** Nodes visited, items and keys read, and 64-character blocks of text processed. */
+  readonly work: number;
+  /** Formulas `run` remembers. */
+  readonly cachedFormulas: number;
+  /** Characters of source text `run` remembers in total. */
+  readonly cachedSource: number;
+}
+
+export interface LimitOptions {
+  readonly limits?: Partial<FormulaLimits>;
+}
+
+export const defaultLimits: FormulaLimits = Object.freeze({
+  sourceLength: 10_000,
+  nestingDepth: 64,
+  treeNodes: 5_000,
+  stringLength: 1_000_000,
+  work: 1_000_000,
+  cachedFormulas: 1_000,
+  cachedSource: 2_000_000,
+});
+
+const HIGHEST: Partial<FormulaLimits> = { nestingDepth: MAX_BRACKET_NESTING };
+
+export function limitsOf(options: LimitOptions | undefined): FormulaLimits {
+  if (options === undefined) {
+    return defaultLimits;
+  }
+  if (!isObject(options)) {
+    throw new Failure('invalid-input', 'The options must be an object');
+  }
+  const { limits } = options;
+  if (limits === undefined) {
+    return defaultLimits;
+  }
+  if (!isObject(limits)) {
+    throw new Failure('invalid-input', 'The limits must be an object');
+  }
+  return withDefaults(limits);
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null;
+}
+
+function withDefaults(limits: Partial<FormulaLimits>): FormulaLimits {
+  const resolved = { ...defaultLimits };
+  for (const [name, value] of Object.entries(limits)) {
+    if (!isLimitName(name)) {
+      throw new Failure('invalid-input', `There is no limit \`${name}\``);
+    }
+    const highest = HIGHEST[name] ?? Number.MAX_SAFE_INTEGER;
+    if (!Number.isInteger(value) || value < 1 || value > highest) {
+      throw new Failure(
+        'invalid-input',
+        `The limit \`${name}\` must be a whole number from 1 to ${highest}`,
+      );
+    }
+    resolved[name] = value;
+  }
+  return resolved;
+}
+
+function isLimitName(name: string): name is keyof FormulaLimits {
+  return Object.hasOwn(defaultLimits, name);
+}
+
+export function limitFailure(
+  name: keyof FormulaLimits,
+  limits: FormulaLimits,
+): Failure {
+  return new Failure(
+    'limit',
+    `The formula exceeds the limit \`${name}\` of ${limits[name]}`,
+  );
+}
+
+/** What one check or one evaluation may still do. */
+export class Budget {
+  private remaining: number;
+
+  constructor(readonly limits: FormulaLimits) {
+    this.remaining = limits.work;
+  }
+
+  spend(steps: number): void {
+    this.remaining -= steps;
+    if (this.remaining < 0) {
+      throw limitFailure('work', this.limits);
+    }
+  }
+
+  spendOnText(characters: number): void {
+    this.spend(Math.floor(characters / 64));
+  }
+
+  /** To be asked before the text is built. */
+  allowText(length: number): void {
+    if (length > this.limits.stringLength) {
+      throw limitFailure('stringLength', this.limits);
+    }
+    this.spendOnText(length);
+  }
+}

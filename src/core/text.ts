@@ -1,0 +1,129 @@
+import type { Budget } from './limits';
+
+const NATIVE_SEARCH_LENGTH = 16;
+
+type Finder = (text: string, from: number) => number;
+
+/**
+ * Finds a pattern in time linear in the text: the native search may compare every character
+ * of the pattern at every position, which only short patterns can afford.
+ */
+function finderOf(pattern: string): Finder {
+  return pattern.length <= NATIVE_SEARCH_LENGTH
+    ? (text, from) => text.indexOf(pattern, from)
+    : prefixFinderOf(pattern);
+}
+
+/** Knuth, Morris and Pratt: a mismatch resumes from the longest prefix still matched. */
+function prefixFinderOf(pattern: string): Finder {
+  const fallbacks = new Int32Array(pattern.length);
+  const extend = (matched: number, code: number): number => {
+    let length = matched;
+    while (length > 0 && pattern.charCodeAt(length) !== code) {
+      length = fallbacks[length - 1] ?? 0;
+    }
+    return pattern.charCodeAt(length) === code ? length + 1 : length;
+  };
+  for (let i = 1; i < pattern.length; i++) {
+    fallbacks[i] = extend(fallbacks[i - 1] ?? 0, pattern.charCodeAt(i));
+  }
+
+  return (text, from) => {
+    let matched = 0;
+    for (let i = from; i < text.length; i++) {
+      matched = extend(matched, text.charCodeAt(i));
+      if (matched === pattern.length) {
+        return i + 1 - pattern.length;
+      }
+    }
+    return -1;
+  };
+}
+
+function spendOnSearch(budget: Budget, text: string, pattern: string): void {
+  const passes = Math.min(Math.max(pattern.length, 1), NATIVE_SEARCH_LENGTH);
+  budget.spendOnText(passes * text.length);
+}
+
+export function contains(
+  budget: Budget,
+  text: string,
+  pattern: string,
+): boolean {
+  if (pattern.length > text.length) {
+    return false;
+  }
+  spendOnSearch(budget, text, pattern);
+  return finderOf(pattern)(text, 0) !== -1;
+}
+
+export function replaceFirst(
+  budget: Budget,
+  text: string,
+  pattern: string,
+  replacement: string,
+): string {
+  if (pattern === '' || pattern.length > text.length) {
+    return text;
+  }
+  spendOnSearch(budget, text, pattern);
+  const at = finderOf(pattern)(text, 0);
+  if (at === -1) {
+    return text;
+  }
+  budget.allowText(text.length - pattern.length + replacement.length);
+  return text.slice(0, at) + replacement + text.slice(at + pattern.length);
+}
+
+export function replaceEvery(
+  budget: Budget,
+  text: string,
+  pattern: string,
+  replacement: string,
+): string {
+  if (pattern === '' || pattern.length > text.length) {
+    return text;
+  }
+  spendOnSearch(budget, text, pattern);
+  const find = finderOf(pattern);
+  const matches: number[] = [];
+  for (let at = find(text, 0); at !== -1; ) {
+    budget.spend(1);
+    matches.push(at);
+    at = find(text, at + pattern.length);
+  }
+  const growth = replacement.length - pattern.length;
+  budget.allowText(text.length + matches.length * growth);
+  return replaceAt(text, matches, pattern.length, replacement);
+}
+
+function replaceAt(
+  text: string,
+  matches: readonly number[],
+  length: number,
+  replacement: string,
+): string {
+  let result = '';
+  let copied = 0;
+  for (const at of matches) {
+    result += text.slice(copied, at) + replacement;
+    copied = at + length;
+  }
+  return result + text.slice(copied);
+}
+
+export function concatenate(budget: Budget, parts: readonly string[]): string {
+  budget.allowText(parts.reduce((length, part) => length + part.length, 0));
+  return parts.join('');
+}
+
+export function changeCase(
+  budget: Budget,
+  text: string,
+  change: (text: string) => string,
+): string {
+  budget.allowText(text.length);
+  const changed = change(text);
+  budget.allowText(changed.length);
+  return changed;
+}
