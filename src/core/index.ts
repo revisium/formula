@@ -18,6 +18,7 @@ export {
   type TypedFormula,
 } from './formula';
 export type { FormulaTree } from './formula-tree';
+export type { ASTNode } from '../syntax';
 export {
   dependencies,
   type DependenciesOutcome,

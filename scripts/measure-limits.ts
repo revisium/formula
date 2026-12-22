@@ -2,7 +2,7 @@
 // Runs the worst input found for each default limit in a process of its own.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { run, type FormulaLimits } from '../src/core';
+import { run } from '../src/core';
 
 type Data = Record<string, unknown>;
 
@@ -10,7 +10,6 @@ interface Attack {
   readonly limit: string;
   readonly source: string;
   readonly data?: () => Data;
-  readonly limits?: Partial<FormulaLimits>;
   /** How many different formulas to compute, for the cache. */
   readonly formulas?: number;
 }
@@ -147,31 +146,25 @@ const attacks: Record<string, Attack> = {
     source: times('1', 990, '+'),
     formulas: 1_000,
   },
-  'full cache of 400,000 characters': {
-    limit: 'cachedSource',
-    source: times('1', 990, '+'),
-    formulas: 1_000,
-    limits: { cachedSource: 400_000 },
-  },
 };
 
-function measure({ source, data, limits, formulas = 1 }: Attack) {
+function measure({ source, data, formulas = 1 }: Attack) {
   const row = data?.() ?? {};
   run('1 + 1', { a: 1 });
   globalThis.gc?.();
   const before = process.memoryUsage();
   const peakBefore = process.resourceUsage().maxRSS;
   const startedAt = performance.now();
-  let outcome = run(source, row, limits ? { limits } : undefined);
+  let outcome = run(source, row);
   const ms = performance.now() - startedAt;
   const peak = process.resourceUsage().maxRSS - peakBefore;
   for (let i = 1; i < formulas; i++) {
-    outcome = run(`${source}+${i}`, row, limits ? { limits } : undefined);
+    outcome = run(`${source}+${i}`, row);
   }
   globalThis.gc?.();
   const kept = process.memoryUsage().heapUsed - before.heapUsed;
   const warm = performance.now();
-  run(source, row, limits ? { limits } : undefined);
+  run(source, row);
   return {
     ms: Number(ms.toFixed(1)),
     warmMs: Number((performance.now() - warm).toFixed(1)),

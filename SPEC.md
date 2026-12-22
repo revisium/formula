@@ -1,844 +1,1135 @@
-<!-- AUTO-GENERATED FILE - DO NOT EDIT DIRECTLY -->
-<!-- Edit src/formula-spec.ts and run: pnpm run generate:spec -->
-
-# Formula Specification v1.2
-
-This document describes the formula syntax and features supported by `@revisium/formula`.
-
-## Syntax Overview
-
-Formulas are expressions that reference data fields and perform calculations. The parser analyzes formulas to extract dependencies and detect which features are used.
-
-## Operators
-
-### Arithmetic Operators
-
-| Operator | Description |
-|----------|-------------|
-| `+` | Addition or string concatenation |
-| `-` | Subtraction |
-| `*` | Multiplication |
-| `/` | Division |
-| `%` | Modulo (remainder) |
-
-### Comparison Operators
-
-| Operator | Description |
-|----------|-------------|
-| `==` | Equal |
-| `!=` | Not equal |
-| `>` | Greater than |
-| `<` | Less than |
-| `>=` | Greater or equal |
-| `<=` | Less or equal |
-
-### Logical Operators
-
-| Operator | Description |
-|----------|-------------|
-| `&&` | Logical AND |
-| `\|\|` | Logical OR |
-| `!` | Logical NOT |
-
-### Other Syntax
-
-- Parentheses: (a + b) * c
-- Unary minus: -value, a + -b
-
-## Built-in Functions
-
-### String Functions
-
-| Function | Description | Signature | Returns |
-|----------|-------------|-----------|---------|
-| `concat` | Concatenate multiple values into a single string | `concat(value1, value2, ...)` | string |
-| `upper` | Convert string to uppercase | `upper(text)` | string |
-| `lower` | Convert string to lowercase | `lower(text)` | string |
-| `trim` | Remove whitespace from both ends of a string | `trim(text)` | string |
-| `left` | Extract characters from the beginning of a string | `left(text, count)` | string |
-| `right` | Extract characters from the end of a string | `right(text, count)` | string |
-| `replace` | Replace first occurrence of a substring | `replace(text, search, replacement)` | string |
-| `join` | Join array elements into a string | `join(array, separator?)` | string |
-
-### Numeric Functions
-
-| Function | Description | Signature | Returns |
-|----------|-------------|-----------|---------|
-| `round` | Round a number to specified decimal places | `round(number, decimals?)` | number |
-| `floor` | Round down to the nearest integer | `floor(number)` | number |
-| `ceil` | Round up to the nearest integer | `ceil(number)` | number |
-| `abs` | Get the absolute value | `abs(number)` | number |
-| `sqrt` | Calculate the square root | `sqrt(number)` | number |
-| `pow` | Raise a number to a power | `pow(base, exponent)` | number |
-| `min` | Get the minimum of multiple values | `min(value1, value2, ...)` | number |
-| `max` | Get the maximum of multiple values | `max(value1, value2, ...)` | number |
-| `log` | Calculate the natural logarithm | `log(number)` | number |
-| `log10` | Calculate the base-10 logarithm | `log10(number)` | number |
-| `exp` | Calculate e raised to a power | `exp(number)` | number |
-| `sign` | Get the sign of a number (-1, 0, or 1) | `sign(number)` | number |
-| `length` | Get the length of a string or array | `length(value)` | number |
-
-### Boolean Functions
-
-| Function | Description | Signature | Returns |
-|----------|-------------|-----------|---------|
-| `and` | Logical AND of two values | `and(a, b)` | boolean |
-| `or` | Logical OR of two values | `or(a, b)` | boolean |
-| `not` | Logical NOT of a value | `not(value)` | boolean |
-| `contains` | Check if a string contains a substring | `contains(text, search)` | boolean |
-| `startswith` | Check if a string starts with a prefix | `startswith(text, prefix)` | boolean |
-| `endswith` | Check if a string ends with a suffix | `endswith(text, suffix)` | boolean |
-| `isnull` | Check if a value is null or undefined | `isnull(value)` | boolean |
-| `includes` | Check if an array contains a value | `includes(array, value)` | boolean |
-
-### Array Functions
-
-| Function | Description | Signature | Returns |
-|----------|-------------|-----------|---------|
-| `sum` | Calculate the sum of array elements. Supports wildcard property access to sum nested values. | `sum(array)` | number |
-| `avg` | Calculate the average of array elements. Supports wildcard property access. | `avg(array)` | number |
-| `count` | Get the number of elements in an array | `count(array)` | number |
-| `first` | Get the first element of an array | `first(array)` | any |
-| `last` | Get the last element of an array | `last(array)` | any |
-
-### Conversion Functions
-
-| Function | Description | Signature | Returns |
-|----------|-------------|-----------|---------|
-| `tostring` | Convert a value to string | `tostring(value)` | string |
-| `tonumber` | Convert a value to number | `tonumber(value)` | number |
-| `toboolean` | Convert a value to boolean | `toboolean(value)` | boolean |
-
-### Conditional Functions
-
-| Function | Description | Signature | Returns |
-|----------|-------------|-----------|---------|
-| `if` | Return one of two values based on a condition | `if(condition, valueIfTrue, valueIfFalse)` | any |
-| `coalesce` | Return the first non-null value | `coalesce(value1, value2, ...)` | any |
-
-## Field References
-
-- Simple field: fieldName (e.g., price, quantity)
-- Nested path: object.property (e.g., stats.damage)
-- Array index: array[0] or array[-1] for last element
-- Bracket notation: ["field-name"] for field names containing hyphens
--   - Required when field name contains hyphen (-)
--   - Without brackets: field-name is parsed as "field minus name"
--   - With brackets: ["field-name"] references the field correctly
-- Combined: items[0].price, user.addresses[-1].city, obj["field-name"].value
-
-## Supported Features
-
-### v1.0 Features
-
-#### Simple Refs
-
-Reference top-level fields by name.
-
-```
-price
-quantity
-baseDamage
-```
-
-**Feature:** `simple_refs`
-
-**Dependencies extracted:** ["price"], ["quantity"], ["baseDamage"]
-
-#### Arithmetic
-
-Basic math operations (+, -, *, /).
-
-```
-price * 1.1
-a + b - c
-quantity * price
-```
-
-**Feature:** `arithmetic`
-
-#### Comparison
-
-Compare values (>, <, >=, <=, ==, !=).
-
-```
-price > 100
-x == 10
-quantity >= 5
-```
-
-**Feature:** `comparison`
-
-#### Function Named Fields
-
-Fields can have the same name as built-in functions (max, min, sum, etc.). Built-in functions are always checked first when a function call is made.
-
-```
-max(max, 0)
-min(min, 100)
-max(max - field.min, 0)
-round(round * 2)
-```
-
-**Feature:** `function_named_fields`
-
-### v1.1 Features
-
-Features below require formula version 1.1 and set `minVersion: "1.1"`.
-
-#### Nested Path
-
-Access nested object properties using dot notation.
-
-```
-stats.damage
-user.profile.name
-item.metadata.category
-```
-
-**Feature:** `nested_path`
-
-**Dependencies extracted:** ["stats.damage"]
-
-#### Array Index
-
-Access array elements by numeric index. Negative indices access from the end.
-
-```
-items[0].price
-inventory[1].quantity
-items[-1].name  // last element
-items[-2].price // second to last
-```
-
-**Feature:** `array_index`
-
-**Dependencies extracted:** ["items[0].price"], ["items[-1].name"]
-
-#### Array Wildcard Property
-
-Access properties across all array elements using [*] wildcard. Property access after wildcard maps over all elements. Multiple wildcards flatten nested arrays..
-
-```
-items[*].price                    // [10, 20, 30] - map property
-sum(items[*].price)               // 60 - sum mapped values
-avg(items[*].rating)              // average of all ratings
-values[*].nested.value            // deeply nested property access
-orders[*].items                   // [[1,2], [3,4]] - array of arrays
-orders[*].items[*]                // [1,2,3,4] - flattened
-sum(orders[*].items[*].amount)    // sum all nested amounts
-```
-
-**Feature:** `array_wildcard_property`
-
-**Dependencies extracted:** ["items[*].price"], ["orders[*].items[*].amount"]
-
-#### Root Path
-
-Absolute path reference starting with /. Always resolves from root data, even inside array item formulas.
-
-```
-/taxRate
-/config.tax
-price * (1 + /taxRate)
-price * /config.multiplier
-```
-
-**Feature:** `root_path`
-
-**Dependencies extracted:** ["/taxRate"], ["/config.tax"]
-
-#### Relative Path
-
-Relative path reference starting with ../. Each ../ goes up one level in the path hierarchy. Works with nested objects, arrays, and combinations. Supports accessing nested properties after the relative prefix (e.g., ../config.value).
-
-```
-../discount
-../../rootRate
-../config.multiplier
-price * (1 - ../discount)
-price * ../../globalRate
-price * ../settings.tax.rate
-```
-
-**Feature:** `relative_path`
-
-**Dependencies extracted:** ["../discount"], ["../../rootRate"], ["../config.multiplier"]
-
-#### Bracket Notation
-
-Access fields containing hyphens using bracket notation with quotes. Required because "field-name" would be parsed as "field minus name" (subtraction). Works like JavaScript object["key"] syntax..
-
-```
-["field-name"]          // Without brackets: field - name (subtraction!)
-['field-name']          // Single quotes also work
-["field-one"]["field-two"]
-obj["field-name"].value
-["items-list"][0]["val"]
-["price-new"] * 2
-```
-
-**Feature:** `bracket_notation`
-
-**Dependencies extracted:** ["field-name"], ['field-name']
-
-### v1.2 Features
-
-Features below require formula version 1.2 and set `minVersion: "1.2"`.
-
-#### Context Token
-
-Array context tokens provide information about current position and neighboring elements when evaluating formulas inside arrays. # prefix for scalar metadata (number/boolean), @ prefix for object references..
-
-```
-#index                  // Current array index (0-based)
-#length                 // Array length
-#first                  // true if first element
-#last                   // true if last element
-@prev                   // Previous element (null if first)
-@next                   // Next element (null if last)
-#parent.index           // Index in parent array (nested arrays)
-#parent.length          // Length of parent array
-#root.index             // Index in topmost array
-@root.prev              // Previous element in topmost array
-if(#first, value, @prev.total + value)  // Running total
-concat(#parent.index + 1, ".", #index + 1)  // "1.1", "1.2" numbering
-```
-
-**Feature:** `context_token`
-
-## Version Detection
-
-The parser automatically detects the minimum required version:
-
-| Feature | Min Version |
-|---------|-------------|
-| Simple refs, arithmetic, comparisons | 1.0 |
-| Function-named fields (max(max, 0)) | 1.0 |
-| Nested paths (a.b) | 1.1 |
-| Array index ([0], [-1]) | 1.1 |
-| Array wildcard property (items[*].price) | 1.1 |
-| Absolute paths (/field) | 1.1 |
-| Relative paths (../field) | 1.1 |
-| Bracket notation (["field-name"]) | 1.1 |
-| Context tokens (#index, @prev) | 1.2 |
-
-## Parse Result
-
-```typescript
-interface ParseResult {
-  ast: ASTNode;           // Abstract syntax tree
-  dependencies: string[]; // List of field dependencies
-  features: string[];     // List of detected features
-  minVersion: string;     // Minimum required version ("1.0" or "1.1")
+<!-- Generated by `pnpm run generate:spec`: change src/docs instead. -->
+
+# Formula language 2.0
+
+The examples of the first two parts are computed over this row:
+
+```json
+{
+  "price": 100,
+  "quantity": 3,
+  "stock": 0,
+  "name": "Ann",
+  "note": null,
+  "active": true,
+  "unit-price": 5,
+  "size": {"width":2},
+  "tags": ["new","sale"],
+  "scores": [3,5],
+  "items": [{"price":10,"quantity":2},{"price":20,"quantity":1}],
+  "rates": {"usd":1,"eur":2}
 }
 ```
 
-## API Examples
-
-### Simple Expression (v1.0)
-
-```typescript
-parseExpression('price * 1.1')
-// {
-//   minVersion: "1.0",
-//   features: [],
-//   dependencies: ["price"]
-// }
-```
-
-### Nested Path (v1.1)
-
-```typescript
-parseExpression('stats.damage * multiplier')
-// {
-//   minVersion: "1.1",
-//   features: ["nested_path"],
-//   dependencies: ["stats.damage", "multiplier"]
-// }
-```
-
-### Array Access (v1.1)
-
-```typescript
-parseExpression('items[0].price + items[1].price')
-// {
-//   minVersion: "1.1",
-//   features: ["array_index", "nested_path"],
-//   dependencies: ["items[0].price", "items[1].price"]
-// }
-```
-
-### Function-named fields
-
-```typescript
-// Built-in functions take precedence in function calls
-evaluate('max(max, 0)', { max: 10 })
-// 10 (max() function, then max field)
-
-evaluate('max(max - field.min, 0)', { max: 100, field: { min: 20 } })
-// 80
-
-evaluate('round(round * 2)', { round: 3.7 })
-// 7
-
-// Field named "sum" doesn't conflict with sum() function
-evaluate('sum(values) + sum', { values: [1, 2, 3], sum: 10 })
-// 16
-```
-
-### Evaluate with context (array items)
-
-```typescript
-// Absolute path: /field always resolves from root
-evaluateWithContext('price * (1 + /taxRate)', {
-  rootData: { taxRate: 0.1, items: [{ price: 100 }] },
-  itemData: { price: 100 },
-  currentPath: 'items[0]'
-})
-// 110
-
-// Nested absolute path
-evaluateWithContext('price * /config.multiplier', {
-  rootData: { config: { multiplier: 1.5 }, items: [] },
-  itemData: { price: 100 },
-  currentPath: 'items[0]'
-})
-// 150
-
-// Relative path: ../field resolves from parent (root)
-evaluateWithContext('price * (1 - ../discount)', {
-  rootData: { discount: 0.2, items: [] },
-  itemData: { price: 100 },
-  currentPath: 'items[0]'
-})
-// 80
-
-// itemData takes precedence over rootData for same field
-evaluateWithContext('value + 10', {
-  rootData: { value: 100 },
-  itemData: { value: 50 },
-  currentPath: 'items[0]'
-})
-// 60
-```
-
-### Relative paths - path resolution
-
-```typescript
-// Path structure explanation:
-// currentPath splits by "." (dots), keeping array indices attached to field names
-// "items[0]" = 1 segment
-// "items[0].inner" = 2 segments: ["items[0]", "inner"]
-// "container.items[0]" = 2 segments: ["container", "items[0]"]
-
-// Single ../ from array item -> goes to root
-// currentPath: "items[0]" (1 segment)
-// ../ goes up 1 level -> root
-evaluateWithContext('price * ../discount', {
-  rootData: { discount: 0.2, items: [{ price: 100 }] },
-  itemData: { price: 100 },
-  currentPath: 'items[0]'
-})
-// Resolves ../discount to root.discount = 0.2
-// Result: 100 * 0.2 = 20
-
-// Single ../ from nested object in array -> goes to array item
-// currentPath: "items[0].inner" (2 segments)
-// ../ goes up 1 level -> "items[0]"
-evaluateWithContext('price * ../itemMultiplier', {
-  rootData: { items: [{ itemMultiplier: 3, inner: { price: 10 } }] },
-  itemData: { price: 10 },
-  currentPath: 'items[0].inner'
-})
-// Resolves ../itemMultiplier to items[0].itemMultiplier = 3
-// Result: 10 * 3 = 30
-
-// Double ../../ from nested object in array -> goes to root
-// currentPath: "items[0].inner" (2 segments)
-// ../../ goes up 2 levels -> root
-evaluateWithContext('price * ../../rootRate', {
-  rootData: { rootRate: 2, items: [{ inner: { price: 5 } }] },
-  itemData: { price: 5 },
-  currentPath: 'items[0].inner'
-})
-// Resolves ../../rootRate to root.rootRate = 2
-// Result: 5 * 2 = 10
-```
-
-### Relative paths - nested arrays
-
-```typescript
-// Array inside nested object
-// currentPath: "container.items[0]" (2 segments: ["container", "items[0]"])
-// ../ goes up 1 level -> "container"
-evaluateWithContext('price * ../containerRate', {
-  rootData: {
-    container: {
-      containerRate: 4,
-      items: [{ price: 5 }]
-    }
-  },
-  itemData: { price: 5 },
-  currentPath: 'container.items[0]'
-})
-// Resolves ../containerRate to container.containerRate = 4
-// Result: 5 * 4 = 20
-
-// ../../ from array inside object -> goes to root
-// currentPath: "container.items[0]" (2 segments)
-// ../../ goes up 2 levels -> root
-evaluateWithContext('price * ../../rootVal', {
-  rootData: {
-    rootVal: 6,
-    container: { items: [{ price: 5 }] }
-  },
-  itemData: { price: 5 },
-  currentPath: 'container.items[0]'
-})
-// Resolves ../../rootVal to root.rootVal = 6
-// Result: 5 * 6 = 30
-
-// Nested arrays: items[].subItems[]
-// currentPath: "items[0].subItems[0]" (2 segments: ["items[0]", "subItems[0]"])
-// ../ goes up 1 level -> "items[0]"
-evaluateWithContext('qty * ../itemPrice', {
-  rootData: {
-    items: [{ itemPrice: 10, subItems: [{ qty: 3 }] }]
-  },
-  itemData: { qty: 3 },
-  currentPath: 'items[0].subItems[0]'
-})
-// Resolves ../itemPrice to items[0].itemPrice = 10
-// Result: 3 * 10 = 30
-```
-
-### Relative paths - accessing nested properties
-
-```typescript
-// ../sibling.nested accesses a sibling with nested property
-// currentPath: "items[0].products[0]" (2 segments)
-// ../ goes to "items[0]", then accesses .config.discount
-evaluateWithContext('price * ../config.discount', {
-  rootData: {
-    items: [{
-      config: { discount: 0.9 },
-      products: [{ price: 100 }]
-    }]
-  },
-  itemData: { price: 100 },
-  currentPath: 'items[0].products[0]'
-})
-// Resolves ../config.discount to items[0].config.discount = 0.9
-// Result: 100 * 0.9 = 90
-
-// Deep nested: ../../settings.tax.rate
-evaluateWithContext('amount * ../../settings.tax.rate', {
-  rootData: {
-    settings: { tax: { rate: 0.1 } },
-    orders: [{ items: [{ amount: 200 }] }]
-  },
-  itemData: { amount: 200 },
-  currentPath: 'orders[0].items[0]'
-})
-// Resolves ../../settings.tax.rate to root.settings.tax.rate = 0.1
-// Result: 200 * 0.1 = 20
-```
-
-### Relative paths - complex nesting
-
-```typescript
-// Array inside object inside array
-// Structure: items[].container.subItems[]
-// currentPath: "items[0].container.subItems[0]" (3 segments)
-evaluateWithContext('val * ../containerMultiplier', {
-  rootData: {
-    items: [{
-      container: {
-        containerMultiplier: 4,
-        subItems: [{ val: 3 }]
-      }
-    }]
-  },
-  itemData: { val: 3 },
-  currentPath: 'items[0].container.subItems[0]'
-})
-// ../ goes to "items[0].container"
-// Resolves ../containerMultiplier to items[0].container.containerMultiplier = 4
-// Result: 3 * 4 = 12
-
-// ../../ from same structure -> goes to array item
-evaluateWithContext('val * ../../itemRate', {
-  rootData: {
-    items: [{
-      itemRate: 5,
-      container: { subItems: [{ val: 2 }] }
-    }]
-  },
-  itemData: { val: 2 },
-  currentPath: 'items[0].container.subItems[0]'
-})
-// ../../ goes to "items[0]"
-// Resolves ../../itemRate to items[0].itemRate = 5
-// Result: 2 * 5 = 10
-
-// ../../../ from same structure -> goes to root
-evaluateWithContext('val * ../../../rootFactor', {
-  rootData: {
-    rootFactor: 3,
-    items: [{
-      container: { subItems: [{ val: 7 }] }
-    }]
-  },
-  itemData: { val: 7 },
-  currentPath: 'items[0].container.subItems[0]'
-})
-// ../../../ goes to root
-// Resolves ../../../rootFactor to root.rootFactor = 3
-// Result: 7 * 3 = 21
-```
-
-### Array context tokens - basic
-
-```typescript
-// arrayContext provides position info for array item formulas
-const arrayContext = {
-  levels: [{
-    index: 2,      // current position
-    length: 5,     // array length
-    prev: { value: 20 },  // previous element
-    next: { value: 40 },  // next element
-  }]
-};
-
-evaluateWithContext('#index', { rootData: {}, arrayContext })
-// 2
-
-evaluateWithContext('#length', { rootData: {}, arrayContext })
-// 5
-
-evaluateWithContext('#first', { rootData: {}, arrayContext })
-// false (index !== 0)
-
-evaluateWithContext('#last', { rootData: {}, arrayContext })
-// false (index !== length - 1)
-
-evaluateWithContext('@prev.value', { rootData: {}, arrayContext })
-// 20
-
-evaluateWithContext('@next.value', { rootData: {}, arrayContext })
-// 40
-
-// At first element, @prev is null
-evaluateWithContext('@prev', {
-  rootData: {},
-  arrayContext: { levels: [{ index: 0, length: 3, prev: null, next: {} }] }
-})
-// null
-```
-
-### Array context tokens - nested arrays
-
-```typescript
-// For nested arrays like orders[].items[]:
-// levels[0] = innermost (items), levels[1] = parent (orders)
-const arrayContext = {
-  levels: [
-    { index: 1, length: 3, prev: {}, next: {} },  // items[1]
-    { index: 2, length: 5, prev: {}, next: {} },  // orders[2]
-  ]
-};
-
-evaluateWithContext('#index', { rootData: {}, arrayContext })
-// 1 (current item index)
-
-evaluateWithContext('#parent.index', { rootData: {}, arrayContext })
-// 2 (parent order index)
-
-evaluateWithContext('#parent.length', { rootData: {}, arrayContext })
-// 5 (number of orders)
-
-// #root.* is shortcut for topmost array (same as #parent.* for 2 levels)
-evaluateWithContext('#root.index', { rootData: {}, arrayContext })
-// 2
-
-// For 3+ levels, #root always points to outermost array
-const threeLevel = {
-  levels: [
-    { index: 0, length: 2, prev: null, next: {} },  // innermost
-    { index: 1, length: 3, prev: {}, next: {} },    // middle
-    { index: 2, length: 4, prev: {}, next: null },  // outermost (root)
-  ]
-};
-
-evaluateWithContext('#parent.parent.index', { rootData: {}, arrayContext: threeLevel })
-// 2 (outermost)
-
-evaluateWithContext('#root.index', { rootData: {}, arrayContext: threeLevel })
-// 2 (same as #parent.parent.index)
-```
-
-### Array context tokens - practical examples
-
-```typescript
-// Running total pattern (like Excel)
-// rows[].runningTotal = if(#first, value, @prev.runningTotal + value)
-const rows = [
-  { value: 10 },
-  { value: 20 },
-  { value: 15 },
-];
-
-// For rows[2]:
-evaluateWithContext('if(#first, value, @prev.value + value)', {
-  rootData: {},
-  itemData: { value: 15 },
-  arrayContext: {
-    levels: [{
-      index: 2,
-      length: 3,
-      prev: { value: 20 },  // Note: use non-computed field from prev
-      next: null,
-    }]
-  }
-})
-// 35 (20 + 15)
-
-// Nested numbering like "1.1", "1.2", "2.1"
-// sections[].questions[].number
-evaluateWithContext('concat(#parent.index + 1, ".", #index + 1)', {
-  rootData: {},
-  arrayContext: {
-    levels: [
-      { index: 1, length: 3, prev: {}, next: {} },  // question index
-      { index: 0, length: 2, prev: null, next: {} }, // section index
-    ]
-  }
-})
-// "1.2"
-
-// Delta from previous
-// measurements[].delta = if(#first, 0, value - @prev.value)
-evaluateWithContext('if(#first, 0, value - @prev.value)', {
-  rootData: {},
-  itemData: { value: 105 },
-  arrayContext: {
-    levels: [{
-      index: 1,
-      length: 3,
-      prev: { value: 100 },
-      next: { value: 102 },
-    }]
-  }
-})
-// 5
-```
-
-
-## Evaluation
-
-The `evaluate` function executes a formula with a given context:
-
-```typescript
-evaluate('price * 1.1', { price: 100 })
-// 110
-
-evaluate('stats.damage', { stats: { damage: 50 } })
-// 50
-
-evaluate('items[0].price', { items: [{ price: 10 }] })
-// 10
-
-evaluate('price > 100', { price: 150 })
-// true
-
-evaluate('a + b * c', { a: 1, b: 2, c: 3 })
-// 7
-```
-
-**Rules:**
-- Only built-in functions can be called; functions found in the data are never invoked
-- Only own properties of the data are readable; inherited properties and any key named `__proto__` evaluate to undefined
-- Expressions longer than 10000 characters (MAX_EXPRESSION_LENGTH) are rejected
-- Expressions nested too deeply are rejected with the error "Expression is too deeply nested"
-
-## AST Utilities
-
-### serializeAst
-
-Convert an AST back to a formula string. Useful for debugging or displaying parsed formulas.
-
-```typescript
-serializeAst(ast: ASTNode): string
-```
-
-```typescript
-import { parseFormula, serializeAst } from '@revisium/formula';
-
-const { ast } = parseFormula('price * (1 + taxRate)');
-serializeAst(ast)
-// "price * (1 + taxRate)"
-
-// After modifying AST nodes, serialize back to string
-const { ast: ast2 } = parseFormula('a + b');
-serializeAst(ast2)
-// "a + b"
-```
-
-### replaceDependencies
-
-Replace field references in an AST with new names. Useful for renaming fields or migrating formulas.
-
-```typescript
-replaceDependencies(ast: ASTNode, replacements: Record<string, string>): ASTNode
-```
-
-```typescript
-import { parseFormula, replaceDependencies, serializeAst } from '@revisium/formula';
-
-// Rename a field in a formula
-const { ast } = parseFormula('oldPrice * quantity');
-const newAst = replaceDependencies(ast, { oldPrice: 'price' });
-serializeAst(newAst)
-// "price * quantity"
-
-// Rename multiple fields
-const { ast: ast2 } = parseFormula('a + b * c');
-const newAst2 = replaceDependencies(ast2, { a: 'x', b: 'y', c: 'z' });
-serializeAst(newAst2)
-// "x + y * z"
-
-// Works with nested paths
-const { ast: ast3 } = parseFormula('stats.damage * multiplier');
-const newAst3 = replaceDependencies(ast3, { 'stats.damage': 'stats.power' });
-serializeAst(newAst3)
-// "stats.power * multiplier"
-```
-
-
-## Schema Usage
-
-Formula fields use the following structure:
-
-```json
-{ "x-formula": { "version": 1, "expression": "..." }, "readOnly": true }
-```
-
-**Supported field types:** string, number, boolean
-
-**Rules:**
-- Add x-formula to string, number, or boolean field schema
-- readOnly: true is REQUIRED for fields with x-formula
-- Expression must reference existing fields in the same table
-- Circular dependencies are not allowed (a references b, b references a)
-
-## Expression Examples
-
-| Expression | Description | Result Type |
-|------------|-------------|-------------|
-| `price * quantity` | Calculate total from price and quantity | number |
-| `firstName + " " + lastName` | Concatenate strings with space | string |
-| `quantity > 0` | Check if in stock | boolean |
-| `if(stock > 0, "Available", "Out of Stock")` | Conditional text based on stock | string |
-| `price * (1 + taxRate)` | Price with tax | number |
-| `items[0].price + items[1].price` | Sum first two item prices (v1.1) | number |
+## The language
+
+### Kinds of values
+
+A value is a number, text, true/false, a list or an object. Kinds are never converted silently: `tonumber`, `tostring` and `toboolean` do it in the open. A formula gives a single value, never a list or an object.
+
+| Formula | Gives |
+| --- | --- |
+| `price * quantity` | `300` |
+| `price * name` | `type-mismatch` |
+| `name == 5` | `type-mismatch` |
+| `tags` | `not-scalar` |
+
+### Joining text
+
+`+` joins when either side is text; numbers and true/false are written as text there.
+
+| Formula | Gives |
+| --- | --- |
+| `name + " x" + quantity` | `"Ann x3"` |
+| `price + quantity + " in all"` | `"103 in all"` |
+
+### Empty gives empty
+
+A computation with an empty value (`null`) gives an empty value. `coalesce`, `isnull` and `== null` are the ways out. Functions of lists skip empty items.
+
+| Formula | Gives |
+| --- | --- |
+| `note + "!"` | `null` |
+| `coalesce(note, "none")` | `"none"` |
+| `note == null` | `true` |
+
+### Problems and errors
+
+What is wrong is returned, never thrown: a reason code, a message for the author and the offset in the text. Reasons such as `syntax`, `unknown-field`, `unknown-function`, `arity` and `type-mismatch` are found before any row is read; `division-by-zero`, `non-finite`, `invalid-value` and `limit` depend on the row.
+
+| Formula | Gives |
+| --- | --- |
+| `price * colour` | `unknown-field` |
+| `price / stock` | `division-by-zero` |
+| `round(price` | `syntax` |
+
+### Fields and paths
+
+A bare name reads the object the formula belongs to. A name that is not a plain word is quoted in brackets. An index counts from 0, a negative one from the end.
+
+| Formula | Gives |
+| --- | --- |
+| `size.width` | `2` |
+| `["unit-price"] * 2` | `10` |
+| `items[0].price` | `10` |
+| `items[-1].price` | `20` |
+
+### Lists and dictionaries
+
+`[*]` goes through every item of a list and `{*}` through every value of a dictionary. Operators work item by item along one list; a function takes the whole.
+
+| Formula | Gives |
+| --- | --- |
+| `sum(items[*].price)` | `30` |
+| `max(items[*].price * 2)` | `40` |
+| `sum(rates{*})` | `3` |
+
+### Formulas inside a list
+
+`/name` reads from the root and `../name` from the enclosing object. `#index`, `#length`, `#first` and `#last` tell the position; `@prev` and `@next` are the neighbours, empty at the ends. `parent.` before a token goes one list out, `root.` to the outermost one.
+
+In `items[1]`:
+
+| Formula | Gives |
+| --- | --- |
+| `price * /quantity` | `60` |
+| `price * ../quantity` | `60` |
+| `#index + 1` | `2` |
+| `#first ? price : @prev.price + price` | `30` |
+| `@next.price` | `null` |
+
+## Functions
+
+A name may be written in any case.
+
+### Text
+
+| Function | What it does | Gives | Empty values | Examples |
+| --- | --- | --- | --- | --- |
+| `concat(value, ...)` | Joins values into one text | string | null when any argument is null | `concat(name, " x", quantity)` is `"Ann x3"` |
+| `upper(text)` | Writes a text in upper case | string | null when any argument is null | `upper(name)` is `"ANN"` |
+| `lower(text)` | Writes a text in lower case | string | null when any argument is null | `lower(name)` is `"ann"` |
+| `trim(text)` | Removes the spaces around a text | string | null when any argument is null | `trim(" a ")` is `"a"` |
+| `left(text, number)` | The first characters of a text | string | null when any argument is null | `left("formula", 4)` is `"form"` |
+| `right(text, number)` | The last characters of a text | string | null when any argument is null | `right("formula", 3)` is `"ula"` |
+| `replace(text, text, text)` | Replaces the first occurrence, taken literally | string | null when any argument is null | `replace("a-b-c", "-", "+")` is `"a+b-c"` |
+| `replaceall(text, text, text)` | Replaces every occurrence, taken literally | string | null when any argument is null | `replaceall("a-b-c", "-", "+")` is `"a+b+c"` |
+| `join(list of text, text?)` | Joins the texts of a list, with `,` between them by default | string | null when any argument is null | `join(tags, " \| ")` is `"new \| sale"` |
+| `contains(text, text)` | Whether a text has another one inside | boolean | null when any argument is null | `contains(name, "nn")` is `true` |
+| `startswith(text, text)` | Whether a text begins with another one | boolean | null when any argument is null | `startswith(name, "A")` is `true` |
+| `endswith(text, text)` | Whether a text ends with another one | boolean | null when any argument is null | `endswith(name, "A")` is `false` |
+| `length(text) or length(list of any)` | Counts the characters of a text or the items of a list, empty items too | number | null when any argument is null | `length(name)` is `3`<br>`length(items)` is `2` |
+
+### Numbers
+
+| Function | What it does | Gives | Empty values | Examples |
+| --- | --- | --- | --- | --- |
+| `round(number, number?)` | Rounds to so many decimal digits, 0 by default; a half goes away from zero | number | null when any argument is null | `round(1.005, 2)` is `1.01`<br>`round(-2.5)` is `-3`<br>`round(1234, -2)` is `1200` |
+| `floor(number)` | The whole number below | number | null when any argument is null | `floor(-1.5)` is `-2` |
+| `ceil(number)` | The whole number above | number | null when any argument is null | `ceil(1.2)` is `2` |
+| `abs(number)` | The number without its sign | number | null when any argument is null | `abs(-5)` is `5` |
+| `sign(number)` | -1, 0 or 1 | number | null when any argument is null | `sign(-5)` is `-1` |
+| `sqrt(number)` | The square root | number | null when any argument is null | `sqrt(16)` is `4`<br>`sqrt(-1)` is `non-finite` |
+| `pow(number, number)` | A power, the same as `^` | number | null when any argument is null | `pow(2, 10)` is `1024` |
+| `exp(number)` | The power of e | number | null when any argument is null | `exp(0)` is `1` |
+| `log(number)` | The natural logarithm | number | null when any argument is null | `log(1)` is `0`<br>`log(0)` is `non-finite` |
+| `log10(number)` | The decimal logarithm | number | null when any argument is null | `log10(1000)` is `3` |
+| `min(list of number) or min(number, number, ...)` | The least of the numbers, or of the items of a list | number | null when there is nothing to take; null when any argument is null | `min(price, quantity)` is `3`<br>`min(scores)` is `3` |
+| `max(list of number) or max(number, number, ...)` | The greatest of the numbers, or of the items of a list | number | null when there is nothing to take; null when any argument is null | `max(price, quantity)` is `100`<br>`max(items[*].price)` is `20` |
+
+### Logic
+
+| Function | What it does | Gives | Empty values | Examples |
+| --- | --- | --- | --- | --- |
+| `and(boolean, ...)` | Whether all the values are true, the same as `&&` | boolean | null when no value is false and any is null | `and(active, stock > 0)` is `false` |
+| `or(boolean, ...)` | Whether any of the values is true, the same as `\|\|` | boolean | null when no value is true and any is null | `or(active, stock > 0)` is `true` |
+| `not(boolean)` | The opposite, the same as `!` | boolean | null when any argument is null | `not(active)` is `false` |
+
+### Lists
+
+| Function | What it does | Gives | Empty values | Examples |
+| --- | --- | --- | --- | --- |
+| `includes(list of any, any)` | Whether a list has the value among its items | boolean | null when any argument is null | `includes(tags, "sale")` is `true` |
+| `sum(list of number)` | Adds the items up, empty ones skipped; 0 for an empty list | number | null when any argument is null | `sum(scores)` is `8`<br>`sum(items[*].price * items[*].quantity)` is `40` |
+| `avg(list of number)` | The average of the items, empty ones skipped | number | null when there is nothing to take | `avg(scores)` is `4` |
+| `count(list of any)` | How many items are not empty | number | null when any argument is null | `count(tags)` is `2` |
+| `first(list of any)` | The first item | any | null when there is nothing to take | `first(items).price` is `10` |
+| `last(list of any)` | The last item | any | null when there is nothing to take | `last(tags)` is `"sale"` |
+
+### Conversion
+
+| Function | What it does | Gives | Empty values | Examples |
+| --- | --- | --- | --- | --- |
+| `tostring(value)` | Writes a value as text | string | null when any argument is null | `tostring(price)` is `"100"` |
+| `tonumber(text)` | Reads a number written as text | number | null when any argument is null | `tonumber("1.5")` is `1.5`<br>`tonumber("abc")` is `invalid-value` |
+| `toboolean(text)` | Reads the text `true` or `false` | boolean | null when any argument is null | `toboolean("false")` is `false`<br>`toboolean("yes")` is `invalid-value` |
+
+### Choice
+
+| Function | What it does | Gives | Empty values | Examples |
+| --- | --- | --- | --- | --- |
+| `if(boolean, any, any)` | Chooses one of two values, the same as `? :` | any | null when the condition or the chosen value is null | `if(stock > 0, "in stock", "sold out")` is `"sold out"` |
+| `coalesce(any, ...)` | The first value that is not empty | any | null when every argument is null | `coalesce(note, "none")` is `"none"` |
+| `isnull(any)` | Whether the value is empty | boolean | never null | `isnull(note)` is `true` |
+
+## Rules
+
+Each rule comes from the executable specification, `src/__tests__/core/language-spec.ts`, with the
+first of its cases. A value is written as JSON, a refusal as its reason code.
+
+### Literals
+
+Numbers are written with digits and an optional fraction, text in single or double quotes.
+
+In text `\` gives the next character itself: there are no escapes such as `\n`.
+
+| Formula | Gives |
+| --- | --- |
+| `1` | `1` |
+| `1.50` | `1.5` |
+| `007` | `7` |
+| `0` | `0` |
+| ` 42 ` | `42` |
+| `"text"` | `"text"` |
+| `'text'` | `"text"` |
+| `""` | `""` |
+
+### Arithmetic takes numbers
+
+`-`, `*`, `/`, `%`, `^` and unary `-` take numbers only.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `a + b` | `9` |
+| `a - b` | `5` |
+| `a * b` | `14` |
+| `a / b` | `3.5` |
+| `a % b` | `1` |
+| `-a % b` | `-1` |
+| `a % -b` | `1` |
+| `5.5 % 2` | `1.5` |
+
+### Precedence and brackets
+
+From the loosest: `? :`, `||`, `&&`, `== !=`, `< <= > >=`, `+ -`, `* / %`, unary `- !`, `^`.
+
+Operators of one level compute from left to right, `^` and `? :` from right to left.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `a + b * 3` | `13` |
+| `(a + b) * 3` | `27` |
+| `a - b - 1` | `4` |
+| `a - (b - 1)` | `6` |
+| `a / b * 2` | `7` |
+| `1 + 2 == 3` | `true` |
+| `1 + 2 < 4 && yes` | `true` |
+| `no && no \|\| yes` | `true` |
+
+### Power
+
+`^` raises to a power. It binds tighter than a minus before it and computes from the right.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `2 ^ 10` | `1024` |
+| `-2 ^ 2` | `-4` |
+| `(-2) ^ 2` | `4` |
+| `2 ^ 3 ^ 2` | `512` |
+| `(2 ^ 3) ^ 2` | `64` |
+| `2 ^ -1` | `0.5` |
+| `2 * 3 ^ 2` | `18` |
+| `a ^ 0` | `1` |
+
+### `+` joins text
+
+When either side is text, `+` joins text, numbers and true/false values.
+
+A number is written with the fewest digits that read back as the same number.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `name + "!"` | `"Ann!"` |
+| `name + a` | `"Ann7"` |
+| `a + name` | `"7Ann"` |
+| `name + yes` | `"Anntrue"` |
+| `no + name` | `"falseAnn"` |
+| `"" + 0.1` | `"0.1"` |
+| `"" + 1.50` | `"1.5"` |
+| `"" + (0.1 + 0.2)` | `"0.30000000000000004"` |
+
+### Ordering
+
+`<`, `<=`, `>`, `>=` compare two numbers or two texts. Texts compare by character codes.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `a > b` | `true` |
+| `a < b` | `false` |
+| `a >= 7` | `true` |
+| `a <= 6` | `false` |
+| `"a" < "b"` | `true` |
+| `"B" < "a"` | `true` |
+| `"10" < "9"` | `true` |
+| `"a" < "ab"` | `true` |
+
+### Equality
+
+`==` and `!=` compare values of one kind, or anything with `null`.
+
+The answer is always true or false, never null.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `a == 7` | `true` |
+| `a != 7` | `false` |
+| `name == "Ann"` | `true` |
+| `name != "ann"` | `true` |
+| `yes == true` | `true` |
+| `yes == no` | `false` |
+| `null == null` | `true` |
+| `null != null` | `false` |
+
+### Logic
+
+`&&`, `||` and `!` take true/false values.
+
+With a null the answer is null, unless the other side decides it alone.
+
+The right side is not computed when the left one decides.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `yes && yes` | `true` |
+| `yes && no` | `false` |
+| `no \|\| yes` | `true` |
+| `no \|\| no` | `false` |
+| `!yes` | `false` |
+| `!!yes` | `true` |
+| `no && noFlag` | `false` |
+| `noFlag && no` | `false` |
+
+### Choice with `? :`
+
+The condition is a true/false value, and both results have one kind or are `null`.
+
+Only the chosen result is computed. A null condition gives null.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `yes ? 1 : 2` | `1` |
+| `no ? 1 : 2` | `2` |
+| `a > 5 ? "big" : "small"` | `"big"` |
+| `yes ? 1 : null` | `1` |
+| `no ? 1 : null` | `null` |
+| `yes ? null : null` | `null` |
+| `noFlag ? 1 : 2` | `null` |
+| `yes ? 1 : 1 / zero` | `1` |
+
+### Empty gives empty
+
+A null or absent operand makes the result null.
+
+The literal `null` is not a missing value: it may stand only where null has a meaning.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `noNumber` | `null` |
+| `absent` | `null` |
+| `a + noNumber` | `null` |
+| `noNumber - a` | `null` |
+| `absent * a` | `null` |
+| `a / noNumber` | `null` |
+| `noNumber / zero` | `null` |
+| `noNumber % a` | `null` |
+
+### An error outweighs an empty value
+
+Every operand of an operator or a function is computed, so an error in one is reported even when another is null.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `noNumber + 1 / zero` | `division-by-zero` |
+| `1 / zero + noNumber` | `division-by-zero` |
+| `left(noText, 1 / zero)` | `division-by-zero` |
+| `noNumber == 1 / zero` | `division-by-zero` |
+
+### Computations that cannot be done
+
+Division by zero and results that are not finite numbers are errors that point at the operation.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `a / zero` | `division-by-zero` |
+| `a % zero` | `division-by-zero` |
+| `zero / zero` | `division-by-zero` |
+| `1 + a / (b - 2)` | `division-by-zero` |
+| `a / -zero` | `division-by-zero` |
+| `10 ^ 200 * 10 ^ 200` | `non-finite` |
+| `-(10 ^ 200) * 10 ^ 200` | `non-finite` |
+| `sqrt(-a)` | `non-finite` |
+
+### A result is never minus zero
+
+Minus zero is given as 0, as JSON writes it.
+
+| Formula | Gives |
+| --- | --- |
+| `-0` | `0` |
+| `0 * -1` | `0` |
+| `ceil(-0.5)` | `0` |
+| `tostring(-0)` | `"0"` |
+
+### Reading fields
+
+A name reads the object the formula belongs to; `.` and `["…"]` read a field inside.
+
+Quoted names reach fields that are not plain words.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `title` | `"Cart"` |
+| `["title"]` | `"Cart"` |
+| `['unit-price'] * 2` | `18` |
+| `owner.name` | `"Bob"` |
+| `owner["name"]` | `"Bob"` |
+| `owner.address.city` | `"Riga"` |
+| `["owner"]["address"]["city"]` | `"Riga"` |
+| `owner . name` | `"Bob"` |
+
+### Names that JavaScript objects inherit
+
+They are ordinary names: unknown unless the data has them.
+
+Fields: `{"constructor":"number","o":{"toString":"string"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `constructor` | `3` |
+| `o.toString` | `"own"` |
+| `o.constructor` | `unknown-field` |
+| `valueOf` | `unknown-field` |
+| `__proto__` | `unknown-field` |
+| `o.__proto__` | `unknown-field` |
+| `hasOwnProperty` | `unknown-field` |
+
+### Reading items by index
+
+Indexes start at 0, a negative one counts from the end, any number expression will do.
+
+An index out of range gives null; a fraction is an error.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `scores[0]` | `3` |
+| `scores[2]` | `2` |
+| `scores[-1]` | `2` |
+| `scores[-3]` | `3` |
+| `scores[3]` | `null` |
+| `scores[-4]` | `null` |
+| `scores[pick]` | `1` |
+| `scores[pick + 1]` | `2` |
+
+### A formula gives a single value
+
+Lists and objects cannot be a result.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `items` | `not-scalar` |
+| `owner` | `not-scalar` |
+| `tags` | `not-scalar` |
+| `rates` | `not-scalar` |
+| `items[*].price` | `not-scalar` |
+| `items[*]` | `not-scalar` |
+| `rates{*}` | `not-scalar` |
+| `items[*].price * 2` | `not-scalar` |
+
+### Root and enclosing objects
+
+Inside a list a bare name reads the current item only.
+
+`/name` reads the root; each `../` goes one level up, where an item of a list is one level with the list.
+
+Fields: `{"tax":"number","price":"number","config":{"tax":"number"},"orders":[{"id":"number","price":"number","lines":[{"price":"number","name":"string","size":{"w":"number"}}]}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `price` | `20` |
+| `name` | `"second"` |
+| `size.w` | `2` |
+| `/price` | `1000` |
+| `/tax` | `0.1` |
+| `/config.tax` | `0.3` |
+| `/orders[0].id` | `5` |
+| `../price` | `1` |
+
+### A formula of the root object
+
+The root has nothing above it, and `/name` reads the same as `name`.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `/a` | `7` |
+| `a == /a` | `true` |
+| `/size.width` | `5` |
+| `../a` | `unknown-field` |
+| `#index` | `unknown-field` |
+| `@prev` | `unknown-field` |
+| `#root.index` | `unknown-field` |
+
+### A formula of an object inside an item
+
+The object is one more level: `../` reads the item that holds it.
+
+Fields: `{"tax":"number","price":"number","config":{"tax":"number"},"orders":[{"id":"number","price":"number","lines":[{"price":"number","name":"string","size":{"w":"number"}}]}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `w` | `3` |
+| `../price` | `30` |
+| `../../price` | `1` |
+| `../../../price` | `1000` |
+| `../../../../price` | `unknown-field` |
+| `#index` | `2` |
+| `price` | `unknown-field` |
+
+### Position in the list
+
+`#index` starts at 0; `#length`, `#first` and `#last` describe the list the item is in.
+
+`#parent.` asks the same of the enclosing list, `#root.` of the outermost one.
+
+Fields: `{"tax":"number","price":"number","config":{"tax":"number"},"orders":[{"id":"number","price":"number","lines":[{"price":"number","name":"string","size":{"w":"number"}}]}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `#index` | `1` |
+| `#length` | `3` |
+| `#first` | `false` |
+| `#last` | `false` |
+| `#index + 1` | `2` |
+| `#parent.index` | `0` |
+| `#parent.length` | `2` |
+| `#parent.first` | `true` |
+
+### Neighbours in the list
+
+`@prev` and `@next` are the items before and after, null at the ends of the list.
+
+`@parent.` and `@root.` read the neighbours of the enclosing items.
+
+Fields: `{"tax":"number","price":"number","config":{"tax":"number"},"orders":[{"id":"number","price":"number","lines":[{"price":"number","name":"string","size":{"w":"number"}}]}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `@prev.price` | `10` |
+| `@next.price` | `30` |
+| `@prev.size.w` | `1` |
+| `@prev["name"]` | `"first"` |
+| `price - @prev.price` | `10` |
+| `@parent.prev.id` | `null` |
+| `@parent.next.id` | `6` |
+| `@root.next.id` | `6` |
+
+### The first item has no previous one
+
+Whatever the caller gives as the neighbour, it is null at the end of the list.
+
+Fields: `{"tax":"number","price":"number","config":{"tax":"number"},"orders":[{"id":"number","price":"number","lines":[{"price":"number","name":"string","size":{"w":"number"}}]}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `#first` | `true` |
+| `@prev.price` | `null` |
+| `isnull(@prev)` | `true` |
+| `@prev == null` | `true` |
+| `@prev.price + price` | `null` |
+| `#first ? price : @prev.price + price` | `10` |
+| `coalesce(@prev.price, 0) + price` | `10` |
+| `@next.price` | `20` |
+
+### The last item has no next one
+
+Whatever the caller gives as the neighbour, it is null at the end of the list.
+
+Fields: `{"tax":"number","price":"number","config":{"tax":"number"},"orders":[{"id":"number","price":"number","lines":[{"price":"number","name":"string","size":{"w":"number"}}]}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `#last` | `true` |
+| `@next.price` | `null` |
+| `isnull(@next)` | `true` |
+| `@prev.price` | `20` |
+| `#last ? 0 : @next.price` | `0` |
+
+### An item given without its path
+
+It stands directly in the root, so `../` reads the root.
+
+Fields: `{"rate":"number","items":[{"price":"number"}]}`
+
+| Formula | Gives |
+| --- | --- |
+| `price * ../rate` | `10` |
+| `price * /rate` | `10` |
+
+### Lists in functions
+
+`list[*].field` takes a field of every item, and only a function over lists can take it.
+
+A list of plain values is written with or without `[*]`.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(scores)` | `6` |
+| `sum(scores[*])` | `6` |
+| `sum(items[*].price)` | `30` |
+| `sum(items[*]["qty"])` | `6` |
+| `sum(/items[*].price)` | `30` |
+| `sum(items[*].tags)` | `type-mismatch` |
+| `sum(items)` | `type-mismatch` |
+| `sum(items.price)` | `type-mismatch` |
+
+### Lists inside lists
+
+Each `[*]` goes one list deeper, and all the innermost items make one list.
+
+An inner list that is null adds no items.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(orders[*].items[*].amount)` | `7` |
+| `count(orders[*].items[*].amount)` | `3` |
+| `max(orders[*].items[*].amount)` | `4` |
+| `count(orders[*].items[*])` | `3` |
+| `sum(matrix[*][*])` | `6` |
+| `sum(matrix[*][0])` | `4` |
+| `sum(matrix[0])` | `3` |
+| `sum(matrix[0][*])` | `3` |
+
+### A list of lists
+
+`count`, `length`, `first` and `last` take the inner lists as items.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `count(matrix)` | `2` |
+| `length(matrix[*])` | `2` |
+| `count(orders[*].items)` | `3` |
+| `length(orders[*].items)` | `4` |
+| `sum(first(matrix))` | `3` |
+| `last(matrix)[0]` | `3` |
+
+### Dictionaries
+
+`dictionary{*}` takes every value of a dictionary, as `[*]` takes every item of a list.
+
+A single value is read like a field and may be missing.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(rates{*})` | `3` |
+| `count(rates{*})` | `2` |
+| `avg(rates{*})` | `1.5` |
+| `sum(products{*}.price)` | `5` |
+| `sum(products{*}.price * 2)` | `10` |
+| `sum(noRates{*})` | `0` |
+| `avg(noRates{*})` | `null` |
+| `sum(rates{ * })` | `3` |
+
+### Dictionary values keep the order of the data
+
+`join`, `first` and `last` meet the keys as the data lists them.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `join(labels{*}, ";")` | `"second;first"` |
+| `first(labels{*})` | `"second"` |
+| `last(labels{*})` | `"first"` |
+
+### Arithmetic item by item
+
+Inside a list function, arithmetic works on each item: two reads through the same list are paired.
+
+Two reads go through the same list when their paths are equal up to and including the last `[*]` or `{*}`.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(items[*].qty * items[*].price)` | `50` |
+| `sum(items[*].price * 2)` | `60` |
+| `sum(2 * items[*].price)` | `60` |
+| `sum(items[*].price * (1 + rate))` | `45` |
+| `sum(-items[*].price)` | `-30` |
+| `sum(items[*].qty ^ 2)` | `14` |
+| `sum(2 ^ items[*].qty)` | `14` |
+| `sum(items[*].qty % 2)` | `2` |
+
+### Empty lists and missing lists
+
+Of no items `sum`, `count` and `length` are 0, the others null.
+
+A list that is itself null is an empty value, so the result is null.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(empty)` | `0` |
+| `count(empty)` | `0` |
+| `length(empty)` | `0` |
+| `avg(empty)` | `null` |
+| `min(empty)` | `null` |
+| `max(empty)` | `null` |
+| `first(empty)` | `null` |
+| `last(empty)` | `null` |
+
+### Null items
+
+`sum`, `avg`, `min`, `max`, `count` and `join` skip null items; `length` counts them, `first` and `last` give them.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(gaps)` | `10` |
+| `avg(gaps)` | `5` |
+| `min(gaps)` | `4` |
+| `max(gaps)` | `6` |
+| `count(gaps)` | `2` |
+| `length(gaps)` | `4` |
+| `first(gaps)` | `null` |
+| `last(gaps)` | `6` |
+
+### Calling functions
+
+Function names are case-insensitive, and a field may share a name with a function.
+
+Only the functions listed here can be called.
+
+Fields: `{"max":"number","f":{"x":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `MAX(max, 0)` | `5` |
+| `Upper("a")` | `"A"` |
+| `toString(1)` | `"1"` |
+| `max (1, 2)` | `2` |
+| `foo(1)` | `unknown-function` |
+| `1 + foo(1)` | `unknown-function` |
+| `f.x()` | `unknown-function` |
+| `["max"](1, 2)` | `unknown-function` |
+
+### and, or, not
+
+The same as `&&`, `||` and `!`, for any number of values.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `and(yes, yes)` | `true` |
+| `and(yes, yes, no)` | `false` |
+| `and(yes)` | `true` |
+| `and(noFlag, no)` | `false` |
+| `and(yes, noFlag)` | `null` |
+| `and(no, 1 / zero > 0)` | `false` |
+| `and(yes, 1)` | `type-mismatch` |
+| `and(null)` | `type-mismatch` |
+
+### if
+
+`if(condition, then, else)` is the same as `condition ? then : else`.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `if(yes, 1, 2)` | `1` |
+| `if(no, 1, 2)` | `2` |
+| `if(yes, 1, 1 / zero)` | `1` |
+| `if(no, 1 / zero, 2)` | `2` |
+| `if(noFlag, 1, 2)` | `null` |
+| `if(noFlag, 1 / zero, 1 / zero)` | `null` |
+| `if(no, 1, null)` | `null` |
+| `if(yes, null, "x")` | `null` |
+
+### isnull and coalesce
+
+`isnull(value)` tells whether anything is missing: a value, a list or an object.
+
+`coalesce(a, b, …)` gives the first value that is not null and computes no further.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `isnull(a)` | `false` |
+| `isnull(noNumber)` | `true` |
+| `isnull(absent)` | `true` |
+| `isnull(null)` | `true` |
+| `isnull(blank)` | `false` |
+| `isnull(list)` | `false` |
+| `isnull(size)` | `false` |
+| `isnull(a + noNumber)` | `true` |
+
+### concat and tostring
+
+Both write numbers and true/false values as text.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `concat("a", "b")` | `"ab"` |
+| `concat(name, " ", a, " ", yes)` | `"Ann 7 true"` |
+| `concat(1, 2)` | `"12"` |
+| `concat("a")` | `"a"` |
+| `concat(blank, blank)` | `""` |
+| `concat(name, noText)` | `null` |
+| `concat(name, null)` | `type-mismatch` |
+| `concat(list)` | `type-mismatch` |
+
+### upper, lower, trim
+
+Letter case follows Unicode, not the language of the user.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `upper("ab1ж")` | `"AB1Ж"` |
+| `upper("ß")` | `"SS"` |
+| `upper(blank)` | `""` |
+| `upper(noText)` | `null` |
+| `upper(1)` | `type-mismatch` |
+| `upper()` | `arity` |
+| `upper(name, name)` | `arity` |
+| `lower("ABЖ")` | `"abж"` |
+
+### left and right
+
+They take that many characters, or all of a shorter text; a negative number takes none.
+
+The number must be whole. A character is a Unicode code point, so an emoji is never cut in half.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `left("hello", 2)` | `"he"` |
+| `left("hello", 0)` | `""` |
+| `left("hello", 9)` | `"hello"` |
+| `left("hello", -1)` | `""` |
+| `left("hello", 1.5)` | `invalid-value` |
+| `left("a😀b", 2)` | `"a😀"` |
+| `left("😀😀", 1)` | `"😀"` |
+| `left("😀😀", 3)` | `"😀😀"` |
+
+### replace and replaceall
+
+`replace` changes the first occurrence, `replaceall` every one. The replacement is taken literally.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `replace("aba", "a", "x")` | `"xba"` |
+| `replace("abc", "z", "x")` | `"abc"` |
+| `replace("a.b", ".", "x")` | `"axb"` |
+| `replace("abc", "b", "[$&$1$$]")` | `"a[$&$1$$]c"` |
+| `replace("abc", "b", "")` | `"ac"` |
+| `replace("ab", "abc", "x")` | `"ab"` |
+| `replace(noText, "a", "b")` | `null` |
+| `replace(name, noText, "b")` | `null` |
+
+### Searching for empty text
+
+Every text contains, starts with and ends with the empty text; replacing it changes nothing.
+
+| Formula | Gives |
+| --- | --- |
+| `contains("ab", "")` | `true` |
+| `contains("", "")` | `true` |
+| `startswith("ab", "")` | `true` |
+| `endswith("ab", "")` | `true` |
+| `replace("ab", "", "x")` | `"ab"` |
+| `replaceall("ab", "", "x")` | `"ab"` |
+
+### contains, startswith, endswith
+
+The search respects letter case.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `contains("hello", "ell")` | `true` |
+| `contains("hello", "Ell")` | `false` |
+| `contains("a", "ab")` | `false` |
+| `contains("aaaaaaaaaaaaaaaaaaaab", "aaaaaaaaaaaaaaaaab")` | `true` |
+| `contains("aaaaaaaaaaaaaaaaaaaab", "aaaaaaaaaaaaaaaaac")` | `false` |
+| `contains(noText, "a")` | `null` |
+| `contains(name, noText)` | `null` |
+| `contains(name, 1)` | `type-mismatch` |
+
+### length
+
+Characters of a text, as Unicode code points, or items of a list, null items included.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `length("abc")` | `3` |
+| `length("")` | `0` |
+| `length("😀")` | `1` |
+| `length("a😀ж")` | `3` |
+| `length(items)` | `3` |
+| `length(items[*])` | `3` |
+| `length(tags)` | `3` |
+| `length(lostOwner.name)` | `null` |
+
+### join
+
+Joins the texts of a list, with `,` between them unless told otherwise.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `join(tags)` | `"a,b,c"` |
+| `join(tags, " \| ")` | `"a \| b \| c"` |
+| `join(tags, "")` | `"abc"` |
+| `join(items[*].name, ", ")` | `"pen, cup, bag"` |
+| `join(labels{*})` | `"second,first"` |
+| `join(tags, lostOwner.name)` | `null` |
+| `join(scores)` | `type-mismatch` |
+| `join(items)` | `type-mismatch` |
+
+### tonumber and toboolean
+
+`tonumber` reads a number exactly as JSON writes it, `toboolean` only `"true"` and `"false"`.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `tonumber("42")` | `42` |
+| `tonumber("-4.50")` | `-4.5` |
+| `tonumber("1e3")` | `1000` |
+| `tonumber("2E-2")` | `0.02` |
+| `tonumber("-0")` | `0` |
+| `tonumber(noText)` | `null` |
+| `tonumber("")` | `invalid-value` |
+| `tonumber(" 1")` | `invalid-value` |
+
+### round
+
+Rounds a half away from zero, on the decimal digits the number is written with.
+
+The number of digits is a whole number from -15 to 15, 0 when left out.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `round(1.5)` | `2` |
+| `round(2.5)` | `3` |
+| `round(-2.5)` | `-3` |
+| `round(-1.5)` | `-2` |
+| `round(1.4999)` | `1` |
+| `round(-0.4)` | `0` |
+| `round(-0.5)` | `-1` |
+| `round(1.005, 2)` | `1.01` |
+
+### floor, ceil, abs, sign, sqrt
+
+The square root of a negative number is an error.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `floor(3.7)` | `3` |
+| `floor(-3.2)` | `-4` |
+| `floor(noNumber)` | `null` |
+| `floor(name)` | `type-mismatch` |
+| `floor()` | `arity` |
+| `ceil(3.2)` | `4` |
+| `ceil(-3.7)` | `-3` |
+| `ceil(noNumber)` | `null` |
+
+### pow, exp, log, log10
+
+`log` is the natural logarithm. The results have the same bits on every JavaScript engine.
+
+Fields: `{"a":"number","b":"number","zero":"number","name":"string","blank":"string","yes":"boolean","no":"boolean","noNumber":"number?","noText":"string?","noFlag":"boolean?","absent":"number?","list":["number"],"size":{"width":"number"}}`
+
+| Formula | Gives |
+| --- | --- |
+| `pow(2, 3)` | `8` |
+| `pow(2, -1)` | `0.5` |
+| `pow(10, 2.5)` | `316.2277660168379` |
+| `pow(0, 0)` | `1` |
+| `pow(noNumber, 2)` | `null` |
+| `pow(2, noNumber)` | `null` |
+| `pow(0, -1)` | `non-finite` |
+| `pow(2, 1024)` | `non-finite` |
+
+### min and max
+
+Of two or more numbers, or of the items of one list.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `min(3, 1, 2)` | `1` |
+| `max(3, 1, 2)` | `3` |
+| `min(-1, 1)` | `-1` |
+| `min(scores)` | `1` |
+| `max(scores)` | `3` |
+| `min(items[*].price)` | `10` |
+| `max(items[*].price)` | `20` |
+| `max(rates{*})` | `2` |
+
+### sum, avg, count
+
+`sum` and `avg` take lists of numbers, `count` any list.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(scores) / count(scores)` | `2` |
+| `sum(tags)` | `type-mismatch` |
+| `sum(flags)` | `type-mismatch` |
+| `sum(rate)` | `type-mismatch` |
+| `sum(null)` | `type-mismatch` |
+| `sum()` | `arity` |
+| `sum(scores, scores)` | `arity` |
+| `avg(scores)` | `2` |
+
+### first and last
+
+They give an item of any kind; of an object, a field can be read right away.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `first(scores)` | `3` |
+| `last(scores)` | `2` |
+| `first(tags)` | `"a"` |
+| `last(flags)` | `false` |
+| `first(items[*].price)` | `10` |
+| `last(items[*].name)` | `"bag"` |
+| `first(items).price` | `10` |
+| `last(items).name` | `"bag"` |
+
+### includes
+
+Tells whether a list has an item equal to a value of the same kind.
+
+Fields: `{"title":"string","rate":"number","pick":"number","half":"number","noIndex":"number?","key":"string","items":[{"name":"string","price":"number?","qty":"number","sold":"boolean","tags":["string"],"rates":{"{*}":"number"}}],"orders":[{"no":"number","items":[{"amount":"number"}]}],"tags":["string"],"scores":["number"],"flags":["boolean"],"gaps":["number?"],"textGaps":["string?"],"empty":["number"],"emptyItems":[{"price":"number"}],"matrix":[["number"]],"rates":{"{*}":"number"},"labels":{"{*}":"string"},"products":{"{*}":{"price":"number"}},"noRates":{"{*}":"number"},"owner":{"name":"string","address":{"city":"string"}},"lostOwner":{"name":"string"},"lostList":["number"],"unit-price":"number","parts":{"left-side":{"width":"number"}}}`
+
+| Formula | Gives |
+| --- | --- |
+| `includes(scores, 2)` | `true` |
+| `includes(scores, 5)` | `false` |
+| `includes(tags, "a")` | `true` |
+| `includes(tags[*], "z")` | `false` |
+| `includes(flags, false)` | `true` |
+| `includes(items[*].name, "cup")` | `true` |
+| `includes(rates{*}, 2)` | `true` |
+| `includes(scores, noIndex)` | `null` |
+
+### Data that does not match its types
+
+A value of another kind than declared is an error, never converted.
+
+A value that is not read is not looked at.
+
+Fields: `{"n":"number","s":"string","flag":"boolean","list":["number"],"size":{"width":"number"},"rates":{"{*}":"number"},"bad":"number"}`
+
+| Formula | Gives |
+| --- | --- |
+| `n + 1` | `type-mismatch` |
+| `1 + n` | `type-mismatch` |
+| `upper(s)` | `type-mismatch` |
+| `flag ? 1 : 2` | `type-mismatch` |
+| `sum(list)` | `type-mismatch` |
+| `list[0]` | `1` |
+| `list[1]` | `type-mismatch` |
+| `first(list)` | `1` |
+
+### Size limits
+
+A formula has at most 10,000 characters, 5,000 parts and 64 brackets or choices inside one another.
+
+A long chain of operators is not nesting.
+
+| Formula | Gives |
+| --- | --- |
+
+### Work limits
+
+One step is one part computed, one item or key read, or 64 characters of text processed.
+
+What is not chosen costs nothing.
+
+Fields: `{"list":["number"],"short":["number"],"s":"string","texts":["string"]}`
+
+| Formula | Gives |
+| --- | --- |
+| `sum(short)` | `3` |
+| `sum(list)` | `limit` |
+| `true ? 1 : sum(list)` | `1` |
+| `false && sum(list) > 1` | `false` |
+| `list[49]` | `1` |
+| `first(list)` | `1` |
+| `s + "ab"` | `"xxxxxxxxab"` |
+| `s + "abc"` | `limit` |

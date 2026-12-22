@@ -53,7 +53,7 @@
     "dist"
   ],
   "scripts": {
-    "generate:spec": "tsx scripts/generate-spec-md.ts",
+    "generate:spec": "tsx scripts/generate-spec.ts",
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest",
