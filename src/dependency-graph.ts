@@ -1,11 +1,17 @@
+import { messageText } from './syntax';
+
 export interface DependencyGraph {
   nodes: Set<string>;
   edges: Map<string, Set<string>>;
+  /** What is wrong with the dependencies given: there is nothing in the graph then. */
+  error?: string;
 }
 
 export interface CircularDependencyResult {
   hasCircular: boolean;
   cycle: string[] | null;
+  /** Why nothing is known of a cycle. */
+  error?: string;
 }
 
 export interface TopologicalOrderResult {
@@ -18,6 +24,20 @@ export interface TopologicalOrderResult {
 export function buildDependencyGraph(
   dependencies: Readonly<Record<string, readonly string[]>>,
 ): DependencyGraph {
+  try {
+    return graphOf(dependencies);
+  } catch {
+    const error = 'The dependencies must look like `{ total: ["price"] }`';
+    return { nodes: new Set(), edges: new Map(), error };
+  }
+}
+
+function graphOf(
+  dependencies: Readonly<Record<string, readonly string[]>>,
+): DependencyGraph {
+  if (typeof dependencies !== 'object') {
+    throw new TypeError('Not an object');
+  }
   const nodes = new Set<string>();
   const edges = new Map<string, Set<string>>();
 
@@ -37,26 +57,39 @@ export function buildDependencyGraph(
 export function detectCircularDependencies(
   graph: DependencyGraph,
 ): CircularDependencyResult {
-  const { cycle } = follow(graph);
-  return { hasCircular: cycle !== null, cycle };
+  const { cycle, error } = follow(graph);
+  return { hasCircular: cycle !== null, cycle, ...(error && { error }) };
 }
 
 /** Puts every node after all the nodes it depends on. */
 export function getTopologicalOrder(
   graph: DependencyGraph,
 ): TopologicalOrderResult {
-  const { order, cycle } = follow(graph);
-  return cycle
-    ? {
-        success: false,
-        order: [],
-        error: `Circular dependency detected: ${cycle.join(' -> ')}`,
-      }
-    : { success: true, order };
+  const { order, cycle, error } = follow(graph);
+  if (cycle) {
+    const message = `Circular dependency detected: ${cycle.join(' -> ')}`;
+    return { success: false, order: [], error: messageText(message) };
+  }
+  return error ? { success: false, order, error } : { success: true, order };
 }
 
-/** Goes depth first over a path of its own, so that a long chain needs no deep call stack. */
-function follow({ nodes, edges }: DependencyGraph) {
+interface Followed {
+  readonly order: string[];
+  readonly cycle: string[] | null;
+  readonly error: string | undefined;
+}
+
+function follow(graph: DependencyGraph): Followed {
+  try {
+    return followInDepth(graph);
+  } catch {
+    const error = 'The graph must come from `buildDependencyGraph`';
+    return { order: [], cycle: null, error };
+  }
+}
+
+/** Goes over a path of its own, so that a long chain needs no deep call stack. */
+function followInDepth({ nodes, edges, error }: DependencyGraph): Followed {
   const order: string[] = [];
   const visited = new Set<string>();
   const path = new Map<string, Iterator<string>>();
@@ -76,11 +109,11 @@ function follow({ nodes, edges }: DependencyGraph) {
         trail.pop();
       } else if (path.has(next.value)) {
         const cycle = [...trail.slice(trail.indexOf(next.value)), next.value];
-        return { order, cycle };
+        return { order, cycle, error };
       } else if (!visited.has(next.value)) {
         trail.push(enter(next.value));
       }
     }
   }
-  return { order, cycle: null };
+  return { order, cycle: null, error };
 }

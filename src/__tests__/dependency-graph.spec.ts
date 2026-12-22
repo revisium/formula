@@ -82,3 +82,55 @@ describe('a chain too long for the call stack', () => {
     expect(cycle).toHaveLength(LENGTH + 2);
   });
 });
+
+describe('what is no graph', () => {
+  const error = 'The dependencies must look like `{ total: ["price"] }`';
+
+  it.each([null, undefined, 5, { a: null }, { a: 5 }])(
+    'should be told of for the dependencies %j',
+    (given) => {
+      const graph = buildDependencyGraph(given as unknown as Dependencies);
+
+      expect(graph.error).toBe(error);
+      expect(getTopologicalOrder(graph)).toEqual({
+        success: false,
+        order: [],
+        error,
+      });
+      expect(detectCircularDependencies(graph)).toEqual({
+        hasCircular: false,
+        cycle: null,
+        error,
+      });
+    },
+  );
+
+  it.each([null, undefined, 5, {}, { nodes: ['a'] }])(
+    'should be told of for the graph %j',
+    (given) => {
+      const graph = given as unknown as ReturnType<typeof buildDependencyGraph>;
+
+      expect(getTopologicalOrder(graph)).toEqual({
+        success: false,
+        order: [],
+        error: 'The graph must come from `buildDependencyGraph`',
+      });
+      expect(detectCircularDependencies(graph).error).toBeDefined();
+    },
+  );
+});
+
+describe('the message of a cycle', () => {
+  it('should be short and show what is not seen', () => {
+    const names = Array.from({ length: 1_000 }, (_, i) => `f\u001b${i}`);
+    const graph = buildDependencyGraph(
+      Object.fromEntries(
+        names.map((name, i) => [name, [names[i + 1] ?? (names[0] as string)]]),
+      ),
+    );
+    const { error = '' } = getTopologicalOrder(graph);
+
+    expect(error).toMatch(/^Circular dependency detected: f\\u\{1b\}0 -> /);
+    expect(error.length).toBeLessThanOrEqual(1_000);
+  });
+});
