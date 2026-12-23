@@ -44,6 +44,7 @@ export {
   dependencies,
   parse,
   pathText,
+  placeSteps,
   print,
   rename,
   type DependenciesOutcome,

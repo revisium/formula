@@ -33,8 +33,11 @@ export interface FieldMove {
 }
 
 export interface SchemaChange {
-  /** The field the formula belongs to, where it was before the change. */
-  readonly field: string;
+  /**
+   * The field the formula belongs to, where it was before the change. It may be left out when every
+   * move is of the rows that link here.
+   */
+  readonly field?: string;
   /** All at once: every `from` is a place before the change, every `to` one after it. */
   readonly moves: readonly FieldMove[];
 }
@@ -124,11 +127,24 @@ export class Renaming {
     }
     this.addMoves(moves);
     this.spendOnText(field);
-    const place = placeOf(parsePath(field, budget.limits));
+    const place = placeOf(this.stepsTo(field));
     this.container = this.moved(routeAround(place));
     const placeNow = this.container.map(({ step }) => step);
     this.before = new Surroundings(place);
     this.after = new Surroundings(withinLimit(placeNow, budget.limits));
+  }
+
+  private stepsTo(field: unknown): Steps {
+    if (field !== undefined) {
+      return parsePath(field, this.budget.limits);
+    }
+    const movesInRow = this.moves.has(originText(OWN));
+    if (movesInRow) {
+      throw invalidInput(
+        'To move fields of the row itself, the change must tell the `field` of the formula',
+      );
+    }
+    return [];
   }
 
   private addMoves(moves: readonly unknown[]): void {
@@ -266,7 +282,8 @@ export class Renaming {
     origin: Origin,
     written: Route,
   ): [Origin, Route] | undefined {
-    const start = this.startOf(origin);
+    const isFieldUnknown = this.before.field.length === 0;
+    const start = isFieldUnknown ? undefined : this.startOf(origin);
     if (!start) {
       return undefined;
     }

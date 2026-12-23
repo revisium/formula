@@ -12,6 +12,7 @@ import {
   jsonValues,
   parse,
   pathText,
+  placeSteps,
   print,
   run,
   type CheckOptions,
@@ -651,6 +652,13 @@ describe('helpers with arguments that are none', () => {
       expect(pathText([given] as unknown as typeof steps)).toEqual(
         expect.any(String),
       );
+    },
+  );
+
+  it.each(HOSTILE_ARGUMENTS.filter(([name]) => name !== 'text'))(
+    'should give no steps for %s as a place',
+    (_name, place) => {
+      expect(placeSteps(place as string)).toBeUndefined();
     },
   );
 });
