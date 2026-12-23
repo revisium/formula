@@ -16,7 +16,11 @@ const movesOf = (moves: Moves): FieldMove[] =>
   Object.entries(moves).map(([from, to]) => ({ from, to }));
 
 /** The formula of a field after some places of the schema were moved. */
-function renamed(source: string, field: string, moves: Moves): string {
+function renamed(
+  source: string,
+  field: string | undefined,
+  moves: Moves,
+): string {
   const outcome = rename(treeOf(source), { field, moves: movesOf(moves) });
   return outcome.ok
     ? outcome.tree.source
@@ -264,6 +268,73 @@ describe('the formula in another place', () => {
   });
 });
 
+describe('a change that does not tell the field of the formula', () => {
+  const table = {
+    '@referrers(orders.customer)': '@referrers(purchases.customer)',
+  };
+
+  it.each<[string, string, Moves, string]>([
+    [
+      'a table',
+      'sum(@referrers(orders.customer)[*].amount)',
+      table,
+      'sum(@referrers(purchases.customer)[*].amount)',
+    ],
+    [
+      'a field of the rows that link here',
+      'sum(@referrers(orders.customer)[*].amount)',
+      {
+        '@referrers(orders.customer)[*].amount':
+          '@referrers(orders.customer)[*].total',
+      },
+      'sum(@referrers(orders.customer)[*].total)',
+    ],
+    [
+      'a table beside fields of the row',
+      'price*count(@referrers(orders.customer)[*]) + o.`a b`[ 0 ] + @row.c',
+      table,
+      'price*count(@referrers(purchases.customer)[*]) + o.`a b`[ 0 ] + @row.c',
+    ],
+    [
+      'a table beside words about the place of the formula',
+      '@parent.a + @prev.b + @index + count(@referrers(orders.customer)[*])',
+      table,
+      '@parent.a + @prev.b + @index + count(@referrers(purchases.customer)[*])',
+    ],
+    [
+      'a table inside of the index of a field',
+      'items[count(@referrers(orders.customer)[*])].price',
+      table,
+      'items[count(@referrers(purchases.customer)[*])].price',
+    ],
+  ])('should move %s', (_name, source, moves, expected) => {
+    expect(renamed(source, undefined, moves)).toBe(expected);
+  });
+
+  it('should be refused when it moves a field of the row', () => {
+    const moves = movesOf({ ...table, price: 'unitPrice' });
+
+    expect(rename(treeOf('price'), { moves })).toEqual({
+      ok: false,
+      problems: [
+        {
+          reason: 'invalid-input',
+          message:
+            'To move fields of the row itself, the change must tell the `field` of the formula',
+          offset: 0,
+        },
+      ],
+    });
+  });
+
+  it('should give the same tree when nothing changes', () => {
+    const tree = treeOf('price * 2');
+    const outcome = rename(tree, { moves: movesOf(table) });
+
+    expect(outcome.ok && outcome.tree).toBe(tree);
+  });
+});
+
 describe('rename', () => {
   it('should give the same tree when nothing changes', () => {
     const tree = treeOf(' price*  @row.tax ');
@@ -460,7 +531,9 @@ describe('rename', () => {
   it.each<[string, unknown, unknown]>([
     ['tree', {}, { field: 'a', moves: [] }],
     ['change', treeOf('a'), null],
-    ['field', treeOf('a'), { moves: [] }],
+    ['field', treeOf('a'), { field: '', moves: [] }],
+    ['field of null', treeOf('a'), { field: null, moves: [] }],
+    ['field of a number', treeOf('a'), { field: 1, moves: [] }],
     ['moves', treeOf('a'), { field: 't', moves: 'a' }],
     ['move', treeOf('a'), { field: 't', moves: [null] }],
     ['from', treeOf('a'), { field: 't', moves: [{ from: 'a[', to: 'b' }] }],

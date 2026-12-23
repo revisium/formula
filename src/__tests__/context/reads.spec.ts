@@ -2,10 +2,16 @@ import { describe, expect, it } from '@jest/globals';
 import { treeOf } from '../support/tree-of';
 import {
   compile,
+  defaultLimits,
   dependencies,
   fieldTypes,
+  pathText,
+  placeSteps,
+  typesOf,
   type FormulaTree,
+  type PathStep,
   type Read,
+  type ValueType,
 } from '../../index';
 
 function readsOf(source: string, field?: string): readonly Read[] {
@@ -162,5 +168,94 @@ describe('dependencies', () => {
       ok: false,
       problems: [{ reason: 'invalid-input' }],
     });
+  });
+});
+
+describe('placeSteps', () => {
+  const printedAgain = (place: string) => pathText(placeSteps(place) ?? []);
+
+  it.each<[string, object[]]>([
+    ['price', [field('price')]],
+    ['lines[*].`unit price`', [field('lines'), each, field('unit price')]],
+    ['rates["USD"][-1]', [field('rates'), at('USD'), at(-1)]],
+    ['[*].name', [each, field('name')]],
+    ['', []],
+  ])('should read the steps of `%s`', (place, steps) => {
+    expect(placeSteps(place)).toEqual(steps);
+  });
+
+  it.each([
+    'a.',
+    '.a',
+    'a..b',
+    'a[',
+    'a + b',
+    '5',
+    ' ',
+    '@row.a',
+    '@parent.a',
+    '@index',
+    '@referrers(orders.customer)[*].amount',
+  ])('should give nothing for `%s`, which is no place', (text) => {
+    expect(placeSteps(text)).toBeUndefined();
+  });
+
+  it.each<[string, string, string | undefined]>([
+    ['a field in backticks', '@parent.`unit price`', 'lines[*].total'],
+    ['an item of a list that is the row', '@row[0].name', undefined],
+    [
+      'more steps than the place of a formula may have',
+      `a${'.b'.repeat(defaultLimits.fieldSegments)}`,
+      'total',
+    ],
+    [
+      'a place longer than a formula may be',
+      'a'.repeat(defaultLimits.sourceLength),
+      `${'b'.repeat(100)}[*].total`,
+    ],
+  ])('should read back the place of a read: %s', (_name, source, from) => {
+    const [read] = readsOf(source, from);
+
+    expect(read?.place).toBeDefined();
+    expect(printedAgain(read?.place ?? '')).toBe(read?.place);
+  });
+
+  it('should read back the places of the legs, the row as such too', () => {
+    const text: ValueType = { kind: 'text', nullable: false };
+    const tag: ValueType = {
+      kind: 'object',
+      nullable: false,
+      field: () => text,
+    };
+    const tags: ValueType = {
+      kind: 'dictionary',
+      nullable: false,
+      item: () => tag,
+      outside: 'tags',
+    };
+    const referrers = (): ValueType => ({
+      kind: 'list',
+      nullable: false,
+      item: () => ({ ...tag, field: () => tags }),
+      outside: 'orders',
+    });
+    const compiled = compile(
+      'count(@referrers(orders.customer)[*]) + count(@referrers(orders.customer)[0].`all tags`[*].name)',
+      typesOf(tag, 'total', { referrers }),
+    );
+    const legs = compiled.ok
+      ? compiled.formula.reads.flatMap((read) => read.legs ?? [])
+      : [];
+    const places = legs.map(({ place }) => place);
+
+    expect(places).toEqual(['', '`all tags`', '[*].name']);
+    expect(places.map(printedAgain)).toEqual(places);
+  });
+
+  it('should give steps of its own every time', () => {
+    const steps = placeSteps('price') as PathStep[];
+    steps.pop();
+
+    expect(placeSteps('price')).toEqual([field('price')]);
   });
 });

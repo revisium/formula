@@ -7,6 +7,8 @@ import {
   fieldTypes,
   jsonValues,
   parse,
+  pathText,
+  placeSteps,
   print,
   rename,
   run,
@@ -58,6 +60,19 @@ function examinePrint({ source }: FormulaTree, printed: string): void {
     'print gives another formula',
     { source, printed },
   );
+}
+
+function examinePlaces(tree: FormulaTree, field: string): void {
+  const found = dependencies(tree, field);
+  const reads = found.ok ? found.reads : [];
+  for (const { place = '' } of reads) {
+    const steps = placeSteps(place);
+    assert(
+      steps !== undefined && pathText(steps) === place,
+      'the steps of a place give another one',
+      { source: tree.source, field, place, steps },
+    );
+  }
 }
 
 /** A path given to `rename` is bounded like any source, wide limits or not. */
@@ -118,6 +133,7 @@ export function examine(
     return 'syntax';
   }
   examinePrint(parsed.tree, print(parsed.tree));
+  examinePlaces(parsed.tree, field);
   examineRename(parsed.tree, field);
   const checked = check(parsed.tree, fieldTypes(fields, field));
   if (!checked.ok) {
