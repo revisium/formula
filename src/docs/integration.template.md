@@ -7,7 +7,7 @@
 - [Reasons](#reasons)
 - [Compute](#compute): `compile`, `parse`, `check`, `run`
 - [Types and values](#types-and-values): `fieldTypes`, `jsonValues`, `failedRead`, sources of your own
-- [Dependencies, rename, print](#dependencies-rename-print): `dependencies`, `pathText`, `rename`, `print`
+- [Dependencies, rename, print](#dependencies-rename-print): `dependencies`, `pathText`, `placeSteps`, `rename`, `print`
 - [All the formulas of a row](#all-the-formulas-of-a-row): `compileRow`
 - [Reads beyond the row](#reads-beyond-the-row): `typesOf`, `outside`, legs, the duties of a host
 - [Order of formulas](#order-of-formulas): `orderOf`
@@ -367,6 +367,22 @@ pathText([{ kind: 'field', name: 'items' }, { kind: 'entry', at: 0 }, { kind: 'f
 // => 'items[0].`unit price`'
 ```
 
+### placeSteps
+
+{{signature placeSteps}}
+
+The way back from `pathText`: the steps of a `place` of a read or of a [leg](#typesof), to find the field in a schema of
+your own. The empty place, the row as such, has no steps: `[]`. It gives `undefined` for what is not a place.
+
+```ts
+import { placeSteps } from '@revisium/formula';
+
+placeSteps('lines[*].`unit price`');
+// => [{ kind: 'field', name: 'lines' }, { kind: 'each' }, { kind: 'field', name: 'unit price' }]
+placeSteps(''); // => []
+placeSteps('price +'); // => undefined
+```
+
 ### rename
 
 {{signature rename}}
@@ -376,7 +392,8 @@ pathText([{ kind: 'field', name: 'items' }, { kind: 'entry', at: 0 }, { kind: 'f
 The formula after fields were renamed or moved. Only the paths that lead to moved fields change; the rest of
 the text stays as it was written.
 
-- `field` is the place of the formula before the change.
+- `field` is the place of the formula before the change. It may be left out when every move is of `@referrers(…)`: such
+  a change is the same wherever the formula is. With a move of the row's own fields it is `invalid-input` without `field`.
 - `moves` happen all at once: `from` is a place before the change, `to` one after it. `[*]` stands for any item.
 - When nothing changes, the same tree is given back.
 - `unreachable` means that the field cannot be read from where the formula is now.
@@ -405,6 +422,13 @@ if (latest.ok) {
   ];
   rename(latest.tree, { field: 'latest', moves });
   // => { ok: true, tree: { source: '@referrers(sales.buyer, paidAt)[-1].amount' } }
+}
+
+const spent = parse('sum(@referrers(orders.customer)[*].amount)');
+if (spent.ok) {
+  const moves = [{ from: '@referrers(orders.customer)', to: '@referrers(purchases.customer)' }];
+  rename(spent.tree, { moves });
+  // => { ok: true, tree: { source: 'sum(@referrers(purchases.customer)[*].amount)' } }
 }
 ```
 
@@ -765,7 +789,7 @@ A call keeps only the limits it needs:
 
 {{limitsOfCalls}}
 
-`print`, `pathText` and `orderOf` have no limits.
+`print`, `pathText`, `placeSteps` and `orderOf` have no limits.
 
 Limits are not remembered. A tree parsed with a higher limit needs it again:
 

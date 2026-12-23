@@ -118,6 +118,23 @@ export function parsePlace(text: unknown, limits: FormulaLimits) {
   return { origin: path.origin, steps };
 }
 
+/** The library may write a place longer than a formula or its field may be. */
+const LIMITS_OF_WRITTEN: FormulaLimits = {
+  ...defaultLimits,
+  sourceLength: Infinity,
+  treeNodes: Infinity,
+};
+
+/** Reads back any place the library writes; one inside of a list or a dictionary starts with `[*]`. */
+export function stepsOf(place: string): PathStep[] | undefined {
+  if (place === '') {
+    return [];
+  }
+  const fromRow = place.startsWith('[') ? `@row${place}` : `@row.${place}`;
+  const path = pathNodeOf(fromRow, LIMITS_OF_WRITTEN);
+  return path?.type === 'Path' ? path.steps.map(asPlainStep) : undefined;
+}
+
 function noPlace(text: unknown): Failure {
   const place = typeof text === 'string' ? ` \`${shorten(text)}\`` : '';
   const message = `The place${place} must be like \`orders[0].lines[*].price\`, from a field of the row`;
@@ -132,9 +149,9 @@ export function withinLimit(place: Steps, limits: FormulaLimits): Steps {
   return place;
 }
 
-function pathNodeOf(text: string): Node | undefined {
+function pathNodeOf(text: string, limits = defaultLimits): Node | undefined {
   try {
-    return parseFormula(text, defaultLimits);
+    return parseFormula(text, limits);
   } catch (thrown) {
     const failure = failureOf(thrown);
     if (failure.isFatal) {

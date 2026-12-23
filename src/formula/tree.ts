@@ -10,7 +10,7 @@ import { parseFormula } from '../syntax/parser';
 import { pathText as textOfPath, printNode } from '../syntax/print';
 import { readsOf, type Read } from '../context/reads';
 import { parseAs, Renaming, type SchemaChange } from '../context/renaming';
-import { Surroundings } from '../context/surroundings';
+import { stepsOf, Surroundings } from '../context/surroundings';
 import { refusalOf, type OrRefusal } from './outcome';
 
 /** A parsed formula: only `parse` and `rename` make one. */
@@ -111,6 +111,18 @@ export function pathText(steps: readonly PathStep[], origin?: Origin): string {
     return textOfPath(steps, origin);
   } catch {
     return '';
+  }
+}
+
+/**
+ * The steps of a place such as `lines[*].price`, none for the row as such, whose place is empty;
+ * `undefined` for what is no place.
+ */
+export function placeSteps(place: string): PathStep[] | undefined {
+  try {
+    return stepsOf(place);
+  } catch {
+    return undefined;
   }
 }
 
