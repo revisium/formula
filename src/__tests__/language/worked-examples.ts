@@ -102,8 +102,6 @@ const row = {
   ],
 };
 
-export const exampleRow: Readonly<Record<string, unknown>> = row;
-
 /** The same row where the items before a place are computed already, as a host has them. */
 const [orderA, orderB] = row.orders;
 const withRunning = {

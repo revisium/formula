@@ -43,7 +43,7 @@ const layerRules = LAYERS.map((layer, index) => {
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs', 'dist/**', 'coverage/**', 'jest.config.js', 'tsdown.config.ts', 'scripts/**'],
+    ignores: ['eslint.config.mjs', 'dist/**', 'coverage/**', 'jest.config.js', 'tsdown.config.ts'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
