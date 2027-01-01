@@ -26,6 +26,7 @@ interface Report {
 /** The suites that failed; a suite that could not even be loaded proves nothing. */
 function failedSuites(args: readonly string[]): string[] | undefined {
   const { stdout, error } = spawnSync(
+    // eslint-disable-next-line sonarjs/no-os-command-from-path -- a developer's own pnpm
     'pnpm',
     ['exec', 'jest', '--json', '--silent', '--maxWorkers=4', ...args],
     {

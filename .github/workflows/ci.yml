@@ -5,9 +5,9 @@ permissions:
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/**']
   pull_request:
-    branches: [master]
+    branches: [master, 'release/**']
 
 jobs:
   test:
@@ -36,6 +36,9 @@ jobs:
 
       - name: Run tests with coverage
         run: pnpm run test:cov
+
+      - name: Build package
+        run: pnpm run build
 
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@8c71dc039c2dd71d3821e89a2b58ecc7fee6ced9

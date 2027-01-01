@@ -51,8 +51,10 @@
   },
   "files": [
     "dist",
+    "docs/architecture.md",
     "docs/integration.md",
-    "docs/language.md"
+    "docs/language.md",
+    "docs/specification.md"
   ],
   "scripts": {
     "generate:spec": "tsx scripts/generate-spec.ts",
@@ -66,12 +68,11 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
     "tsc": "tsc --noEmit",
-    "prepublishOnly": "pnpm run generate:spec && pnpm run build && pnpm run tsc"
+    "prepublishOnly": "pnpm run build && pnpm run tsc"
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
     "@jest/globals": "^29.7.0",
-    "@types/jest": "^29.5.14",
     "@types/node": "^24.10.7",
     "eslint": "^9.15.0",
     "eslint-config-prettier": "^10.1.8",

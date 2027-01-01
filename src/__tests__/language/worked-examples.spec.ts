@@ -2,8 +2,8 @@ import { describe, expect, it } from '@jest/globals';
 import { compile, fieldTypes, jsonValues } from '../../index';
 import { exampleFields, workedExamples } from './worked-examples';
 
-describe('the worked examples of LANGUAGE.md', () => {
-  it('should be all there: 75 of section 7, 13 of Amendment 1 and 6 of Amendment 2', () => {
+describe('the worked examples of the language', () => {
+  it('should be all there: 94 numbered examples', () => {
     const ids = new Set(workedExamples.map(({ id }) => id.split(' ')[0]));
 
     expect(ids.size).toBe(94);

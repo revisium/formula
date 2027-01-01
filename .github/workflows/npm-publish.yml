@@ -55,6 +55,15 @@ jobs:
 
           echo "✅ Version validation passed"
 
+      - name: Run linter
+        run: pnpm run lint:ci
+
+      - name: Compile TypeScript
+        run: pnpm run tsc
+
+      - name: Run tests
+        run: pnpm run test
+
       - name: Build package
         run: pnpm run build
 
